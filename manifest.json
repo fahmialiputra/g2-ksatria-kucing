@@ -1,0 +1,77 @@
+{
+    "name": "Petualangan Ksatria Kucing: Misi Kebun & Hutan Ajaib (Kelas 2 SD)",
+    "short_name": "KsatriaKucing",
+    "start_url": "./index.html",
+    "scope": "./",
+    "display": "standalone",
+    "background_color": "#0b2017",
+    "theme_color": "#0f291e",
+    "orientation": "any",
+    "shortcuts": [
+        {
+            "name": "Markas Petualangan Game",
+            "short_name": "Main Game",
+            "description": "Mulai petualangan Ksatria Kucing di Kebun dan Hutan Ajaib",
+            "url": "./index.html?mode=game",
+            "icons": [
+                {
+                    "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='20' fill='%230f291e'/%3E%3Cpath d='M24 38 L30 18 L42 30 L54 30 L66 18 L72 38 C76 58 66 74 48 78 C30 74 20 58 24 38 Z' fill='%23f59e0b' stroke='%23fef08a' stroke-width='4'/%3E%3Ccircle cx='38' cy='48' r='4' fill='%230f291e'/%3E%3Ccircle cx='58' cy='48' r='4' fill='%230f291e'/%3E%3C/svg%3E",
+                    "sizes": "96x96"
+                }
+            ]
+        },
+        {
+            "name": "Presentasi Materi Coding",
+            "short_name": "Materi",
+            "description": "Pelajari Pola, Pengulangan (Loop), dan Variabel untuk Kelas 2 SD",
+            "url": "./index.html?mode=presentation",
+            "icons": [
+                {
+                    "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='20' fill='%230f291e'/%3E%3Crect x='20' y='16' width='56' height='64' rx='8' fill='none' stroke='%2310b981' stroke-width='6'/%3E%3Cline x1='32' y1='34' x2='64' y2='34' stroke='%23f59e0b' stroke-width='6' stroke-linecap='round'/%3E%3Cline x1='32' y1='50' x2='56' y2='50' stroke='%2334d399' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E",
+                    "sizes": "96x96"
+                }
+            ]
+        },
+        {
+            "name": "Kuis Ksatria (10 Soal)",
+            "short_name": "Kuis",
+            "description": "Uji pemahaman Pola, Pengulangan, dan Variabel",
+            "url": "./index.html?mode=quiz",
+            "icons": [
+                {
+                    "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='20' fill='%230f291e'/%3E%3Cpolygon points='48,14 58,36 82,39 64,56 69,80 48,68 27,80 32,56 14,39 38,36' fill='%23f59e0b'/%3E%3C/svg%3E",
+                    "sizes": "96x96"
+                }
+            ]
+        },
+        {
+            "name": "Cetak Kartu A4 (Offline Mode)",
+            "short_name": "Cetak A4",
+            "description": "Unduh dan cetak Kartu Petualangan Coding A4 untuk belajar tanpa layar",
+            "url": "./index.html?mode=worksheet",
+            "icons": [
+                {
+                    "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='20' fill='%230f291e'/%3E%3Crect x='24' y='28' width='48' height='40' rx='6' fill='none' stroke='%2338bdf8' stroke-width='6'/%3E%3Crect x='32' y='52' width='32' height='26' fill='%230f291e' stroke='%23f59e0b' stroke-width='5'/%3E%3C/svg%3E",
+                    "sizes": "96x96"
+                }
+            ]
+        }
+    ],
+    "icons": [
+        {
+            "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='38' fill='%230f291e'/%3E%3Cpolygon points='96,18 162,48 152,126 96,174 40,126 30,48' fill='%23163829' stroke='%23f59e0b' stroke-width='8'/%3E%3Cpath d='M56 80 L66 44 L86 64 L106 64 L126 44 L136 80 C142 112 126 136 96 142 C66 136 50 112 56 80 Z' fill='%23f59e0b' stroke='%23fef08a' stroke-width='5'/%3E%3Cpath d='M54 78 L138 78 L132 62 L60 62 Z' fill='%23ef4444'/%3E%3Ccircle cx='78' cy='96' r='7' fill='%230f291e'/%3E%3Ccircle cx='114' cy='96' r='7' fill='%230f291e'/%3E%3Cpolygon points='96,104 90,112 102,112' fill='%23e11d48'/%3E%3C/svg%3E",
+            "sizes": "192x192",
+            "type": "image/svg+xml",
+            "purpose": "any maskable"
+        },
+        {
+            "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%230f291e'/%3E%3Cpolygon points='256,48 432,128 406,336 256,464 106,336 80,128' fill='%23163829' stroke='%23f59e0b' stroke-width='20'/%3E%3Cpath d='M148 212 L176 116 L228 170 L284 170 L336 116 L364 212 C380 298 336 362 256 378 C176 362 132 298 148 212 Z' fill='%23f59e0b' stroke='%23fef08a' stroke-width='12'/%3E%3Cpath d='M144 208 L368 208 L352 164 L160 164 Z' fill='%23ef4444'/%3E%3Ccircle cx='208' cy='256' r='18' fill='%230f291e'/%3E%3Ccircle cx='304' cy='256' r='18' fill='%230f291e'/%3E%3Cpolygon points='256,278 240,298 272,298' fill='%23e11d48'/%3E%3C/svg%3E",
+            "sizes": "512x512",
+            "type": "image/svg+xml",
+            "purpose": "any maskable"
+        }
+    ],
+    "categories": ["education", "games"],
+    "description": "Web app dan game petualangan edukasi Kelas 2 SD untuk belajar konsep Pola (Pattern), Pengulangan (Looping), dan Variabel melalui misi Kebun & Hutan Ajaib bersama Ksatria Kucing."
+}
+

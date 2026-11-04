@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <script>
+    (function() {
+      function safeStorage(type) {
+        try {
+          var s = window[type];
+          if (!s) throw new Error();
+          var testKey = '__test_storage__';
+          s.setItem(testKey, '1');
+          s.removeItem(testKey);
+          return s;
+        } catch (e) {
+          var mem = {};
+          var mock = {
+            getItem: function(k) { return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null; },
+            setItem: function(k, v) { mem[k] = String(v); },
+            removeItem: function(k) { delete mem[k]; },
+            clear: function() { mem = {}; },
+            key: function(i) { return Object.keys(mem)[i] || null; },
+            get length() { return Object.keys(mem).length; }
+          };
+          try {
+            Object.defineProperty(window, type, { value: mock, configurable: true, writable: true });
+          } catch (defErr) {}
+          return mock;
+        }
+      }
+      safeStorage('sessionStorage');
+      safeStorage('localStorage');
+    })();
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ksatria Kucing</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%231a4231' d='M8 8h48v28L32 60 8 36z'/%3E%3Cpath fill='%23fbbf24' d='M17 25 21 12l11 8 11-8 4 13v13a15 15 0 0 1-30 0z'/%3E%3Cpath fill='%23fff7df' d='M21 29 24 19l8 6 8-6 3 10v9a11 11 0 0 1-22 0z'/%3E%3Ccircle cx='27' cy='34' r='2' fill='%230b2017'/%3E%3Ccircle cx='37' cy='34' r='2' fill='%230b2017'/%3E%3Cpath d='m30 40 2-2 2 2-2 2z' fill='%23ef4444'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <button id="btn-fullscreen-global" class="global-fullscreen-button no-print" type="button" aria-label="Aktifkan layar penuh" title="Layar penuh"></button>
+  <main id="screen-title" class="screen-container title-screen">
+    <div class="title-scenic-backdrop" id="title-scenic-backdrop" aria-hidden="true"></div>
+    <div class="title-stage-card">
+      <div class="title-hero-illustration" id="title-hero-illustration"></div>
+      <div class="title-header-group">
+        <div class="title-heraldry-top" aria-hidden="true"></div>
+        <h1>Ksatria Kucing</h1>
+        <div class="title-heraldry-bot" aria-hidden="true"></div>
+      </div>
+      <div class="title-cta-group">
+        <button id="btn-start-adventure" class="btn btn-primary btn-hero-start" onclick="App.goToMainMenu()">Masuk Menu</button>
+      </div>
+    </div>
+  </main>
+
+  <main id="screen-main-menu" class="screen-container main-menu forest-gate-screen" style="display: none;">
+    <div class="forest-gate-backdrop" id="forest-gate-backdrop" aria-hidden="true"></div>
+    <div class="forest-gate-portal-container">
+      <header class="forest-gate-header">
+        <div class="forest-gate-crest" id="gate-emblem-icon" aria-hidden="true"></div>
+        <h1 class="forest-gate-title">Gerbang Masuk Rimba Rahasia</h1>
+        <div class="forest-gate-carved-lintel" aria-hidden="true">
+          <span class="lintel-rune-carving">Portal Petualangan Ksatria Kucing</span>
+        </div>
+      </header>
+      <div class="forest-gate-actions-grid">
+        <button id="btn-menu-game" class="menu-action menu-action-primary gate-portal-btn" onclick="App.startActivity('game')">Masuk Game</button>
+        <button id="btn-menu-shop" class="menu-action gate-portal-btn" onclick="App.showShop()">Toko</button>
+        <button id="btn-menu-settings" class="menu-action gate-portal-btn" onclick="App.openSettings()">Pengaturan</button>
+        <button id="btn-menu-presentation" class="menu-action gate-portal-btn" onclick="App.startActivity('presentation')">Materi</button>
+        <button id="btn-menu-quiz" class="menu-action gate-portal-btn" onclick="App.startActivity('quiz')">Kuis</button>
+        <button id="btn-menu-worksheet" class="menu-action gate-portal-btn" onclick="App.openWorksheetOverlay()">Cetak Worksheet</button>
+      </div>
+    </div>
+  </main>
+
+  <section id="screen-shop" class="screen-container shop-screen" style="display: none;">
+    <div class="shop-forest-backdrop" id="shop-forest-backdrop" aria-hidden="true"></div>
+    <header class="subscreen-header shop-header">
+      <div class="shop-header-title">
+        <span class="shop-title-icon" id="shop-title-icon"></span>
+        <h1>Lapak Pedagang Kelana</h1>
+      </div>
+      <div class="shop-header-right">
+        <div class="shop-pouch-container" id="shop-pouch-container">
+          <span class="shop-pouch-icon" id="shop-pouch-icon"></span>
+          <span id="shop-balance" class="shop-balance">Koin: 0</span>
+        </div>
+        <button class="btn btn-outline btn-shop-back" onclick="App.goToMainMenu()">Menu</button>
+      </div>
+    </header>
+    <div class="shop-content-wrapper shop-pov-wrapper">
+      <div class="merchant-spotlight-area merchant-pov-counter-area">
+        <div class="merchant-visual merchant-pov-visual" id="merchant-visual"></div>
+        <div class="merchant-dialogue-bubble pov-dialogue-bubble">
+          <strong class="merchant-name">Paman Milo Sang Pedagang Kelana</strong>
+          <span class="merchant-quote">"Selamat datang di jalan setapak hutan rindang, Ksatria! Tingkatkan ransel dan bekalmu untuk menembus labirin rahasia!"</span>
+        </div>
+      </div>
+      <div class="shop-stall-display shop-pov-display">
+        <div class="stall-awning-banner" aria-hidden="true">
+          <span class="stall-banner-text">Etalase Perlengkapan Ksatria</span>
+        </div>
+        <div id="tent-shop-list" class="tent-shop-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <main id="screen-activity" class="screen-container activity-screen" style="display: none;">
+    <header class="app-header no-print">
+      <!-- Section General: Tombol Kembali & Waktu -->
+      <section class="header-section header-section-general" aria-label="Informasi Umum Game">
+        <button id="btn-header-home" class="btn btn-outline btn-header-back" onclick="App.requestBack()">Kembali</button>
+        <div id="header-general-timer" class="stat-chip header-chip-timer">
+          <span class="chip-icon-box" id="header-timer-icon"></span>
+          <span class="stat-label">Waktu</span>
+          <strong id="game-timer">00:00</strong>
+        </div>
+      </section>
+
+      <!-- Status pemain: level, buah, dan koin; energi berada di atas karakter. -->
+      <section id="game-header-stats" class="header-section header-section-individual" aria-label="Status Petualangan" aria-live="polite"></section>
+    </header>
+    <div class="activity-main-container">
+      <section id="section-game" class="game-workspace"></section>
+      <section id="section-presentation" class="presentation-workspace" style="display: none;">
+        <div id="presentation-stepper" class="stepper-chips-row"></div>
+        <div id="slide-content-area" class="slide-content-area"></div>
+      </section>
+      <section id="section-quiz" class="quiz-workspace" style="display: none;">
+        <div id="quiz-content-area"></div>
+      </section>
+    </div>
+  </main>
+
+  <section id="worksheet-overlay" class="worksheet-overlay" role="dialog" aria-modal="true" aria-labelledby="worksheet-overlay-title">
+    <header class="subscreen-header worksheet-overlay-header">
+      <h2 id="worksheet-overlay-title">Worksheet</h2>
+      <button class="btn btn-outline" onclick="App.hideWorksheetOverlay()">Tutup</button>
+    </header>
+    <div id="worksheet-content-area" class="worksheet-preview"></div>
+  </section>
+
+  <div id="modal-overlay" class="modal-overlay no-print" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div id="modal-box" class="modal-box notebook-theme">
+      <div class="notebook-bookmark-ribbon" aria-hidden="true"></div>
+      <div class="notebook-leather-spine" aria-hidden="true"></div>
+      <div class="notebook-inner-sheet">
+        <header class="notebook-header">
+          <div class="notebook-header-left">
+            <span class="notebook-icon-holder" id="notebook-icon-holder"></span>
+            <h2 id="modal-title" class="modal-title">Pengaturan</h2>
+          </div>
+          <span class="notebook-tag">Buku Catatan</span>
+        </header>
+        <div id="modal-body" class="modal-body"></div>
+        <div id="modal-footer" class="modal-footer">
+          <button id="btn-modal-secondary" class="btn btn-outline" style="display: none;"></button>
+          <button id="btn-modal-ok" class="btn btn-primary btn-notebook-close">Tutup</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container no-print" aria-live="polite"></div>
+
+  <script src="js/dom-utils.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/presentation.js"></script>
+  <script src="js/quiz.js"></script>
+  <script src="js/worksheet.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
