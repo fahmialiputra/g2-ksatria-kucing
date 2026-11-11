@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <defs>
+    <radialGradient id="reviveAura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fffbe6" stop-opacity="0.9"/>
+      <stop offset="50%" stop-color="#ffe58f" stop-opacity="0.6"/>
+      <stop offset="85%" stop-color="#ffc53d" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#ffa940" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="goldPetal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="35%" stop-color="#fff1b8"/>
+      <stop offset="80%" stop-color="#faad14"/>
+      <stop offset="100%" stop-color="#ad6800"/>
+    </linearGradient>
+    <linearGradient id="emeraldStem" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#95de64"/>
+      <stop offset="100%" stop-color="#237804"/>
+    </linearGradient>
+  </defs>
+  <!-- Luminous Halo Aura -->
+  <circle cx="40" cy="38" r="32" fill="url(#reviveAura)"/>
+  <!-- Stem & Base Leaves -->
+  <path d="M 40 46 C 40 56 38 68 38 72" stroke="url(#emeraldStem)" stroke-width="3" stroke-linecap="round" fill="none"/>
+  <path d="M 38 58 C 30 56 22 62 20 68 C 28 67 36 62 38 58 Z" fill="#52c41a"/>
+  <path d="M 40 54 C 48 52 56 58 58 64 C 50 63 42 58 40 54 Z" fill="#52c41a"/>
+  <!-- Radiant Petals of the Life Lotus -->
+  <!-- Back Tier Petals -->
+  <path d="M 40 38 C 28 22 36 8 40 6 C 44 8 52 22 40 38 Z" fill="url(#goldPetal)"/>
+  <path d="M 40 38 C 18 30 14 16 16 12 C 22 14 32 26 40 38 Z" fill="url(#goldPetal)"/>
+  <path d="M 40 38 C 62 30 66 16 64 12 C 58 14 48 26 40 38 Z" fill="url(#goldPetal)"/>
+  <!-- Front Tier Petals -->
+  <path d="M 40 40 C 24 40 18 28 22 24 C 28 26 36 34 40 40 Z" fill="url(#goldPetal)"/>
+  <path d="M 40 40 C 56 40 62 28 58 24 C 52 26 44 34 40 40 Z" fill="url(#goldPetal)"/>
+  <!-- Center Heart Orb of Light -->
+  <circle cx="40" cy="38" r="7" fill="#ffffff" stroke="#faad14" stroke-width="1.5"/>
+  <circle cx="40" cy="38" r="3" fill="#ff7a45"/>
+  <!-- Rising Revive Sparkles -->
+  <circle cx="28" cy="18" r="1.5" fill="#ffffff"/>
+  <circle cx="52" cy="18" r="1.5" fill="#ffffff"/>
+  <circle cx="40" cy="2" r="2" fill="#ffffff"/>
+</svg>

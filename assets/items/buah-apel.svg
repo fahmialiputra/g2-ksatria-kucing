@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <defs>
+    <radialGradient id="appleGrad" cx="35%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#ff7b7b"/>
+      <stop offset="45%" stop-color="#e62020"/>
+      <stop offset="85%" stop-color="#990b0b"/>
+      <stop offset="100%" stop-color="#5a0404"/>
+    </radialGradient>
+    <linearGradient id="leafGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#73d13d"/>
+      <stop offset="100%" stop-color="#237804"/>
+    </linearGradient>
+    <filter id="appleShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <!-- Apple Body -->
+  <g filter="url(#appleShadow)">
+    <path d="M 40 24 C 33 15 14 17 14 36 C 14 56 31 71 40 73 C 49 71 66 56 66 36 C 66 17 47 15 40 24 Z" fill="url(#appleGrad)"/>
+    <!-- Highlight Reflection -->
+    <path d="M 24 28 C 21 34 21 44 26 50 C 24 45 24 35 28 30 C 31 26 36 24 38 23 C 32 23 26 25 24 28 Z" fill="#ffffff" opacity="0.55"/>
+  </g>
+  <!-- Stem -->
+  <path d="M 40 24 C 41 17 45 12 50 9 C 48 13 45 18 43 24 Z" fill="#5c3a21"/>
+  <!-- Leaf -->
+  <path d="M 42 20 C 49 14 60 15 62 22 C 55 24 46 24 42 20 Z" fill="url(#leafGrad)"/>
+  <path d="M 43 20 Q 52 19 61 22" stroke="#b7eb8f" stroke-width="0.8" fill="none"/>
+  <!-- Sparkle -->
+  <circle cx="28" cy="32" r="2.2" fill="#ffffff" opacity="0.85"/>
+  <circle cx="34" cy="27" r="1.2" fill="#ffffff" opacity="0.7"/>
+</svg>

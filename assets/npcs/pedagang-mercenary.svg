@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Pedagang Rimba Mercenary">
+  <defs>
+    <linearGradient id="merchCloak" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="55%" stop-color="#047857"/>
+      <stop offset="100%" stop-color="#064e3b"/>
+    </linearGradient>
+    <linearGradient id="merchPack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b45309"/>
+      <stop offset="100%" stop-color="#78350f"/>
+    </linearGradient>
+    <linearGradient id="merchGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="32" cy="59" rx="19" ry="4.2" fill="#000000" opacity="0.34"/>
+  <rect x="9" y="21" width="13" height="27" rx="4" fill="url(#merchPack)" stroke="#451a03" stroke-width="1.6"/>
+  <rect x="42" y="24" width="13" height="24" rx="4" fill="url(#merchPack)" stroke="#451a03" stroke-width="1.6"/>
+  <rect x="9" y="27" width="13" height="4" fill="#d97706"/>
+  <circle cx="15.5" cy="18.5" r="5" fill="#dc2626" stroke="#fecaca" stroke-width="1.2"/>
+  <rect x="44" y="19" width="8" height="7" rx="2" fill="#34d399" stroke="#ecfdf5" stroke-width="1.2"/>
+  <path d="M21 51 L21 57 M43 51 L43 57" stroke="#451a03" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M16 34 C16 28 48 28 48 34 L51 54 C40 57 24 57 13 54 Z" fill="url(#merchCloak)" stroke="#fef08a" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M18 33 L32 45 L46 33" fill="none" stroke="#f59e0b" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="32" cy="45" r="3.4" fill="url(#merchGold)" stroke="#78350f" stroke-width="1.2"/>
+  <path d="M14 23 L19 7 L28 14 L36 14 L45 7 L50 23 C53 33 45 41 32 41 C19 41 11 33 14 23 Z" fill="#065f46" stroke="#34d399" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M18 24 L21 12 L28 18 L36 18 L43 12 L46 24 C47 33 41 38 32 39 C23 38 17 33 18 24 Z" fill="#fef3c7" stroke="#d97706" stroke-width="1.4" stroke-linejoin="round"/>
+  <polygon points="21,14 24,20 28,18" fill="#fb7185"/>
+  <polygon points="43,14 40,20 36,18" fill="#fb7185"/>
+  <path d="M35 18 L43 12 L46 24 C46 28 44 31 41 34 L34 26 Z" fill="#ea580c" opacity="0.85"/>
+  <circle cx="25.5" cy="28" r="2.6" fill="#0f172a"/>
+  <circle cx="24.8" cy="27.2" r="0.9" fill="#ffffff"/>
+  <circle cx="38.5" cy="28" r="4.6" fill="rgba(254,240,138,0.22)" stroke="#f59e0b" stroke-width="1.8"/>
+  <circle cx="38.5" cy="28" r="2.2" fill="#0f172a"/>
+  <polygon points="32,31 29.5,34 34.5,34" fill="#e11d48"/>
+  <path d="M28 36 Q32 38.5 36 36" fill="none" stroke="#0f172a" stroke-width="1.6" stroke-linecap="round"/>
+  <circle cx="51" cy="45" r="5.5" fill="url(#merchGold)" stroke="#78350f" stroke-width="1.5"/>
+  <path d="M49 45 L53 45 M51 43 L51 47" stroke="#78350f" stroke-width="1.4" stroke-linecap="round"/>
+</svg>

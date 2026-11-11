@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Petak Jembatan Sungai (MID-V)">
+  <rect width="48" height="48" fill="#0369a1"/>
+  <path d="M8 16 Q24 10 40 18" fill="none" stroke="#bae6fd" stroke-width="2" opacity="0.6"/>
+  <path d="M10 34 Q26 28 42 36" fill="none" stroke="#bae6fd" stroke-width="2" opacity="0.6"/>
+  <rect x="12" y="0" width="24" height="48" fill="#78350f" stroke="#451a03" stroke-width="1.5"/>
+  <line x1="14" y1="6" x2="34" y2="6" stroke="#b45309" stroke-width="3"/>
+  <line x1="14" y1="16" x2="34" y2="16" stroke="#b45309" stroke-width="3"/>
+  <line x1="14" y1="26" x2="34" y2="26" stroke="#b45309" stroke-width="3"/>
+  <line x1="14" y1="36" x2="34" y2="36" stroke="#b45309" stroke-width="3"/>
+  <line x1="14" y1="46" x2="34" y2="46" stroke="#b45309" stroke-width="3"/>
+  <line x1="13" y1="0" x2="13" y2="48" stroke="#fde047" stroke-width="1.5"/>
+  <line x1="35" y1="0" x2="35" y2="48" stroke="#fde047" stroke-width="1.5"/>
+</svg>

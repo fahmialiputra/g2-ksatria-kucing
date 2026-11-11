@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <defs>
+    <radialGradient id="pouchGrad" cx="35%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#d3adf7"/>
+      <stop offset="40%" stop-color="#9254de"/>
+      <stop offset="80%" stop-color="#531dab"/>
+      <stop offset="100%" stop-color="#22075e"/>
+    </radialGradient>
+  </defs>
+  <!-- Shadow -->
+  <ellipse cx="40" cy="71" rx="18" ry="4" fill="#000" opacity="0.25"/>
+  <!-- Pouch Body -->
+  <path d="M 28 32 C 16 40 16 65 25 70 C 33 73 47 73 55 70 C 64 65 64 40 52 32 Z" fill="url(#pouchGrad)"/>
+  <!-- Pouch Neck / Frills -->
+  <path d="M 28 32 C 26 25 24 18 31 16 C 36 18 38 21 40 16 C 42 21 44 18 49 16 C 56 18 54 25 52 32 Z" fill="#722ed1"/>
+  <!-- Gold Tied String & Knot -->
+  <rect x="27" y="30" width="26" height="4" rx="2" fill="#faad14"/>
+  <circle cx="40" cy="35" r="3" fill="#d48806"/>
+  <path d="M 39 36 L 36 46" stroke="#faad14" stroke-width="2" stroke-linecap="round"/>
+  <path d="M 41 36 L 44 45" stroke="#faad14" stroke-width="2" stroke-linecap="round"/>
+  <!-- Spore Dust Cloud & Sleeping "Z" motifs -->
+  <circle cx="40" cy="54" r="8" fill="#efdbff" opacity="0.35"/>
+  <g fill="#f9f0ff" font-family="monospace" font-weight="bold">
+    <text x="36" y="58" font-size="12">Z</text>
+    <text x="48" y="46" font-size="9" opacity="0.8">z</text>
+    <text x="56" y="36" font-size="7" opacity="0.6">z</text>
+  </g>
+  <!-- Magic Dust Particles -->
+  <circle cx="26" cy="50" r="1.5" fill="#ffd666"/>
+  <circle cx="53" cy="58" r="1.5" fill="#ffd666"/>
+  <circle cx="34" cy="64" r="1.2" fill="#ffd666"/>
+</svg>

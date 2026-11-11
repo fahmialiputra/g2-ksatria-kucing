@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Petak Percabangan Sungai (T-NEW)">
+  <rect width="48" height="48" fill="#315b3b"/>
+  <path d="M0 14 L14 14 L14 0 L34 0 L34 14 L48 14 L48 48 L0 48 Z" fill="#0284c7"/>
+  <path d="M24 0 L24 24 L0 24" fill="none" stroke="#bae6fd" stroke-width="2"/>
+  <path d="M24 24 L48 24" fill="none" stroke="#bae6fd" stroke-width="2"/>
+</svg>

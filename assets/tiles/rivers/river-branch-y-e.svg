@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Petak Percabangan Sungai (Y-E)">
+  <rect width="48" height="48" fill="#315b3b"/>
+  <path d="M48 16 L48 32 L30 32 L12 48 L0 36 L16 24 L0 12 L12 0 L30 16 Z" fill="#0284c7"/>
+  <path d="M48 24 L24 24 M24 24 L6 42 M24 24 L6 6" stroke="#bae6fd" stroke-width="2" fill="none"/>
+</svg>

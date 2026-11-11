@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <defs>
+    <linearGradient id="leatherGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#b26b38"/>
+      <stop offset="45%" stop-color="#8c4819"/>
+      <stop offset="85%" stop-color="#5a2c0c"/>
+      <stop offset="100%" stop-color="#361704"/>
+    </linearGradient>
+    <linearGradient id="blanketRoll" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#389e0d"/>
+      <stop offset="50%" stop-color="#73d13d"/>
+      <stop offset="100%" stop-color="#237804"/>
+    </linearGradient>
+  </defs>
+  <!-- Shadow -->
+  <ellipse cx="40" cy="72" rx="22" ry="4" fill="#000" opacity="0.3"/>
+  <!-- Rolled Bedroll on Top -->
+  <rect x="20" y="10" width="40" height="12" rx="6" fill="url(#blanketRoll)" stroke="#135200" stroke-width="1.2"/>
+  <rect x="28" y="10" width="4" height="12" fill="#5a2c0c"/>
+  <rect x="48" y="10" width="4" height="12" fill="#5a2c0c"/>
+  <!-- Backpack Body -->
+  <path d="M 18 24 C 18 22 62 22 62 24 L 66 64 C 66 69 61 71 56 71 L 24 71 C 19 71 14 69 14 64 Z" fill="url(#leatherGrad)"/>
+  <!-- Side Pouches -->
+  <rect x="11" y="38" width="7" height="18" rx="2.5" fill="#6d3612" stroke="#361704" stroke-width="1"/>
+  <rect x="62" y="38" width="7" height="18" rx="2.5" fill="#6d3612" stroke="#361704" stroke-width="1"/>
+  <!-- Main Flap -->
+  <path d="M 19 23 L 61 23 L 57 44 C 57 48 23 48 23 44 Z" fill="#6d3612" stroke="#361704" stroke-width="1.2"/>
+  <!-- Vertical Leather Straps with Brass Buckles -->
+  <rect x="28" y="23" width="4.5" height="36" fill="#361704"/>
+  <rect x="47.5" y="23" width="4.5" height="36" fill="#361704"/>
+  <!-- Buckles -->
+  <rect x="27" y="42" width="6.5" height="6" rx="1.5" fill="#ffd666" stroke="#874d00" stroke-width="1"/>
+  <rect x="46.5" y="42" width="6.5" height="6" rx="1.5" fill="#ffd666" stroke="#874d00" stroke-width="1"/>
+  <!-- Front Utility Pocket -->
+  <rect x="26" y="52" width="28" height="15" rx="3" fill="#5a2c0c" stroke="#361704" stroke-width="1"/>
+  <polygon points="40,54 44,57 36,57" fill="#ffd666"/>
+</svg>

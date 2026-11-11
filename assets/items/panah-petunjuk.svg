@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <defs>
+    <radialGradient id="arrowGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fffbe6" stop-opacity="0.8"/>
+      <stop offset="60%" stop-color="#ffd666" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#faad14" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arrowHead" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="30%" stop-color="#ffd666"/>
+      <stop offset="70%" stop-color="#faad14"/>
+      <stop offset="100%" stop-color="#ad6800"/>
+    </linearGradient>
+  </defs>
+  <!-- Floating Aura -->
+  <circle cx="40" cy="40" r="34" fill="url(#arrowGlow)"/>
+  <!-- Shaft with Rune Markings -->
+  <rect x="35" y="32" width="10" height="34" rx="3" fill="#874d00" stroke="#5c3a21" stroke-width="1.5"/>
+  <circle cx="40" cy="42" r="2" fill="#fff566"/>
+  <circle cx="40" cy="52" r="2" fill="#fff566"/>
+  <circle cx="40" cy="60" r="2" fill="#fff566"/>
+  <!-- Fletching / Feathers at base -->
+  <polygon points="35,60 25,66 28,54 35,56" fill="#69c0ff"/>
+  <polygon points="45,60 55,66 52,54 45,56" fill="#69c0ff"/>
+  <!-- Arrow Head Pointing Up (Base Orientation 0 deg) -->
+  <polygon points="40,8 64,36 48,34 48,36 32,36 32,34 16,36" fill="url(#arrowHead)" stroke="#613400" stroke-width="2" stroke-linejoin="round"/>
+  <!-- Core Diamond Crystal -->
+  <polygon points="40,16 46,26 40,32 34,26" fill="#ffffff" opacity="0.9"/>
+</svg>

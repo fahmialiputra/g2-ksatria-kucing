@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Panah Ksatria">
+  <line x1="6" y1="24" x2="36" y2="24" stroke="#fde047" stroke-width="3.5" stroke-linecap="round"/>
+  <polygon points="44,24 33,18 35,24 33,30" fill="#22c55e" stroke="#bbf7d0" stroke-width="1.2"/>
+  <polygon points="6,24 13,19 10,24 13,29" fill="#f97316"/>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Petak Sungai (TURN-SW)">
+  <rect width="48" height="48" fill="#315b3b"/>
+  <path d="M30 48 Q30 18 0 18 L0 0 Q48 0 48 48 Z" fill="#0284c7"/>
+  <path d="M20 48 Q20 28 0 28" fill="none" stroke="#bae6fd" stroke-width="2" stroke-linecap="round"/>
+</svg>

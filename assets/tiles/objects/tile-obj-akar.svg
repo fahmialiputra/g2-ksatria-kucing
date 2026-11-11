@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Petak Objek Akar">
+  <rect width="48" height="48" fill="#315b3b"/>
+  <circle cx="14" cy="18" r="2" fill="#3d6c48"/>
+  <circle cx="34" cy="30" r="2.5" fill="#3d6c48"/>
+  <circle cx="22" cy="38" r="1.8" fill="#3d6c48"/>
+  <path d="M6 34 Q18 20 28 28 T44 16" fill="none" stroke="#92400e" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M22 23 Q28 14 38 10" fill="none" stroke="#78350f" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="28" cy="28" r="2.5" fill="#b45309"/>
+</svg>

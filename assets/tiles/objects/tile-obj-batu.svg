@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Petak Objek Batu">
+  <rect width="48" height="48" fill="#315b3b"/>
+  <circle cx="14" cy="18" r="2" fill="#3d6c48"/>
+  <circle cx="34" cy="30" r="2.5" fill="#3d6c48"/>
+  <circle cx="22" cy="38" r="1.8" fill="#3d6c48"/>
+  <ellipse cx="24" cy="26" rx="14" ry="10" fill="#475569" stroke="#334155" stroke-width="2"/>
+  <ellipse cx="22" cy="24" rx="10" ry="6" fill="#64748b"/>
+  <path d="M18 22 Q24 20 28 24" stroke="#86efac" stroke-width="2" fill="none"/>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Petak Sungai (BANK-W)">
+  <rect width="48" height="48" fill="#0284c7"/>
+  <rect x="0" y="0" width="14" height="48" fill="#315b3b"/>
+  <path d="M14 0 Q18 24 14 48" fill="none" stroke="#3d6c48" stroke-width="2"/>
+</svg>

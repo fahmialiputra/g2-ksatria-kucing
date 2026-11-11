@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Petak Objek Tanaman-merambat">
+  <rect width="48" height="48" fill="#315b3b"/>
+  <circle cx="14" cy="18" r="2" fill="#3d6c48"/>
+  <circle cx="34" cy="30" r="2.5" fill="#3d6c48"/>
+  <circle cx="22" cy="38" r="1.8" fill="#3d6c48"/>
+  <path d="M4 10 Q14 26 24 16 T44 36" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round"/>
+  <ellipse cx="12" cy="18" rx="4" ry="2.5" fill="#4ade80" transform="rotate(30 12 18)"/>
+  <ellipse cx="24" cy="16" rx="4" ry="2.5" fill="#86efac" transform="rotate(-40 24 16)"/>
+  <ellipse cx="36" cy="28" rx="4" ry="2.5" fill="#4ade80" transform="rotate(45 36 28)"/>
+</svg>

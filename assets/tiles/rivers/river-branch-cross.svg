@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Petak Percabangan Sungai (CROSS)">
+  <rect width="48" height="48" fill="#0284c7"/>
+  <rect x="0" y="0" width="12" height="12" fill="#315b3b"/>
+  <rect x="36" y="0" width="12" height="12" fill="#315b3b"/>
+  <rect x="0" y="36" width="12" height="12" fill="#315b3b"/>
+  <rect x="36" y="36" width="12" height="12" fill="#315b3b"/>
+  <path d="M24 0 L24 48 M0 24 L48 24" stroke="#bae6fd" stroke-width="2" fill="none"/>
+</svg>
