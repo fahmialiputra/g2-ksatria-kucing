@@ -1,5 +1,6 @@
 /**
- * A fresh, randomized quiz on game variables and energy/coin patterns.
+ * A fresh, randomized quiz on 5 game variables with 9:1 visual context presentation.
+ * (90% Visual Infographic Diagram Context : 10% Concise Prompt Text)
  */
 const Quiz = {
   currentIndex: 0,
@@ -41,19 +42,18 @@ const Quiz = {
       ])
     ]);
 
+    // 9:1 Visual Context Banner (90% Visual Infographic Stage)
     const visualDiagram = this.buildQuestionVisualDiagram(q);
-    const visualBanner = Dom.el('div', { className: 'quiz-visual-banner' }, [
-      Sprites.catKnight('red', this.isAnswered ? 'victory' : 'idle', 56),
-      Dom.el('div', { className: 'quiz-visual-content' }, [
-        visualDiagram,
-        Dom.el('div', { className: 'quiz-visual-hint-text' }, [
-          Dom.el('small', {}, 'Petunjuk Visual:'),
-          Dom.el('strong', {}, q.visualHint)
-        ])
+    const visualStage = Dom.el('div', { className: 'quiz-visual-stage-9to1' }, [
+      visualDiagram,
+      Dom.el('div', { className: 'quiz-visual-caption-bar' }, [
+        Sprites.icon('info', 16, '#38bdf8'),
+        Dom.el('span', { className: 'quiz-visual-hint-text' }, q.visualHint)
       ])
     ]);
 
-    const questionTitle = Dom.el('h3', { className: 'quiz-question-h3' }, q.question);
+    // 10% Concise Text Question Prompt
+    const questionTitle = Dom.el('h3', { className: 'quiz-question-h3-concise' }, q.question);
 
     const optionsGrid = Dom.el('div', { className: 'quiz-options-grid' });
     q.options.forEach((optText, idx) => {
@@ -74,7 +74,7 @@ const Quiz = {
       optionsGrid.appendChild(optBtn);
     });
 
-    const cardChildren = [headerRow, visualBanner, questionTitle, optionsGrid];
+    const cardChildren = [headerRow, visualStage, questionTitle, optionsGrid];
 
     if (this.isAnswered) {
       const isCorrect = this.selectedOption === q.correctIndex;
@@ -103,98 +103,14 @@ const Quiz = {
       cardChildren.push(feedbackBox);
     }
 
-    container.appendChild(Dom.el('div', { className: 'quiz-card-container' }, cardChildren));
+    container.appendChild(Dom.el('div', { className: 'quiz-card-container quiz-card-9to1' }, cardChildren));
   },
 
   buildQuestionVisualDiagram(q) {
-    const vd = q.visualData;
-    if (!vd) return Dom.el('div', { className: 'quiz-diagram-fallback' });
-
-    if (vd.type === 'energy') {
-      return Dom.el('div', { className: 'quiz-visual-diagram-box' }, [
-        Sprites.visualEnergyBar(vd.start, 100, 240, 34),
-        Dom.el('div', { className: 'quiz-diagram-arrow-row' }, [
-          Sprites.icon('arrow-right', 18, '#34d399'),
-          Dom.el('span', { className: 'badge-minus' }, `−${vd.loss} Energi (Lari)`),
-          Sprites.icon('arrow-right', 18, '#34d399'),
-          Dom.el('span', { className: 'badge-target' }, '? Energi Tersisa')
-        ])
-      ]);
+    if (q.visualData && Sprites.visualQuizContextDiagram) {
+      return Sprites.visualQuizContextDiagram(q.visualData, 640, 210);
     }
-
-    if (vd.type === 'idle') {
-      return Dom.el('div', { className: 'quiz-visual-diagram-box' }, [
-        Dom.el('div', { className: 'quiz-diagram-arrow-row' }, [
-          Sprites.icon('timer', 24, '#38bdf8'),
-          Dom.el('strong', {}, `Diam ${vd.seconds} Detik`),
-          Dom.el('span', { className: 'badge-minus' }, `(${vd.intervals} × 5 detik = −? Energi)`)
-        ])
-      ]);
-    }
-
-    if (vd.type === 'run_loss') {
-      return Dom.el('div', { className: 'quiz-visual-diagram-box' }, [
-        Dom.el('div', { className: 'quiz-diagram-arrow-row' }, [
-          Sprites.catKnight('red', 'walk', 32),
-          Dom.el('strong', {}, `Lari ${vd.seconds} Detik`),
-          Dom.el('span', { className: 'badge-minus' }, `(Setiap detik −2 Energi)`)
-        ])
-      ]);
-    }
-
-    if (vd.type === 'fruit_eat' || vd.type === 'fruit_eat_two') {
-      return Dom.el('div', { className: 'quiz-visual-diagram-box' }, [
-        Sprites.visualEnergyBar(vd.start, 100, 240, 34),
-        Dom.el('div', { className: 'quiz-diagram-arrow-row' }, [
-          Sprites.gridTile('apple', 28),
-          Dom.el('span', { className: 'badge-plus' }, `+${vd.gain} Energi`),
-          Sprites.icon('arrow-right', 18, '#34d399'),
-          Dom.el('span', { className: 'badge-target' }, `Maksimal 100`)
-        ])
-      ]);
-    }
-
-    if (vd.type === 'fruit_count') {
-      return Dom.el('div', { className: 'quiz-visual-diagram-box' }, [
-        Sprites.visualBackpackApples(vd.before, 3, 240, 48),
-        Dom.el('div', { className: 'quiz-diagram-arrow-row' }, [
-          Dom.el('span', { className: 'badge-minus' }, `Makan 1 Apel (−1)`),
-          Sprites.icon('arrow-right', 18, '#34d399'),
-          Dom.el('span', { className: 'badge-target' }, `Sisa: ? Buah`)
-        ])
-      ]);
-    }
-
-    if (vd.type === 'coin_pattern') {
-      return Dom.el('div', { className: 'quiz-visual-diagram-box' }, [
-        Sprites.visualPortalCoins(vd.level, vd.req, vd.req, 260, 48)
-      ]);
-    }
-
-    if (vd.type === 'coin_remaining') {
-      return Dom.el('div', { className: 'quiz-visual-diagram-box' }, [
-        Sprites.visualPortalCoins(1, vd.req, vd.gathered, 260, 48),
-        Dom.el('div', { className: 'quiz-diagram-arrow-row' }, [
-          Dom.el('span', {}, `Sudah ada: ${vd.gathered} koin`),
-          Sprites.icon('arrow-right', 18, '#f59e0b'),
-          Dom.el('span', { className: 'badge-target' }, `Kurang: ? Koin`)
-        ])
-      ]);
-    }
-
-    if (vd.type === 'energy_compare') {
-      return Dom.el('div', { className: 'quiz-visual-diagram-box' }, [
-        Dom.el('div', { className: 'quiz-diagram-arrow-row' }, [
-          Dom.el('span', { className: 'badge-minus' }, `Lari: −${vd.moveLoss}`),
-          Dom.el('span', {}, 'vs'),
-          Dom.el('span', { className: 'badge-minus' }, `Diam: −${vd.restLoss}`),
-          Sprites.icon('arrow-right', 18, '#34d399'),
-          Dom.el('span', { className: 'badge-target' }, `Selisih: ?`)
-        ])
-      ]);
-    }
-
-    return Dom.el('div', { className: 'quiz-diagram-fallback' });
+    return Sprites.visualEnergyBar(75, 100, 320, 40);
   },
 
   handleAnswer(idx) {
@@ -229,8 +145,8 @@ const Quiz = {
       starRow,
       Dom.el('h2', {}, `Skor Akhir Kuis: ${this.score} / 100`),
       Dom.el('p', {}, this.score >= 80
-        ? 'Luar biasa! Kamu memahami variabel energi, tas buah, dan pola koin untuk membuka portal.'
-        : 'Kerja bagus! Coba lagi dengan soal baru tentang energi, buah, dan koin.'),
+        ? 'Luar biasa! Kamu memahami ke-5 jenis variabel: Energi (Waktu), Koin (Progres), Saklar Ajaib, Tas (Kejadian), dan Status Gabungan.'
+        : 'Kerja bagus! Coba lagi untuk menaklukkan semua soal tentang 5 jenis variabel.'),
       Dom.el('div', { className: 'quiz-result-actions' }, [
         Dom.el('button', {
           className: 'btn btn-outline',

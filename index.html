@@ -30,13 +30,55 @@
       }
       safeStorage('sessionStorage');
       safeStorage('localStorage');
+
+      // Automated Cache & Persistent Local Storage Reset on Initial Access / Refresh
+      try {
+        if ('caches' in window) {
+          caches.keys().then(function(cacheNames) {
+            return Promise.all(
+              cacheNames.map(function(cacheName) {
+                return caches.delete(cacheName);
+              })
+            );
+          }).catch(function() {});
+        }
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.getRegistrations().then(function(registrations) {
+            for (var i = 0; i < registrations.length; i++) {
+              registrations[i].unregister();
+            }
+          }).catch(function() {});
+        }
+        var savedEndless = localStorage.getItem('ksatria_kucing_endless_saves_v1');
+        var savedSessions = localStorage.getItem('ksatria_kucing_session_saves_v2');
+        localStorage.clear();
+        if (savedEndless) {
+          try { localStorage.setItem('ksatria_kucing_endless_saves_v1', savedEndless); } catch (e) {}
+        }
+        if (savedSessions) {
+          try { localStorage.setItem('ksatria_kucing_session_saves_v2', savedSessions); } catch (e) {}
+        }
+        sessionStorage.clear();
+      } catch (purgeErr) {
+        console.warn('Cache/Storage purge warning:', purgeErr);
+      }
     })();
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="KsatriaKucing">
+  <link rel="apple-touch-icon" href="./assets/icons/icon-192.svg">
   <title>Ksatria Kucing</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%231a4231' d='M8 8h48v28L32 60 8 36z'/%3E%3Cpath fill='%23fbbf24' d='M17 25 21 12l11 8 11-8 4 13v13a15 15 0 0 1-30 0z'/%3E%3Cpath fill='%23fff7df' d='M21 29 24 19l8 6 8-6 3 10v9a11 11 0 0 1-22 0z'/%3E%3Ccircle cx='27' cy='34' r='2' fill='%230b2017'/%3E%3Ccircle cx='37' cy='34' r='2' fill='%230b2017'/%3E%3Cpath d='m30 40 2-2 2 2-2 2z' fill='%23ef4444'/%3E%3C/svg%3E">
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="css/style.css">
+  <script>
+    window.addEventListener('beforeinstallprompt', function(e) {
+      e.preventDefault();
+      window.deferredPWAInstallPrompt = e;
+    });
+  </script>
 </head>
 <body>
   <button id="btn-fullscreen-global" class="global-fullscreen-button no-print" type="button" aria-label="Aktifkan layar penuh" title="Layar penuh"></button>
@@ -66,8 +108,8 @@
         </div>
       </header>
       <div class="forest-gate-actions-grid">
-        <button id="btn-menu-game" class="menu-action menu-action-primary gate-portal-btn" onclick="App.startActivity('game')">Masuk Game</button>
-        <button id="btn-menu-shop" class="menu-action gate-portal-btn" onclick="App.showShop()">Toko</button>
+        <button id="btn-menu-game" class="menu-action menu-action-primary gate-portal-btn" onclick="App.openGameModeOverlay()">Masuk Game</button>
+        <button id="btn-menu-shop" class="menu-action gate-portal-btn" style="display: none;" onclick="App.showShop()">Toko</button>
         <button id="btn-menu-settings" class="menu-action gate-portal-btn" onclick="App.openSettings()">Pengaturan</button>
         <button id="btn-menu-presentation" class="menu-action gate-portal-btn" onclick="App.startActivity('presentation')">Materi</button>
         <button id="btn-menu-quiz" class="menu-action gate-portal-btn" onclick="App.startActivity('quiz')">Kuis</button>
@@ -110,17 +152,19 @@
 
   <main id="screen-activity" class="screen-container activity-screen" style="display: none;">
     <header class="app-header no-print">
-      <!-- Section General: Tombol Kembali & Waktu -->
+      <!-- Section General: Tombol Kembali, Waktu & Utilitas -->
       <section class="header-section header-section-general" aria-label="Informasi Umum Game">
         <button id="btn-header-home" class="btn btn-outline btn-header-back" onclick="App.requestBack()">Kembali</button>
-        <div id="header-general-timer" class="stat-chip header-chip-timer">
-          <span class="chip-icon-box" id="header-timer-icon"></span>
-          <span class="stat-label">Waktu</span>
-          <strong id="game-timer">00:00</strong>
+        <div id="header-right-tools" class="header-right-tools">
+          <div id="header-general-timer" class="stat-chip header-chip-timer">
+            <span class="chip-icon-box" id="header-timer-icon"></span>
+            <span class="stat-label">Waktu</span>
+            <strong id="game-timer">00:00</strong>
+          </div>
         </div>
       </section>
 
-      <!-- Status pemain: level, buah, dan koin; energi berada di atas karakter. -->
+      <!-- Status pemain: keterangan pemain (2P), stage, dan perolehan koin. -->
       <section id="game-header-stats" class="header-section header-section-individual" aria-label="Status Petualangan" aria-live="polite"></section>
     </header>
     <div class="activity-main-container">
@@ -128,6 +172,7 @@
       <section id="section-presentation" class="presentation-workspace" style="display: none;">
         <div id="presentation-stepper" class="stepper-chips-row"></div>
         <div id="slide-content-area" class="slide-content-area"></div>
+        <nav id="presentation-floating-dock" class="presentation-floating-dock"></nav>
       </section>
       <section id="section-quiz" class="quiz-workspace" style="display: none;">
         <div id="quiz-content-area"></div>
@@ -144,22 +189,18 @@
   </section>
 
   <div id="modal-overlay" class="modal-overlay no-print" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div id="modal-box" class="modal-box notebook-theme">
-      <div class="notebook-bookmark-ribbon" aria-hidden="true"></div>
-      <div class="notebook-leather-spine" aria-hidden="true"></div>
-      <div class="notebook-inner-sheet">
-        <header class="notebook-header">
-          <div class="notebook-header-left">
-            <span class="notebook-icon-holder" id="notebook-icon-holder"></span>
-            <h2 id="modal-title" class="modal-title">Pengaturan</h2>
-          </div>
-          <span class="notebook-tag">Buku Catatan</span>
-        </header>
-        <div id="modal-body" class="modal-body"></div>
-        <div id="modal-footer" class="modal-footer">
-          <button id="btn-modal-secondary" class="btn btn-outline" style="display: none;"></button>
-          <button id="btn-modal-ok" class="btn btn-primary btn-notebook-close">Tutup</button>
+    <div id="modal-box" class="modal-box modal-box--prompt">
+      <header class="modal-header">
+        <div class="modal-heading">
+          <span class="modal-icon-holder" id="notebook-icon-holder" aria-hidden="true"></span>
+          <h2 id="modal-title" class="modal-title">Petualangan</h2>
         </div>
+        <button id="btn-modal-close-x" class="modal-close-x" type="button" aria-label="Tutup dialog" onclick="App.hideModal()">×</button>
+      </header>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer">
+        <button id="btn-modal-secondary" class="btn btn-outline" style="display: none;"></button>
+        <button id="btn-modal-ok" class="btn btn-primary">Tutup</button>
       </div>
     </div>
   </div>

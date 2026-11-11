@@ -3,7 +3,90 @@
  * Built exclusively with Dom.svgEl (document.createElementNS) — zero innerHTML, zero system emojis,
  * and zero external CDN dependencies.
  */
+/**
+ * Base Anatomical Color Palettes for Player 1 (Red/Orange) & Player 2 (Blue/Azure)
+ * Both players share the 100% exact same anatomical vector base and animation frames.
+ */
+const KNIGHT_PALETTES = {
+  red: {
+    mantleColor: "#dc2626",
+    mantleAccent: "#fca5a5",
+    furColor: "#f59e0b",
+    furStroke: "#fef08a",
+    rangerTunic: "#15803d",
+    rangerDark: "#14532d",
+    rangerAccent: "#4ade80",
+    leather: "#78350f",
+    leatherDark: "#451a03",
+    buckle: "#fde047",
+    label: "Merah"
+  },
+  blue: {
+    mantleColor: "#2563eb",
+    mantleAccent: "#93c5fd",
+    furColor: "#38bdf8",
+    furStroke: "#bae6fd",
+    rangerTunic: "#1e3a8a",
+    rangerDark: "#172554",
+    rangerAccent: "#60a5fa",
+    leather: "#475569",
+    leatherDark: "#1e293b",
+    buckle: "#facc15",
+    label: "Biru"
+  }
+};
+
 const Sprites = {
+  ASSET_VERSION: 'v14',
+
+  /**
+   * Helper to resolve latest standalone SVG animation asset URL with cache-busting versioning
+   * @param {string} state
+   * @param {string} direction
+   * @param {number} frameIndex
+   * @param {string|null} [weaponClass=null]
+   * @returns {string}
+   */
+  getAnimationAssetUrl(state = 'idle', direction = 'down', frameIndex = 0, weaponClass = null) {
+    let anim = 'idle';
+    if (state === 'walk' || state === 'bergerak') anim = 'bergerak';
+    else if (state === 'attack' || state === 'mengayunkan-pedang') anim = 'mengayunkan-pedang';
+    const dir = ['down', 'up', 'left', 'right'].includes(direction) ? direction : 'down';
+    const frame = Math.max(1, Math.min(4, Math.floor(frameIndex || 0) + 1));
+    if (weaponClass) {
+      const classDirMap = {
+        'dual-sword': 'dual_sword',
+        'shield-sword': 'sword_shield',
+        'great-sword': 'great_sword',
+        'spear-sword': 'spear_sword',
+        'archer': 'archer',
+      };
+      const subFolder = classDirMap[weaponClass] || weaponClass;
+      return `./assets/animations/evolutions/${subFolder}/${anim}/${dir}/frame-${frame}.svg?v=${Sprites.ASSET_VERSION}`;
+    }
+    return `./assets/animations/${anim}/${dir}/frame-${frame}.svg?v=${Sprites.ASSET_VERSION}`;
+  },
+
+  /**
+   * Helper to resolve standalone enemy SVG asset URL with evolution stages
+   * @param {string} enemyType
+   * @param {string} state
+   * @param {string} direction
+   * @param {number} [evoStage=0]
+   * @returns {string}
+   */
+  getEnemyAssetUrl(enemyType, state = 'idle', direction = 'down', evoStage = 0) {
+    const validDir = ['down', 'up', 'right', 'left'].includes(direction) ? direction : 'down';
+    const validState = ['idle', 'walk', 'attack'].includes(state) ? state : 'idle';
+    let folder = enemyType;
+    if (evoStage === 2 || evoStage === 3) {
+      folder = `${enemyType}-evo1`;
+    } else if (evoStage >= 4) {
+      folder = `${enemyType}-evo2`;
+    }
+    return `assets/enemies/${folder}/${validState}-${validDir}.svg?v=${Sprites.ASSET_VERSION}`;
+  },
+
   /**
    * Primary Hero Brand Logo (Shield + Cat Knight with Full Anatomy + Leaf Sword + Magic Sprout)
    * @param {number} [size=128]
@@ -169,47 +252,61 @@ const Sprites = {
    * @param {'small'|'medium'|'large'} [backpackTier='small']
    * @returns {SVGElement}
    */
-  catKnight(playerColor = 'red', state = 'idle', size = 44, direction = 'down', backpackTier = 'small') {
+  /**
+   * 2.5D Forest Ranger Cat Knight Sprite with 4-Directional 4-Frame Animation
+   * @param {'red'|'blue'} [playerColor='red']
+   * @param {'idle'|'walk'|'attack'|'eat'|'tired'|'victory'} [state='idle']
+   * @param {number} [size=44]
+   * @param {'down'|'up'|'left'|'right'} [direction='down']
+   * @param {'small'|'medium'|'large'} [backpackTier='small']
+   * @param {number} [frameIndex=0]
+   * @param {string|null} [weaponClass=null]
+   * @returns {SVGElement}
+   */
+  catKnight(playerColor = 'red', state = 'idle', size = 44, direction = 'down', backpackTier = 'small', frameIndex = 0, weaponClass = null) {
+    if (state === 'mengayunkan-pedang') state = 'attack';
+    if (state === 'bergerak') state = 'walk';
+    const pal = KNIGHT_PALETTES[playerColor] || KNIGHT_PALETTES.red;
     const isBlue = playerColor === 'blue';
-    const mantleColor = isBlue ? '#2563eb' : '#dc2626';
-    const mantleAccent = isBlue ? '#93c5fd' : '#fca5a5';
-    const furColor = isBlue ? '#38bdf8' : '#f59e0b';
-    const furStroke = isBlue ? '#bae6fd' : '#fef08a';
-    const rangerTunic = '#15803d';
-    const rangerDark = '#14532d';
-    const rangerAccent = '#4ade80';
-    const leather = '#78350f';
-    const leatherDark = '#451a03';
-    const buckle = '#fde047';
-
+    const { mantleColor, mantleAccent, furColor, furStroke, rangerTunic, rangerDark, rangerAccent, leather, leatherDark, buckle, label } = pal;
+    const frame = Math.max(0, Math.min(3, Math.floor(frameIndex || 0)));
     const children = [];
+
+    // Latest Standalone Animated SVG Asset Link with versioning
+    const assetUrl = Sprites.getAnimationAssetUrl(state, direction, frame, weaponClass);
+    const assetImageEl = Dom.svgEl('image', {
+      href: assetUrl,
+      'xlink:href': assetUrl,
+      width: 64,
+      height: 64,
+      x: 0,
+      y: 0,
+      preserveAspectRatio: 'xMidYMid meet'
+    });
+    if (isBlue) {
+      // Azure hue filter for Player 2 while preserving SVG artwork sharpness
+      assetImageEl.style.filter = 'hue-rotate(185deg) saturate(1.2)';
+    }
 
     // Helper: Build Backpack based on tier
     const buildBackpackBack = () => {
       const g = Dom.svgEl('g', { className: 'ranger-backpack-group' });
       if (backpackTier === 'large') {
-        // Rolled Sleeping Bedroll on top
         g.appendChild(Dom.svgEl('rect', { x: 18, y: 25, width: 28, height: 7, rx: 3.5, fill: '#14532d', stroke: '#10b981', 'stroke-width': 1.5 }));
         g.appendChild(Dom.svgEl('line', { x1: 24, y1: 25, x2: 24, y2: 32, stroke: buckle, 'stroke-width': 1.5 }));
         g.appendChild(Dom.svgEl('line', { x1: 40, y1: 25, x2: 40, y2: 32, stroke: buckle, 'stroke-width': 1.5 }));
-        // Main Pack Body
         g.appendChild(Dom.svgEl('rect', { x: 19, y: 31, width: 26, height: 18, rx: 4, fill: leather, stroke: leatherDark, 'stroke-width': 2 }));
         g.appendChild(Dom.svgEl('path', { d: 'M19 31 L45 31 L43 39 L21 39 Z', fill: '#92400e', stroke: leatherDark, 'stroke-width': 1 }));
         g.appendChild(Dom.svgEl('rect', { x: 30, y: 38, width: 4, height: 3, rx: 1, fill: buckle }));
-        // Side Potion Vial (Left)
         g.appendChild(Dom.svgEl('rect', { x: 14, y: 35, width: 5, height: 9, rx: 2, fill: '#38bdf8', stroke: '#bae6fd', 'stroke-width': 1 }));
-        // Side Copper Canteen (Right)
         g.appendChild(Dom.svgEl('rect', { x: 45, y: 35, width: 5, height: 9, rx: 2, fill: '#b45309', stroke: buckle, 'stroke-width': 1 }));
       } else if (backpackTier === 'medium') {
-        // Medium Pack Body
         g.appendChild(Dom.svgEl('rect', { x: 21, y: 32, width: 22, height: 16, rx: 4, fill: leather, stroke: leatherDark, 'stroke-width': 1.8 }));
         g.appendChild(Dom.svgEl('path', { d: 'M21 32 L43 32 L41 39 L23 39 Z', fill: '#92400e', stroke: leatherDark, 'stroke-width': 1 }));
         g.appendChild(Dom.svgEl('rect', { x: 30, y: 38, width: 4, height: 3, rx: 1, fill: buckle }));
-        // Side Utility Pouches
         g.appendChild(Dom.svgEl('rect', { x: 16, y: 36, width: 5, height: 8, rx: 2, fill: '#92400e', stroke: leatherDark, 'stroke-width': 1 }));
         g.appendChild(Dom.svgEl('rect', { x: 43, y: 36, width: 5, height: 8, rx: 2, fill: '#92400e', stroke: leatherDark, 'stroke-width': 1 }));
       } else {
-        // Small Compact Ranger Pouch
         g.appendChild(Dom.svgEl('rect', { x: 23, y: 33, width: 18, height: 14, rx: 3.5, fill: leather, stroke: leatherDark, 'stroke-width': 1.8 }));
         g.appendChild(Dom.svgEl('path', { d: 'M23 33 L41 33 L39 39 L25 39 Z', fill: '#92400e', stroke: leatherDark, 'stroke-width': 1 }));
         g.appendChild(Dom.svgEl('rect', { x: 30, y: 38, width: 4, height: 3, rx: 1, fill: buckle }));
@@ -221,19 +318,15 @@ const Sprites = {
     const buildBackpackSide = () => {
       const g = Dom.svgEl('g', { className: 'ranger-backpack-side' });
       if (backpackTier === 'large') {
-        // Rolled Bedroll on top
         g.appendChild(Dom.svgEl('rect', { x: 11, y: 26, width: 15, height: 6, rx: 3, fill: '#14532d', stroke: '#10b981', 'stroke-width': 1.2 }));
-        // Main Pack
         g.appendChild(Dom.svgEl('rect', { x: 12, y: 31, width: 14, height: 17, rx: 4, fill: leather, stroke: leatherDark, 'stroke-width': 2 }));
         g.appendChild(Dom.svgEl('path', { d: 'M12 31 L26 31 L24 38 L12 38 Z', fill: '#92400e' }));
         g.appendChild(Dom.svgEl('rect', { x: 18, y: 37, width: 3, height: 3, rx: 1, fill: buckle }));
-        // Attached Potion Vial on side
         g.appendChild(Dom.svgEl('rect', { x: 8, y: 36, width: 5, height: 9, rx: 2, fill: '#38bdf8', stroke: '#bae6fd', 'stroke-width': 1 }));
       } else if (backpackTier === 'medium') {
         g.appendChild(Dom.svgEl('rect', { x: 13, y: 32, width: 13, height: 15, rx: 3.5, fill: leather, stroke: leatherDark, 'stroke-width': 1.8 }));
         g.appendChild(Dom.svgEl('path', { d: 'M13 32 L26 32 L24 38 L13 38 Z', fill: '#92400e' }));
         g.appendChild(Dom.svgEl('rect', { x: 18, y: 37, width: 3, height: 3, rx: 1, fill: buckle }));
-        g.appendChild(Dom.svgEl('rect', { x: 9, y: 36, width: 4, height: 8, rx: 1.5, fill: '#92400e', stroke: leatherDark, 'stroke-width': 1 }));
       } else {
         g.appendChild(Dom.svgEl('rect', { x: 15, y: 33, width: 11, height: 13, rx: 3, fill: leather, stroke: leatherDark, 'stroke-width': 1.5 }));
         g.appendChild(Dom.svgEl('path', { d: 'M15 33 L26 33 L24 38 L15 38 Z', fill: '#92400e' }));
@@ -242,30 +335,35 @@ const Sprites = {
       return g;
     };
 
-    // 1. Ground Contact Shadow (Always present, keeps character grounded)
+    // 1. Ground Contact Shadow (Keeps character grounded without bouncing)
     children.push(Dom.svgEl('ellipse', { cx: 32, cy: 59, rx: 18, ry: 4.5, fill: 'rgba(0,0,0,0.38)' }));
 
     // ==========================================
     // ORIENTATION: UP (Back View - Heading North)
     // ==========================================
     if (direction === 'up') {
-      // Swishing Tail curving up
+      let tailPath = 'M20 44 C8 38 10 16 18 12 C22 20 20 36 26 46 Z';
+      if (state === 'walk') {
+        if (frame === 1) tailPath = 'M20 44 C6 36 8 14 16 10 C20 18 20 36 26 46 Z';
+        else if (frame === 3) tailPath = 'M20 44 C10 40 12 18 20 14 C24 22 20 36 26 46 Z';
+      } else {
+        if (frame === 1) tailPath = 'M20 44 C7 37 9 15 17 11 C21 19 20 36 26 46 Z';
+        else if (frame === 3) tailPath = 'M20 44 C9 39 11 17 19 13 C23 21 20 36 26 46 Z';
+      }
       children.push(
-        Dom.svgEl('path', {
-          d: state === 'walk'
-            ? 'M20 44 C8 36 6 18 16 12 C20 18 19 36 26 46 Z'
-            : 'M20 44 C8 38 10 16 18 12 C22 20 20 36 26 46 Z',
-          fill: furColor, stroke: furStroke, 'stroke-width': 1.8
-        }),
+        Dom.svgEl('path', { d: tailPath, fill: furColor, stroke: furStroke, 'stroke-width': 1.8 }),
         Dom.svgEl('path', { d: 'M14 16 C12 13 14 11 18 12 C18 15 16 17 14 16 Z', fill: '#ffffff' })
       );
 
-      // Two Ranger Trail Boots (Stepping forward)
+      // Two Ranger Trail Boots (Organic stepping stride, no body translation)
+      const leftLegY = state === 'walk' ? (frame === 1 ? 48 : frame === 3 ? 53 : 51) : 51;
+      const rightLegY = state === 'walk' ? (frame === 1 ? 53 : frame === 3 ? 48 : 51) : 51;
+
       children.push(
-        Dom.svgEl('rect', { x: 20, y: state === 'walk' ? 48 : 51, width: 9, height: 8, rx: 2.5, fill: '#1e293b', stroke: rangerAccent, 'stroke-width': 1 }),
-        Dom.svgEl('path', { d: `M18 ${state === 'walk' ? 53 : 56} L29 ${state === 'walk' ? 53 : 56} L30 ${state === 'walk' ? 58 : 61} L17 ${state === 'walk' ? 58 : 61} Z`, fill: mantleColor, stroke: buckle, 'stroke-width': 1.2 }),
-        Dom.svgEl('rect', { x: 35, y: state === 'walk' ? 52 : 51, width: 9, height: 8, rx: 2.5, fill: '#1e293b', stroke: rangerAccent, 'stroke-width': 1 }),
-        Dom.svgEl('path', { d: `M34 ${state === 'walk' ? 57 : 56} L45 ${state === 'walk' ? 57 : 56} L46 ${state === 'walk' ? 62 : 61} L33 ${state === 'walk' ? 62 : 61} Z`, fill: mantleColor, stroke: buckle, 'stroke-width': 1.2 })
+        Dom.svgEl('rect', { x: 20, y: leftLegY, width: 9, height: 8, rx: 2.5, fill: '#1e293b', stroke: rangerAccent, 'stroke-width': 1 }),
+        Dom.svgEl('path', { d: `M18 ${leftLegY + 5} L29 ${leftLegY + 5} L30 ${leftLegY + 10} L17 ${leftLegY + 10} Z`, fill: mantleColor, stroke: buckle, 'stroke-width': 1.2 }),
+        Dom.svgEl('rect', { x: 35, y: rightLegY, width: 9, height: 8, rx: 2.5, fill: '#1e293b', stroke: rangerAccent, 'stroke-width': 1 }),
+        Dom.svgEl('path', { d: `M34 ${rightLegY + 5} L45 ${rightLegY + 5} L46 ${rightLegY + 10} L33 ${rightLegY + 10} Z`, fill: mantleColor, stroke: buckle, 'stroke-width': 1.2 })
       );
 
       // Forest Ranger Tunic (Back View)
@@ -283,15 +381,17 @@ const Sprites = {
       );
 
       // Right Arm (screen left) holding Leaf Sword from behind
+      const swordStrideY = state === 'walk' ? (frame === 1 ? -1 : frame === 3 ? 1 : 0) : 0;
+      const swordAttackY = state === 'attack' ? (frame === 1 ? 16 : frame === 2 ? 14 : 20) : (24 + swordStrideY);
       children.push(
         Dom.svgEl('rect', { x: 13, y: 33, width: 7, height: 10, rx: 3, fill: rangerTunic, stroke: mantleAccent, 'stroke-width': 1.5 }),
         Dom.svgEl('circle', { cx: 16, cy: 41, r: 3, fill: furColor }),
         Dom.svgEl('line', {
-          x1: 16, y1: 41, x2: 6, y2: state === 'attack' ? 18 : 24,
+          x1: 16, y1: 41, x2: 6, y2: swordAttackY,
           stroke: '#10b981', 'stroke-width': 4, 'stroke-linecap': 'round'
         }),
         Dom.svgEl('line', {
-          x1: 16, y1: 41, x2: 7, y2: state === 'attack' ? 19 : 25,
+          x1: 16, y1: 41, x2: 7, y2: swordAttackY + 1,
           stroke: '#a7f3d0', 'stroke-width': 1.5, 'stroke-linecap': 'round'
         }),
         Dom.svgEl('circle', { cx: 16, cy: 41, r: 3.5, fill: buckle })
@@ -299,13 +399,13 @@ const Sprites = {
       if (state === 'attack') {
         children.push(
           Dom.svgEl('path', {
-            d: 'M16 41 Q2 24 8 12 Q20 20 16 41 Z',
+            d: frame === 1 ? 'M16 41 Q0 20 6 8 Q20 18 16 41 Z' : 'M16 41 Q2 24 8 12 Q20 20 16 41 Z',
             fill: 'rgba(16, 185, 129, 0.45)', stroke: '#34d399', 'stroke-width': 1.5
           })
         );
       }
 
-      // Left Arm (screen right) holding Buckler Shield (Back view with leather straps & rivet)
+      // Left Arm (screen right) holding Buckler Shield
       children.push(
         Dom.svgEl('rect', { x: 44, y: 33, width: 7, height: 10, rx: 3, fill: rangerTunic, stroke: mantleAccent, 'stroke-width': 1.5 }),
         Dom.svgEl('circle', { cx: 48, cy: 41, r: 3, fill: furColor }),
@@ -320,17 +420,14 @@ const Sprites = {
           d: 'M18 24 L21 10 L28 17 L36 17 L43 10 L46 24 C48 34 42 40 32 40 C22 40 16 34 18 24 Z',
           fill: furColor, stroke: furStroke, 'stroke-width': 2, 'stroke-linejoin': 'round'
         }),
-        // Ranger Feathered Beret Cap matching front view geometry
         Dom.svgEl('path', {
           d: 'M17 22 L47 22 L44 15 L20 15 Z',
           fill: rangerDark, stroke: rangerAccent, 'stroke-width': 1.5
         }),
-        // Golden Quill Feather on Cap pointing back/left
         Dom.svgEl('path', {
-          d: 'M26 18 Q18 8 14 6 Q17 14 22 19 Z',
+          d: frame === 1 ? 'M26 18 Q16 6 12 5 Q16 13 22 19 Z' : 'M26 18 Q18 8 14 6 Q17 14 22 19 Z',
           fill: '#facc15', stroke: '#fef08a', 'stroke-width': 1
         }),
-        // Ranger Emerald Crest on Cap
         Dom.svgEl('polygon', {
           points: '32,14 35,18 32,22 29,18',
           fill: '#10b981', stroke: '#ffffff', 'stroke-width': 1
@@ -347,63 +444,63 @@ const Sprites = {
         transform: isLeft ? 'translate(64, 0) scale(-1, 1)' : ''
       });
 
-      // Cat Tail trailing to the left
+      let sideTailPath = 'M20 44 C10 44 8 28 15 22 C18 28 17 38 24 48 Z';
+      if (state === 'walk') {
+        if (frame === 1) sideTailPath = 'M20 44 C6 40 4 24 12 18 C16 24 15 36 24 48 Z';
+        else if (frame === 3) sideTailPath = 'M20 44 C12 46 10 30 17 24 C21 30 19 40 24 48 Z';
+        else sideTailPath = 'M20 44 C8 42 6 26 14 20 C18 26 17 38 24 48 Z';
+      } else {
+        if (frame === 1) sideTailPath = 'M20 44 C9 43 7 27 14 21 C17 27 16 38 24 48 Z';
+        else if (frame === 3) sideTailPath = 'M20 44 C11 45 9 29 16 23 C19 29 18 39 24 48 Z';
+      }
       sideGroup.appendChild(
-        Dom.svgEl('path', {
-          d: state === 'walk'
-            ? 'M20 44 C8 42 6 26 14 20 C18 26 17 38 24 48 Z'
-            : 'M20 44 C10 44 8 28 15 22 C18 28 17 38 24 48 Z',
-          fill: furColor, stroke: furStroke, 'stroke-width': 1.8
-        })
+        Dom.svgEl('path', { d: sideTailPath, fill: furColor, stroke: furStroke, 'stroke-width': 1.8 }),
+        Dom.svgEl('path', { d: 'M10 26 C8 23 10 20 14 20 C14 24 12 26 10 26 Z', fill: '#ffffff' })
       );
-      sideGroup.appendChild(Dom.svgEl('path', { d: 'M10 26 C8 23 10 20 14 20 C14 24 12 26 10 26 Z', fill: '#ffffff' }));
 
-      // Ranger Backpack mounted on the back (Left side of sprite)
       sideGroup.appendChild(buildBackpackSide());
 
-      // Two Ranger Legs in 2.5D Walking Stride
-      const backLegY = state === 'walk' ? 47 : 49;
-      const frontLegY = state === 'walk' ? 52 : 49;
+      const backLegX = state === 'walk' ? (frame === 1 ? 21 : frame === 3 ? 25 : 23) : 23;
+      const backLegY = state === 'walk' ? (frame === 1 ? 47 : frame === 3 ? 52 : 49) : 49;
+      const frontLegX = state === 'walk' ? (frame === 1 ? 35 : frame === 3 ? 31 : 33) : 33;
+      const frontLegY = state === 'walk' ? (frame === 1 ? 52 : frame === 3 ? 47 : 49) : 49;
+
       sideGroup.appendChild(
-        // Back leg
-        Dom.svgEl('rect', { x: 23, y: backLegY, width: 8, height: 9, rx: 2.5, fill: '#1e293b', stroke: rangerDark, 'stroke-width': 1 }),
-        Dom.svgEl('path', { d: `M21 ${backLegY + 6} L31 ${backLegY + 6} L32 ${backLegY + 11} L20 ${backLegY + 11} Z`, fill: mantleColor, stroke: buckle, 'stroke-width': 1.2 }),
-        // Front leg
-        Dom.svgEl('rect', { x: 33, y: frontLegY, width: 8, height: 9, rx: 2.5, fill: '#1e293b', stroke: rangerAccent, 'stroke-width': 1 }),
-        Dom.svgEl('path', { d: `M31 ${frontLegY + 6} L42 ${frontLegY + 6} L43 ${frontLegY + 11} L30 ${frontLegY + 11} Z`, fill: mantleColor, stroke: buckle, 'stroke-width': 1.2 }),
-        Dom.svgEl('circle', { cx: 37, cy: frontLegY + 9, r: 1.5, fill: buckle })
+        Dom.svgEl('rect', { x: backLegX, y: backLegY, width: 8, height: 9, rx: 2.5, fill: '#1e293b', stroke: rangerDark, 'stroke-width': 1 }),
+        Dom.svgEl('path', { d: `M${backLegX - 2} ${backLegY + 6} L${backLegX + 8} ${backLegY + 6} L${backLegX + 9} ${backLegY + 11} L${backLegX - 3} ${backLegY + 11} Z`, fill: mantleColor, stroke: buckle, 'stroke-width': 1.2 }),
+        Dom.svgEl('rect', { x: frontLegX, y: frontLegY, width: 8, height: 9, rx: 2.5, fill: '#1e293b', stroke: rangerAccent, 'stroke-width': 1 }),
+        Dom.svgEl('path', { d: `M${frontLegX - 2} ${frontLegY + 6} L${frontLegX + 9} ${frontLegY + 6} L${frontLegX + 10} ${frontLegY + 11} L${frontLegX - 3} ${frontLegY + 11} Z`, fill: mantleColor, stroke: buckle, 'stroke-width': 1.2 }),
+        Dom.svgEl('circle', { cx: frontLegX + 4, cy: frontLegY + 9, r: 1.5, fill: buckle })
       );
 
-      // Forest Ranger Tunic (Side Profile)
       sideGroup.appendChild(
         Dom.svgEl('rect', { x: 22, y: 31, width: 20, height: 15, rx: 4, fill: rangerTunic, stroke: rangerDark, 'stroke-width': 1.8 }),
         Dom.svgEl('line', { x1: 22, y1: 43.5, x2: 42, y2: 43.5, stroke: leather, 'stroke-width': 3 }),
         Dom.svgEl('rect', { x: 30, y: 42, width: 4, height: 3, rx: 1, fill: buckle })
       );
 
-      // Ranger Mantle / Shoulder Capelet
       sideGroup.appendChild(
         Dom.svgEl('path', { d: 'M22 31 L16 46 L34 42 Z', fill: mantleColor, stroke: mantleAccent, 'stroke-width': 1.5 })
       );
 
-      // Ranger Buckler Shield visible in side profile on off-hand chest
       sideGroup.appendChild(
         Dom.svgEl('ellipse', { cx: 27, cy: 38, rx: 4.5, ry: 7.5, fill: '#15803d', stroke: buckle, 'stroke-width': 1.8 }),
         Dom.svgEl('ellipse', { cx: 27, cy: 38, rx: 2, ry: 3.5, fill: '#86efac' })
       );
 
-      // Forward Arm holding Leaf Blade
-      const swordY = state === 'victory' ? 18 : state === 'attack' ? 28 : 34;
+      const sideSwordBaseY = state === 'victory' ? 18 : state === 'attack' ? (frame === 1 ? 24 : frame === 2 ? 22 : 28) : 34;
+      const sideSwordY = sideSwordBaseY + (state === 'walk' ? (frame === 1 ? -1 : frame === 3 ? 1 : 0) : 0);
+      const sideSwordX = state === 'attack' ? (frame === 1 ? 62 : 56) : 56;
+
       sideGroup.appendChild(
         Dom.svgEl('rect', { x: 34, y: 33, width: 8, height: 10, rx: 3, fill: rangerTunic, stroke: mantleAccent, 'stroke-width': 1.5 }),
         Dom.svgEl('circle', { cx: 38, cy: 42, r: 3, fill: furColor }),
-        // Glowing Leaf Blade
         Dom.svgEl('line', {
-          x1: 38, y1: 42, x2: 56, y2: swordY,
+          x1: 38, y1: 42, x2: sideSwordX, y2: sideSwordY,
           stroke: '#10b981', 'stroke-width': 4.5, 'stroke-linecap': 'round'
         }),
         Dom.svgEl('line', {
-          x1: 38, y1: 42, x2: 55, y2: swordY + 1,
+          x1: 38, y1: 42, x2: sideSwordX - 1, y2: sideSwordY + 1,
           stroke: '#a7f3d0', 'stroke-width': 1.8, 'stroke-linecap': 'round'
         }),
         Dom.svgEl('circle', { cx: 38, cy: 42, r: 2.5, fill: buckle })
@@ -411,38 +508,32 @@ const Sprites = {
       if (state === 'attack') {
         sideGroup.appendChild(
           Dom.svgEl('path', {
-            d: 'M38 42 Q58 16 63 34 Q56 46 38 42 Z',
+            d: frame === 1 ? 'M38 42 Q64 12 68 32 Q58 48 38 42 Z' : 'M38 42 Q58 16 63 34 Q56 46 38 42 Z',
             fill: 'rgba(16, 185, 129, 0.45)', stroke: '#34d399', 'stroke-width': 1.8
           })
         );
       }
 
-      // Cat Head in Profile looking Forward
       sideGroup.appendChild(
         Dom.svgEl('path', {
           d: 'M24 23 L30 10 L38 18 L46 22 C52 26 50 36 42 39 C34 40 26 36 24 23 Z',
           fill: furColor, stroke: furStroke, 'stroke-width': 2, 'stroke-linejoin': 'round'
         }),
         Dom.svgEl('polygon', { points: '30,14 33,20 37,18', fill: '#fb7185' }),
-        // Ranger Beret Cap (solid profile matching front view)
         Dom.svgEl('path', {
           d: 'M23 21 L43 21 L41 15 L25 15 Z',
           fill: rangerDark, stroke: rangerAccent, 'stroke-width': 1.5
         }),
-        // Golden Quill Feather trailing back
         Dom.svgEl('path', {
-          d: 'M27 17 Q17 9 13 11 Q19 15 25 18 Z',
+          d: frame === 1 ? 'M27 17 Q15 7 11 9 Q17 14 25 18 Z' : 'M27 17 Q17 9 13 11 Q19 15 25 18 Z',
           fill: '#facc15', stroke: '#fef08a', 'stroke-width': 1.2
         }),
-        // Emerald Crest on cap side
         Dom.svgEl('polygon', {
           points: '33,14 36,18 33,22 30,18',
           fill: '#10b981', stroke: '#ffffff', 'stroke-width': 1
         }),
-        // Eye
         Dom.svgEl('circle', { cx: 41, cy: 28, r: 3, fill: '#0f172a' }),
         Dom.svgEl('circle', { cx: 42, cy: 27, r: 1.2, fill: '#ffffff' }),
-        // Snout & Whiskers
         Dom.svgEl('polygon', { points: '47,31 45,34 49,34', fill: '#e11d48' }),
         Dom.svgEl('line', { x1: 43, y1: 33, x2: 51, y2: 32, stroke: furStroke, 'stroke-width': 1.5 }),
         Dom.svgEl('line', { x1: 43, y1: 36, x2: 51, y2: 37, stroke: furStroke, 'stroke-width': 1.5 })
@@ -455,16 +546,20 @@ const Sprites = {
     // ORIENTATION: DOWN (Front 2.5D - Heading South)
     // ==========================================
     else {
-      // Tail peeking behind left side
+      let frontTailPath = 'M20 44 C10 44 8 28 15 22 C18 28 17 38 24 48 Z';
+      if (state === 'victory') {
+        frontTailPath = 'M20 44 C10 40 8 18 16 14 C19 22 17 38 24 48 Z';
+      } else if (state === 'walk') {
+        if (frame === 1) frontTailPath = 'M20 44 C6 40 4 24 12 18 C16 24 15 36 24 48 Z';
+        else if (frame === 3) frontTailPath = 'M20 44 C12 46 10 30 17 24 C21 30 19 40 24 48 Z';
+        else frontTailPath = 'M20 44 C8 42 6 26 14 20 C18 26 17 38 24 48 Z';
+      } else {
+        if (frame === 1) frontTailPath = 'M20 44 C9 43 7 27 14 21 C17 27 16 38 24 48 Z';
+        else if (frame === 3) frontTailPath = 'M20 44 C11 45 9 29 16 23 C19 29 18 39 24 48 Z';
+      }
+
       children.push(
-        Dom.svgEl('path', {
-          d: state === 'victory'
-            ? 'M20 44 C10 40 8 18 16 14 C19 22 17 38 24 48 Z'
-            : state === 'walk'
-              ? 'M20 44 C8 42 6 26 14 20 C18 26 17 38 24 48 Z'
-              : 'M20 44 C10 44 8 28 15 22 C18 28 17 38 24 48 Z',
-          fill: furColor, stroke: furStroke, 'stroke-width': 1.8
-        }),
+        Dom.svgEl('path', { d: frontTailPath, fill: furColor, stroke: furStroke, 'stroke-width': 1.8 }),
         Dom.svgEl('path', {
           d: state === 'victory'
             ? 'M12 20 C10 17 12 14 16 14 C16 18 14 20 12 20 Z'
@@ -473,7 +568,6 @@ const Sprites = {
         })
       );
 
-      // Ranger Backpack visible behind shoulders
       if (backpackTier === 'large') {
         children.push(
           Dom.svgEl('rect', { x: 17, y: 24, width: 30, height: 6, rx: 3, fill: '#14532d', stroke: '#10b981', 'stroke-width': 1.2 }),
@@ -492,53 +586,46 @@ const Sprites = {
         );
       }
 
-      // Ranger Mantle / Cape behind body
       children.push(
         Dom.svgEl('path', {
           d: state === 'walk'
-            ? 'M18 34 L8 50 L26 48 Z'
+            ? (frame === 1 ? 'M18 34 L7 50 L26 48 Z' : frame === 3 ? 'M18 34 L9 50 L26 48 Z' : 'M18 34 L8 50 L26 48 Z')
             : 'M18 34 L12 50 L26 50 Z',
           fill: mantleColor, stroke: mantleAccent, 'stroke-width': 1.5
         })
       );
 
-      // Two Ranger Legs & Boots
+      const frontLeftLegY = state === 'walk' ? (frame === 1 ? 42 : frame === 3 ? 46 : 44) : 44;
+      const frontRightLegY = state === 'walk' ? (frame === 1 ? 46 : frame === 3 ? 42 : 44) : 44;
+      const frontLeftSoleY = frontLeftLegY + 8;
+      const frontRightSoleY = frontRightLegY + 8;
+
       children.push(
-        // Left Leg
-        Dom.svgEl('rect', { x: 20, y: 44, width: 8, height: 9, rx: 2.5, fill: '#1e293b', stroke: rangerDark, 'stroke-width': 1 }),
+        Dom.svgEl('rect', { x: 20, y: frontLeftLegY, width: 8, height: 9, rx: 2.5, fill: '#1e293b', stroke: rangerDark, 'stroke-width': 1 }),
         Dom.svgEl('path', {
-          d: state === 'walk'
-            ? 'M18 51 L28 51 L29 57 L17 57 Z'
-            : 'M19 52 L29 52 L30 58 L18 58 Z',
+          d: `M18 ${frontLeftSoleY - 1} L28 ${frontLeftSoleY - 1} L29 ${frontLeftSoleY + 5} L17 ${frontLeftSoleY + 5} Z`,
           fill: mantleColor, stroke: buckle, 'stroke-width': 1.5, 'stroke-linejoin': 'round'
         }),
-        Dom.svgEl('circle', { cx: state === 'walk' ? 20 : 20.5, cy: state === 'walk' ? 55 : 56, r: 1.8, fill: buckle }),
-        // Right Leg
-        Dom.svgEl('rect', { x: 36, y: 44, width: 8, height: 9, rx: 2.5, fill: '#1e293b', stroke: rangerDark, 'stroke-width': 1 }),
+        Dom.svgEl('circle', { cx: 20, cy: frontLeftSoleY + 3, r: 1.8, fill: buckle }),
+        Dom.svgEl('rect', { x: 36, y: frontRightLegY, width: 8, height: 9, rx: 2.5, fill: '#1e293b', stroke: rangerDark, 'stroke-width': 1 }),
         Dom.svgEl('path', {
-          d: state === 'walk'
-            ? 'M36 53 L46 53 L47 59 L34 59 Z'
-            : 'M35 52 L45 52 L46 58 L34 58 Z',
+          d: `M35 ${frontRightSoleY - 1} L45 ${frontRightSoleY - 1} L46 ${frontRightSoleY + 5} L34 ${frontRightSoleY + 5} Z`,
           fill: mantleColor, stroke: buckle, 'stroke-width': 1.5, 'stroke-linejoin': 'round'
         }),
-        Dom.svgEl('circle', { cx: state === 'walk' ? 44 : 43.5, cy: state === 'walk' ? 57 : 56, r: 1.8, fill: buckle })
+        Dom.svgEl('circle', { cx: 44, cy: frontRightSoleY + 3, r: 1.8, fill: buckle })
       );
 
-      // Forest Ranger Tunic & Belt
       children.push(
         Dom.svgEl('rect', {
           x: 19, y: 32, width: 26, height: 14, rx: 5,
           fill: rangerTunic, stroke: rangerDark, 'stroke-width': 2
         }),
-        // Belt
         Dom.svgEl('line', { x1: 19, y1: 43.5, x2: 45, y2: 43.5, stroke: leather, 'stroke-width': 3 }),
         Dom.svgEl('rect', { x: 30, y: 42, width: 4, height: 3, rx: 1, fill: buckle }),
-        // Chest Ranger Leaf Crest
         Dom.svgEl('circle', { cx: 32, cy: 37, r: 3.5, fill: buckle }),
         Dom.svgEl('path', { d: 'M32 35 C30 36 30 38 32 39 C34 38 34 36 32 35 Z', fill: rangerDark })
       );
 
-      // Left Arm & Buckler Shield
       children.push(
         Dom.svgEl('rect', { x: 13, y: 33, width: 7, height: 10, rx: 3, fill: rangerTunic, stroke: mantleAccent, 'stroke-width': 1.5 }),
         Dom.svgEl('circle', { cx: 16, cy: 41, r: 3, fill: furColor }),
@@ -546,9 +633,10 @@ const Sprites = {
         Dom.svgEl('circle', { cx: 13, cy: 40, r: 3, fill: '#86efac' })
       );
 
-      // Right Arm & Leaf Sword
-      const frontSwordY = state === 'victory' ? 14 : state === 'attack' ? 20 : 24;
-      const frontSwordX = state === 'attack' ? 60 : 58;
+      const frontSwordBaseY = state === 'victory' ? 14 : state === 'attack' ? (frame === 1 ? 18 : frame === 2 ? 16 : 22) : 24;
+      const frontSwordY = frontSwordBaseY + (state === 'walk' ? (frame === 1 ? -1 : frame === 3 ? 1 : 0) : 0);
+      const frontSwordX = state === 'attack' ? (frame === 1 ? 62 : 58) : 58;
+
       children.push(
         Dom.svgEl('rect', { x: 44, y: 33, width: 7, height: 10, rx: 3, fill: rangerTunic, stroke: mantleAccent, 'stroke-width': 1.5 }),
         Dom.svgEl('circle', { cx: 48, cy: 41, r: 3, fill: furColor }),
@@ -565,13 +653,12 @@ const Sprites = {
       if (state === 'attack') {
         children.push(
           Dom.svgEl('path', {
-            d: 'M48 41 Q64 16 63 36 Q55 46 48 41 Z',
+            d: frame === 1 ? 'M48 41 Q68 12 66 36 Q56 48 48 41 Z' : 'M48 41 Q64 16 63 36 Q55 46 48 41 Z',
             fill: 'rgba(16, 185, 129, 0.45)', stroke: '#34d399', 'stroke-width': 1.8
           })
         );
       }
 
-      // Ranger Head (Front View)
       children.push(
         Dom.svgEl('path', {
           d: 'M16 23 L20 9 L28 17 L36 17 L44 9 L48 23 C50 34 43 40 32 41 C21 40 14 34 16 23 Z',
@@ -579,24 +666,20 @@ const Sprites = {
         }),
         Dom.svgEl('polygon', { points: '20,13 23,20 28,18', fill: '#fb7185' }),
         Dom.svgEl('polygon', { points: '44,13 41,20 36,18', fill: '#fb7185' }),
-        // Ranger Feathered Beret Cap
         Dom.svgEl('path', {
           d: 'M15 22 L49 22 L46 16 L18 16 Z',
           fill: rangerDark, stroke: rangerAccent, 'stroke-width': 1.5
         }),
-        // Golden Quill Feather on Cap
         Dom.svgEl('path', {
-          d: 'M38 18 Q46 8 50 6 Q47 14 42 19 Z',
+          d: frame === 1 ? 'M38 18 Q48 6 52 5 Q48 13 42 19 Z' : 'M38 18 Q46 8 50 6 Q47 14 42 19 Z',
           fill: '#facc15', stroke: '#fef08a', 'stroke-width': 1
         }),
-        // Ranger Emerald Crest
         Dom.svgEl('polygon', {
           points: '32,14 35,18 32,22 29,18',
           fill: '#10b981', stroke: '#ffffff', 'stroke-width': 1
         })
       );
 
-      // Eyes based on state
       if (state === 'tired') {
         children.push(
           Dom.svgEl('line', { x1: 22, y1: 27, x2: 28, y2: 31, stroke: '#0f172a', 'stroke-width': 2.5, 'stroke-linecap': 'round' }),
@@ -618,7 +701,6 @@ const Sprites = {
         );
       }
 
-      // Mouth & Pink Nose & Whiskers
       children.push(
         Dom.svgEl('polygon', { points: '32,32 29,35 35,35', fill: '#e11d48' }),
         Dom.svgEl('path', { d: 'M29 36 Q32 39 35 36', fill: 'none', stroke: '#0f172a', 'stroke-width': 1.8, 'stroke-linecap': 'round' }),
@@ -638,14 +720,143 @@ const Sprites = {
       }
     }
 
+    // Top Layer: Standalone Animated SVG Asset (100% visible on top of vector fallback)
+    children.push(assetImageEl);
+
     return Dom.svgEl('svg', {
       viewBox: '0 0 64 64',
       width: size,
       height: size,
-      className: `cat-knight-sprite knight-${playerColor} state-${state} dir-${direction} pack-${backpackTier}`,
-      dataset: { direction, state, backpack: backpackTier },
+      className: `cat-knight-sprite knight-${playerColor} state-${state} dir-${direction} pack-${backpackTier} frame-${frame}`,
+      dataset: { direction, state, backpack: backpackTier, frame: String(frame) },
       role: 'img',
-      'aria-label': `Ksatria Kucing Ranger ${isBlue ? 'Biru' : 'Merah'} (${direction})`
+      'aria-label': `Ksatria Kucing Ranger ${label} (${direction}, frame ${frame + 1})`
+    }, children);
+  },
+
+  /**
+   * Forest Tile Vector Generator (Ground, Walls, Natural Objects, Rivers, Branches, Bridges)
+   * @param {Object} tileSpec
+   * @param {Object} [theme]
+   * @param {number} [size=42]
+   * @returns {SVGElement}
+   */
+  forestTile(tileSpec, theme = null, size = 42) {
+    const ground = (theme && theme.ground) || '#315b3b';
+    const wall = (theme && theme.wall) || '#17412d';
+    const trim = (theme && theme.trim) || '#74a65c';
+    const water = (theme && theme.water) || '#1e40af';
+    const waterDeep = (theme && theme.waterDeep) || '#172554';
+    const waterFoam = (theme && theme.waterFoam) || '#93c5fd';
+    const bridgeWood = (theme && theme.bridgeWood) || '#854d0e';
+    const bridgeRailing = (theme && theme.bridgeRailing) || '#a16207';
+
+    const children = [];
+    children.push(Dom.svgEl('rect', { x: 0, y: 0, width: 48, height: 48, fill: ground }));
+
+    const type = (tileSpec && tileSpec.type) || 'ground';
+    const kind = (tileSpec && (tileSpec.kind || tileSpec.dir)) || '';
+
+    if (type === 'ground') {
+      children.push(
+        Dom.svgEl('ellipse', { cx: 16, cy: 18, rx: 4, ry: 2, fill: 'rgba(255,255,255,0.06)' }),
+        Dom.svgEl('ellipse', { cx: 34, cy: 32, rx: 5, ry: 2.5, fill: 'rgba(0,0,0,0.12)' })
+      );
+    } else if (type === 'wall') {
+      children.push(Dom.svgEl('rect', { x: 4, y: 4, width: 40, height: 40, rx: 6, fill: wall, stroke: trim, 'stroke-width': 2 }));
+      const dir = String(kind).toLowerCase();
+      if (dir.includes('n')) children.push(Dom.svgEl('line', { x1: 4, y1: 4, x2: 44, y2: 4, stroke: trim, 'stroke-width': 4 }));
+      if (dir.includes('s')) children.push(Dom.svgEl('line', { x1: 4, y1: 44, x2: 44, y2: 44, stroke: trim, 'stroke-width': 4 }));
+      if (dir.includes('w')) children.push(Dom.svgEl('line', { x1: 4, y1: 4, x2: 4, y2: 44, stroke: trim, 'stroke-width': 4 }));
+      if (dir.includes('e')) children.push(Dom.svgEl('line', { x1: 44, y1: 4, x2: 44, y2: 44, stroke: trim, 'stroke-width': 4 }));
+    } else if (type === 'object') {
+      if (kind === 'pohon') {
+        children.push(
+          Dom.svgEl('rect', { x: 21, y: 28, width: 6, height: 14, rx: 2, fill: '#78350f' }),
+          Dom.svgEl('circle', { cx: 24, cy: 20, r: 14, fill: '#14532d', stroke: '#15803d', 'stroke-width': 2 }),
+          Dom.svgEl('circle', { cx: 24, cy: 18, r: 9, fill: '#16a34a' })
+        );
+      } else if (kind === 'batu') {
+        children.push(
+          Dom.svgEl('ellipse', { cx: 24, cy: 28, rx: 14, ry: 10, fill: '#475569', stroke: '#334155', 'stroke-width': 2 }),
+          Dom.svgEl('ellipse', { cx: 20, cy: 24, rx: 7, ry: 4, fill: '#64748b' }),
+          Dom.svgEl('path', { d: 'M18 20 C22 18 26 19 28 22', fill: 'none', stroke: '#86efac', 'stroke-width': 2 })
+        );
+      } else if (kind === 'lubang') {
+        children.push(
+          Dom.svgEl('ellipse', { cx: 24, cy: 24, rx: 14, ry: 10, fill: '#0f172a', stroke: '#334155', 'stroke-width': 2 }),
+          Dom.svgEl('ellipse', { cx: 24, cy: 24, rx: 10, ry: 7, fill: '#020617' })
+        );
+      } else if (kind === 'akar') {
+        children.push(
+          Dom.svgEl('path', { d: 'M8 24 Q18 32 26 22 T42 26', fill: 'none', stroke: '#78350f', 'stroke-width': 4, 'stroke-linecap': 'round' }),
+          Dom.svgEl('path', { d: 'M20 26 Q24 38 32 40', fill: 'none', stroke: '#92400e', 'stroke-width': 3, 'stroke-linecap': 'round' })
+        );
+      } else if (kind === 'tanaman-merambat') {
+        children.push(
+          Dom.svgEl('path', { d: 'M6 10 Q24 24 16 38 Q32 42 42 34', fill: 'none', stroke: '#15803d', 'stroke-width': 3.5, 'stroke-linecap': 'round' }),
+          Dom.svgEl('circle', { cx: 16, cy: 18, r: 3, fill: '#4ade80' }),
+          Dom.svgEl('circle', { cx: 24, cy: 30, r: 3, fill: '#86efac' }),
+          Dom.svgEl('circle', { cx: 36, cy: 38, r: 3, fill: '#4ade80' })
+        );
+      }
+    } else if (type === 'river') {
+      children.push(Dom.svgEl('rect', { x: 0, y: 0, width: 48, height: 48, fill: water }));
+      if (kind === 'h') {
+        children.push(
+          Dom.svgEl('rect', { x: 0, y: 12, width: 48, height: 24, fill: waterDeep }),
+          Dom.svgEl('path', { d: 'M0 20 Q12 16 24 20 T48 20', fill: 'none', stroke: waterFoam, 'stroke-width': 1.5 })
+        );
+      } else if (kind === 'v') {
+        children.push(
+          Dom.svgEl('rect', { x: 12, y: 0, width: 24, height: 48, fill: waterDeep }),
+          Dom.svgEl('path', { d: 'M20 0 Q16 12 20 24 T20 48', fill: 'none', stroke: waterFoam, 'stroke-width': 1.5 })
+        );
+      } else {
+        children.push(
+          Dom.svgEl('circle', { cx: 24, cy: 24, r: 16, fill: waterDeep }),
+          Dom.svgEl('circle', { cx: 24, cy: 24, r: 8, fill: 'none', stroke: waterFoam, 'stroke-width': 1.5 })
+        );
+      }
+    } else if (type === 'river-branch') {
+      children.push(
+        Dom.svgEl('rect', { x: 0, y: 0, width: 48, height: 48, fill: water }),
+        Dom.svgEl('rect', { x: 12, y: 0, width: 24, height: 48, fill: waterDeep }),
+        Dom.svgEl('rect', { x: 0, y: 12, width: 48, height: 24, fill: waterDeep }),
+        Dom.svgEl('circle', { cx: 24, cy: 24, r: 14, fill: waterDeep }),
+        Dom.svgEl('circle', { cx: 24, cy: 24, r: 6, fill: 'none', stroke: waterFoam, 'stroke-width': 1.5 })
+      );
+    } else if (type === 'bridge') {
+      children.push(Dom.svgEl('rect', { x: 0, y: 0, width: 48, height: 48, fill: water }));
+      const isVertical = kind.includes('v') || kind.includes('n') || kind.includes('s');
+      if (isVertical) {
+        children.push(
+          Dom.svgEl('rect', { x: 8, y: 0, width: 32, height: 48, fill: bridgeWood }),
+          Dom.svgEl('line', { x1: 8, y1: 12, x2: 40, y2: 12, stroke: '#451a03', 'stroke-width': 1.5 }),
+          Dom.svgEl('line', { x1: 8, y1: 24, x2: 40, y2: 24, stroke: '#451a03', 'stroke-width': 1.5 }),
+          Dom.svgEl('line', { x1: 8, y1: 36, x2: 40, y2: 36, stroke: '#451a03', 'stroke-width': 1.5 }),
+          Dom.svgEl('rect', { x: 6, y: 0, width: 4, height: 48, fill: bridgeRailing }),
+          Dom.svgEl('rect', { x: 38, y: 0, width: 4, height: 48, fill: bridgeRailing })
+        );
+      } else {
+        children.push(
+          Dom.svgEl('rect', { x: 0, y: 8, width: 48, height: 32, fill: bridgeWood }),
+          Dom.svgEl('line', { x1: 12, y1: 8, x2: 12, y2: 40, stroke: '#451a03', 'stroke-width': 1.5 }),
+          Dom.svgEl('line', { x1: 24, y1: 8, x2: 24, y2: 40, stroke: '#451a03', 'stroke-width': 1.5 }),
+          Dom.svgEl('line', { x1: 36, y1: 8, x2: 36, y2: 40, stroke: '#451a03', 'stroke-width': 1.5 }),
+          Dom.svgEl('rect', { x: 0, y: 6, width: 48, height: 4, fill: bridgeRailing }),
+          Dom.svgEl('rect', { x: 0, y: 38, width: 48, height: 4, fill: bridgeRailing })
+        );
+      }
+    }
+
+    return Dom.svgEl('svg', {
+      viewBox: '0 0 48 48',
+      width: size,
+      height: size,
+      className: `forest-tile-svg tile-${type} tile-${kind}`,
+      role: 'img',
+      'aria-label': `Petak Hutan: ${type} ${kind}`
     }, children);
   },
 
@@ -878,10 +1089,21 @@ const Sprites = {
         break;
 
       case 'star':
+        const isStarLit = color === '#f59e0b' || color === '#fbbf24' || color === '#facc15' || color === 'gold';
         svg.appendChild(Dom.svgEl('polygon', {
           points: '12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2',
-          fill: color === 'currentColor' ? '#fbbf24' : color
+          fill: isStarLit ? '#f59e0b' : 'rgba(203, 213, 225, 0.22)',
+          stroke: isStarLit ? '#b45309' : '#94a3b8',
+          'stroke-width': 1.6
         }));
+        if (isStarLit) {
+          svg.appendChild(Dom.svgEl('polygon', {
+            points: '12 6 13.5 9.5 17 10 14.5 12.5 15 16 12 14.2 9 16 9.5 12.5 7 10 10.5 9.5 12 6',
+            fill: '#fffbeb',
+            opacity: '0.8',
+            stroke: 'none'
+          }));
+        }
         break;
 
       case 'star-empty':
@@ -1647,6 +1869,22 @@ const Sprites = {
   },
 
   /**
+   * Merchant / Mercenary NPC badge icon for Endless Shop & HUD triggers
+   * @param {number} [size=32]
+   * @returns {HTMLImageElement}
+   */
+  merchantNpcBadge(size = 32) {
+    return Dom.el('img', {
+      src: 'assets/npcs/pedagang-mercenary.svg',
+      width: String(size),
+      height: String(size),
+      className: 'merchant-npc-badge',
+      alt: 'Pedagang Mercenary',
+      role: 'img'
+    });
+  },
+
+  /**
    * 75% Visual Diagram: Energy Battery Bar with Dynamic Segments
    * @param {number} value
    * @param {number} [max=100]
@@ -1809,6 +2047,503 @@ const Sprites = {
       role: 'img',
       'aria-label': `Pola Koin Portal: Level ${level}, butuh ${requiredCoins} koin, terkumpul ${currentCoins}`
     }, children);
+  },
+
+  /**
+   * Standalone Item Icon (Food, Buffs, Debuffs, Keys, Backpack)
+   * @param {string} itemId
+   * @param {number} [size=32]
+   * @returns {HTMLElement}
+   */
+  itemIcon(itemId, size = 32) {
+    return Dom.el('img', {
+      src: `assets/items/${itemId}.svg`,
+      width: String(size),
+      height: String(size),
+      className: 'custom-item-icon-img',
+      alt: itemId,
+      role: 'img'
+    });
+  },
+
+  /**
+   * Standalone Enemy Sprite (Slime, Goblin, Golem) across 4 directions, states & evolution stages
+   * @param {string} enemyType - 'slime-rimba' | 'goblin-pencuri' | 'golem-akar'
+   * @param {string} [direction='down'] - 'down' | 'up' | 'right' | 'left'
+   * @param {string} [state='idle'] - 'idle' | 'walk' | 'attack'
+   * @param {number} [size=42]
+   * @param {number} [evoStage=0]
+   * @returns {HTMLElement}
+   */
+  enemySprite(enemyType, direction = 'down', state = 'idle', size = 42, evoStage = 0) {
+    const validDir = ['down', 'up', 'right', 'left'].includes(direction) ? direction : 'down';
+    const validState = ['idle', 'walk', 'attack'].includes(state) ? state : 'idle';
+    let folder = enemyType;
+    if (evoStage === 1 || evoStage === 2) {
+      folder = `${enemyType}-evo1`;
+    } else if (evoStage >= 3) {
+      folder = `${enemyType}-evo2`;
+    }
+    return Dom.el('img', {
+      src: `assets/enemies/${folder}/${validState}-${validDir}.svg`,
+      width: String(size),
+      height: String(size),
+      className: `enemy-sprite-img enemy-${enemyType} evo-${evoStage}`,
+      alt: `${enemyType} ${validState} ${validDir}`,
+      role: 'img'
+    });
+  },
+
+  /**
+   * 80%/90% Visual Diagram: Magical Switch (Aktif / Tidak Aktif - Menyala / Padam)
+   * @param {boolean} isActive
+   * @param {number} [width=240]
+   * @param {number} [height=56]
+   * @param {string} [label='Saklar Perisai']
+   * @returns {SVGElement}
+   */
+  visualSwitchIndicator(isActive = false, width = 240, height = 56, label = 'Saklar Perisai') {
+    const activeColor = '#10b981';
+    const activeBg = '#064e3b';
+    const inactiveColor = '#64748b';
+    const inactiveBg = '#1e293b';
+
+    const mainColor = isActive ? activeColor : inactiveColor;
+    const bgColor = isActive ? activeBg : inactiveBg;
+    const stateText = isActive ? 'AKTIF (MENYALA)' : 'TIDAK AKTIF (PADAM)';
+
+    return Dom.svgEl('svg', {
+      viewBox: `0 0 ${width} ${height}`,
+      width: '100%',
+      height: height,
+      className: 'visual-switch-svg',
+      role: 'img',
+      'aria-label': `${label}: ${stateText}`
+    }, [
+      // Outer border frame
+      Dom.svgEl('rect', {
+        x: 4, y: 4, width: width - 8, height: height - 8, rx: 10,
+        fill: '#0f172a', stroke: mainColor, 'stroke-width': 2.5
+      }),
+      // Toggle capsule container
+      Dom.svgEl('rect', {
+        x: 14, y: 12, width: 62, height: height - 24, rx: (height - 24) / 2,
+        fill: bgColor, stroke: mainColor, 'stroke-width': 2
+      }),
+      // Toggle knob/circle
+      Dom.svgEl('circle', {
+        cx: isActive ? 58 : 30,
+        cy: height / 2,
+        r: (height - 32) / 2,
+        fill: isActive ? '#fde047' : '#94a3b8',
+        stroke: '#ffffff',
+        'stroke-width': 1.5
+      }),
+      // Glowing aura if active
+      ...(isActive ? [
+        Dom.svgEl('circle', {
+          cx: 58, cy: height / 2, r: (height - 24) / 2,
+          fill: 'none', stroke: '#34d399', 'stroke-width': 2, opacity: 0.7
+        })
+      ] : []),
+      // Label text
+      Dom.svgEl('text', {
+        x: 90, y: height * 0.44,
+        fill: '#94a3b8', 'font-family': 'sans-serif', 'font-size': '10px', 'font-weight': '600'
+      }, label.toUpperCase()),
+      // State text
+      Dom.svgEl('text', {
+        x: 90, y: height * 0.75,
+        fill: isActive ? '#34d399' : '#e2e8f0',
+        'font-family': 'sans-serif', 'font-size': '12px', 'font-weight': 'bold'
+      }, stateText)
+    ]);
+  },
+
+  /**
+   * 80%/90% Visual Diagram: Composite Variable Status Card (Karakter / Musuh)
+   * @param {boolean} isPlayer
+   * @param {number} level
+   * @param {number} hp
+   * @param {number} maxHp
+   * @param {number} energy
+   * @param {number} atk
+   * @param {number} def
+   * @param {string} [weaponOrName='Ksatria Kucing']
+   * @param {number} [width=260]
+   * @param {number} [height=78]
+   * @returns {SVGElement}
+   */
+  visualCompositeStatus(isPlayer = true, level = 1, hp = 100, maxHp = 100, energy = 100, atk = 14, def = 4, weaponOrName = 'Ksatria Kucing', width = 260, height = 78) {
+    const borderColor = isPlayer ? '#38bdf8' : '#f59e0b';
+    const hpRatio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+
+    return Dom.svgEl('svg', {
+      viewBox: `0 0 ${width} ${height}`,
+      width: '100%',
+      height: height,
+      className: 'visual-composite-status-svg',
+      role: 'img',
+      'aria-label': `Status Gabungan ${weaponOrName}: Lv.${level}, HP ${hp}/${maxHp}, Atk ${atk}, Def ${def}`
+    }, [
+      // Card Frame
+      Dom.svgEl('rect', {
+        x: 3, y: 3, width: width - 6, height: height - 6, rx: 10,
+        fill: '#0f172a', stroke: borderColor, 'stroke-width': 2.2
+      }),
+      // Avatar box
+      Dom.svgEl('rect', {
+        x: 10, y: 10, width: 44, height: height - 20, rx: 6,
+        fill: isPlayer ? '#1e293b' : '#334155', stroke: borderColor, 'stroke-width': 1.2
+      }),
+      // Mini avatar icon
+      Dom.svgEl('text', {
+        x: 32, y: height * 0.58,
+        'text-anchor': 'middle', fill: '#fde047', 'font-family': 'sans-serif', 'font-size': '18px', 'font-weight': 'bold'
+      }, isPlayer ? 'K' : 'M'),
+      // Header Name & Level Badge
+      Dom.svgEl('text', {
+        x: 62, y: 22,
+        fill: '#ffffff', 'font-family': 'sans-serif', 'font-size': '11px', 'font-weight': 'bold'
+      }, `${weaponOrName}`),
+      Dom.svgEl('rect', {
+        x: width - 56, y: 8, width: 46, height: 16, rx: 4,
+        fill: isPlayer ? '#0284c7' : '#d97706'
+      }),
+      Dom.svgEl('text', {
+        x: width - 33, y: 20,
+        'text-anchor': 'middle', fill: '#ffffff', 'font-family': 'sans-serif', 'font-size': '9px', 'font-weight': 'bold'
+      }, `Lv.${level}`),
+      // Mini HP bar
+      Dom.svgEl('rect', { x: 62, y: 28, width: width - 72, height: 7, rx: 3.5, fill: '#334155' }),
+      Dom.svgEl('rect', { x: 62, y: 28, width: Math.max(4, (width - 72) * hpRatio), height: 7, rx: 3.5, fill: '#ef4444' }),
+      // Attributes chips row
+      Dom.svgEl('text', {
+        x: 62, y: 50, fill: '#fca5a5', 'font-family': 'sans-serif', 'font-size': '10px', 'font-weight': 'bold'
+      }, `HP: ${hp}/${maxHp}`),
+      Dom.svgEl('text', {
+        x: 140, y: 50, fill: '#fdba74', 'font-family': 'sans-serif', 'font-size': '10px', 'font-weight': 'bold'
+      }, `ATK: ${atk}`),
+      Dom.svgEl('text', {
+        x: 205, y: 50, fill: '#86efac', 'font-family': 'sans-serif', 'font-size': '10px', 'font-weight': 'bold'
+      }, `DEF: ${def}`),
+      // Composite concept tag
+      Dom.svgEl('text', {
+        x: 62, y: 66, fill: '#94a3b8', 'font-family': 'sans-serif', 'font-size': '8.5px', 'font-style': 'italic'
+      }, 'Variabel Gabungan: 5 Atribut Tersimpan Bersama')
+    ]);
+  },
+
+  /**
+   * 9:1 Ratio Visual Quiz Context Diagram Renderer
+   * Renders high-fidelity interactive infographics for quiz questions
+   * @param {Object} visualData
+   * @param {number} [width=620]
+   * @param {number} [height=210]
+   * @returns {SVGElement}
+   */
+  visualQuizContextDiagram(visualData, width = 620, height = 210) {
+    if (!visualData) {
+      return Sprites.visualEnergyBar(75, 100, width, 40);
+    }
+    const type = visualData.type;
+    if (type === 'energy' || type === 'idle' || type === 'run_loss') {
+      const val = visualData.result || visualData.start || 75;
+      const max = visualData.max || 100;
+      return Dom.svgEl('svg', {
+        viewBox: `0 0 ${width} ${height}`,
+        width: '100%',
+        height: height,
+        className: 'quiz-diagram-svg-energy'
+      }, [
+        Dom.svgEl('rect', { x: 2, y: 2, width: width - 4, height: height - 4, rx: 12, fill: '#0a1d13', stroke: '#10b981', 'stroke-width': 2 }),
+        Dom.svgEl('text', { x: 20, y: 32, fill: '#fde047', 'font-family': 'sans-serif', 'font-size': '14px', 'font-weight': 'bold' }, 'SIMULASI WAKTU & ENERGI KSATRIA'),
+        // Clock / timer display
+        Dom.svgEl('rect', { x: 20, y: 46, width: 130, height: 60, rx: 8, fill: '#143828', stroke: '#34d399', 'stroke-width': 1.5 }),
+        Dom.svgEl('text', { x: 85, y: 72, 'text-anchor': 'middle', fill: '#ffffff', 'font-family': 'monospace', 'font-size': '12px' }, 'DURASI WAKTU'),
+        Dom.svgEl('text', { x: 85, y: 95, 'text-anchor': 'middle', fill: '#34d399', 'font-family': 'sans-serif', 'font-size': '18px', 'font-weight': 'bold' }, `${visualData.seconds || 4} Detik`),
+        // Hero running/resting box
+        Dom.svgEl('rect', { x: 165, y: 46, width: 140, height: 60, rx: 8, fill: '#143828', stroke: '#f59e0b', 'stroke-width': 1.5 }),
+        Dom.svgEl('text', { x: 235, y: 72, 'text-anchor': 'middle', fill: '#ffffff', 'font-family': 'sans-serif', 'font-size': '11px' }, type === 'idle' ? 'AKSI: DIAM SANTAI' : 'AKSI: LARI CEPAT'),
+        Dom.svgEl('text', { x: 235, y: 95, 'text-anchor': 'middle', fill: '#f87171', 'font-family': 'sans-serif', 'font-size': '15px', 'font-weight': 'bold' }, `-${visualData.loss || 8} Energi`),
+        // Big energy bar before & after
+        Dom.svgEl('text', { x: 20, y: 132, fill: '#e2e8f0', 'font-family': 'sans-serif', 'font-size': '12px', 'font-weight': 'bold' }, `Energi Awal: ${visualData.start || 80}  ->  Setelah ${visualData.seconds || 4}s: ???`),
+        Dom.svgEl('rect', { x: 20, y: 144, width: width - 40, height: 34, rx: 8, fill: '#0f291e', stroke: '#34d399', 'stroke-width': 2 }),
+        Dom.svgEl('rect', { x: 24, y: 148, width: Math.max(8, (width - 48) * (val / max)), height: 26, rx: 6, fill: '#10b981' }),
+        Dom.svgEl('text', { x: width / 2, y: 166, 'text-anchor': 'middle', fill: '#ffffff', 'font-family': 'sans-serif', 'font-size': '13px', 'font-weight': 'bold' }, `${val} / ${max} Energi (Berubah Seiring Waktu)`)
+      ]);
+    }
+
+    if (type === 'coin_remaining' || type === 'coin_pattern') {
+      const req = visualData.req || 5;
+      const gathered = visualData.gathered || 0;
+      return Dom.svgEl('svg', {
+        viewBox: `0 0 ${width} ${height}`,
+        width: '100%',
+        height: height,
+        className: 'quiz-diagram-svg-coin'
+      }, [
+        Dom.svgEl('rect', { x: 2, y: 2, width: width - 4, height: height - 4, rx: 12, fill: '#0a1d13', stroke: '#f59e0b', 'stroke-width': 2 }),
+        Dom.svgEl('text', { x: 20, y: 32, fill: '#fde047', 'font-family': 'sans-serif', 'font-size': '14px', 'font-weight': 'bold' }, 'PROGRES KOIN PEMBUKA PORTAL'),
+        // Gate Arch
+        Dom.svgEl('rect', { x: 20, y: 50, width: 140, height: 130, rx: 10, fill: '#143828', stroke: gathered >= req ? '#34d399' : '#f59e0b', 'stroke-width': 2 }),
+        Dom.svgEl('text', { x: 90, y: 85, 'text-anchor': 'middle', fill: '#ffffff', 'font-family': 'sans-serif', 'font-size': '12px', 'font-weight': 'bold' }, 'GERBANG PORTAL'),
+        Dom.svgEl('text', { x: 90, y: 115, 'text-anchor': 'middle', fill: '#fde047', 'font-family': 'sans-serif', 'font-size': '14px', 'font-weight': 'bold' }, `Target: ${req} Koin`),
+        Dom.svgEl('text', { x: 90, y: 150, 'text-anchor': 'middle', fill: gathered >= req ? '#34d399' : '#f87171', 'font-family': 'sans-serif', 'font-size': '11px' }, gathered >= req ? 'PORTAL TERBUKA' : 'PORTAL TERKUNCI'),
+        // Sockets of coins
+        Dom.svgEl('text', { x: 180, y: 70, fill: '#e2e8f0', 'font-family': 'sans-serif', 'font-size': '12px', 'font-weight': 'bold' }, `Koin Terkumpul: ${gathered} dari ${req}`),
+        ...Array.from({ length: req }).map((_, i) => {
+          const cx = 205 + (i % 6) * 44;
+          const cy = 110 + Math.floor(i / 6) * 44;
+          const isGot = i < gathered;
+          return Dom.svgEl('g', {}, [
+            Dom.svgEl('circle', {
+              cx, cy, r: 18,
+              fill: isGot ? '#f59e0b' : 'rgba(0,0,0,0.4)',
+              stroke: isGot ? '#fef08a' : '#64748b',
+              'stroke-width': 2,
+              'stroke-dasharray': isGot ? 'none' : '4 3'
+            }),
+            Dom.svgEl('text', {
+              x: cx, y: cy + 4, 'text-anchor': 'middle',
+              fill: isGot ? '#ffffff' : '#64748b',
+              'font-family': 'sans-serif', 'font-size': '11px', 'font-weight': 'bold'
+            }, String(i + 1))
+          ]);
+        })
+      ]);
+    }
+
+    if (type === 'switch_state' || type === 'switch_toggle') {
+      const active = visualData.active || visualData.before || false;
+      return Dom.svgEl('svg', {
+        viewBox: `0 0 ${width} ${height}`,
+        width: '100%',
+        height: height,
+        className: 'quiz-diagram-svg-switch'
+      }, [
+        Dom.svgEl('rect', { x: 2, y: 2, width: width - 4, height: height - 4, rx: 12, fill: '#0a1d13', stroke: active ? '#10b981' : '#64748b', 'stroke-width': 2 }),
+        Dom.svgEl('text', { x: 20, y: 32, fill: '#fde047', 'font-family': 'sans-serif', 'font-size': '14px', 'font-weight': 'bold' }, 'SAKLAR AJAIB (DUA KEADAAN: AKTIF / TIDAK AKTIF)'),
+        // Switch body
+        Dom.svgEl('rect', { x: 30, y: 55, width: 170, height: 120, rx: 14, fill: '#1e293b', stroke: active ? '#10b981' : '#64748b', 'stroke-width': 3 }),
+        Dom.svgEl('rect', { x: 50, y: 90, width: 130, height: 50, rx: 25, fill: active ? '#064e3b' : '#334155' }),
+        Dom.svgEl('circle', { cx: active ? 150 : 80, cy: 115, r: 20, fill: active ? '#34d399' : '#94a3b8', stroke: '#ffffff', 'stroke-width': 2 }),
+        // Light bulb or shield illustration
+        Dom.svgEl('circle', { cx: 270, cy: 115, r: 40, fill: active ? 'rgba(52, 211, 153, 0.25)' : 'rgba(100, 116, 139, 0.15)', stroke: active ? '#34d399' : '#64748b', 'stroke-width': 2 }),
+        Dom.svgEl('text', { x: 270, y: 120, 'text-anchor': 'middle', fill: active ? '#fde047' : '#94a3b8', 'font-family': 'sans-serif', 'font-size': '24px', 'font-weight': 'bold' }, active ? 'MENYALA' : 'PADAM'),
+        // Status text
+        Dom.svgEl('text', { x: 340, y: 95, fill: '#ffffff', 'font-family': 'sans-serif', 'font-size': '15px', 'font-weight': 'bold' }, `STATUS: ${active ? 'AKTIF (MENYALA)' : 'TIDAK AKTIF (PADAM)'}`),
+        Dom.svgEl('text', { x: 340, y: 125, fill: '#94a3b8', 'font-family': 'sans-serif', 'font-size': '11.5px' }, 'Variabel saklar hanya memiliki dua nilai pasti.'),
+        Dom.svgEl('text', { x: 340, y: 145, fill: '#38bdf8', 'font-family': 'sans-serif', 'font-size': '11.5px' }, type === 'switch_toggle' ? 'Jika saklar ditekan, nilai akan berbalik!' : 'Lampu menyala menandakan status bernilai Aktif.')
+      ]);
+    }
+
+    if (type === 'fruit_count' || type === 'fruit_eat') {
+      const before = visualData.before || 3;
+      const after = visualData.after || 2;
+      return Dom.svgEl('svg', {
+        viewBox: `0 0 ${width} ${height}`,
+        width: '100%',
+        height: height,
+        className: 'quiz-diagram-svg-bag'
+      }, [
+        Dom.svgEl('rect', { x: 2, y: 2, width: width - 4, height: height - 4, rx: 12, fill: '#0a1d13', stroke: '#f59e0b', 'stroke-width': 2 }),
+        Dom.svgEl('text', { x: 20, y: 32, fill: '#fde047', 'font-family': 'sans-serif', 'font-size': '14px', 'font-weight': 'bold' }, 'VARIABEL BERUBAH KARENA KEJADIAN (TAS PETUALANG)'),
+        // 2-panel comic
+        // Panel 1: Sebelum
+        Dom.svgEl('rect', { x: 20, y: 50, width: 260, height: 135, rx: 10, fill: '#143828', stroke: '#10b981', 'stroke-width': 1.5 }),
+        Dom.svgEl('text', { x: 35, y: 75, fill: '#ffffff', 'font-family': 'sans-serif', 'font-size': '12px', 'font-weight': 'bold' }, 'KEADAAN AWAL TAS'),
+        Dom.svgEl('text', { x: 35, y: 100, fill: '#a7f3d0', 'font-family': 'sans-serif', 'font-size': '11px' }, `Isi Tas: ${before} Apel Segar`),
+        ...Array.from({ length: Math.min(before, 4) }).map((_, i) =>
+          Dom.svgEl('circle', { cx: 50 + i * 40, cy: 135, r: 14, fill: '#ef4444', stroke: '#fca5a5', 'stroke-width': 1.5 })
+        ),
+        // Arrow transition
+        Dom.svgEl('polygon', { points: '300,110 320,117 300,124', fill: '#fde047' }),
+        // Panel 2: Setelah Kejadian
+        Dom.svgEl('rect', { x: 340, y: 50, width: 260, height: 135, rx: 10, fill: '#143828', stroke: '#f59e0b', 'stroke-width': 1.5 }),
+        Dom.svgEl('text', { x: 355, y: 75, fill: '#ffffff', 'font-family': 'sans-serif', 'font-size': '12px', 'font-weight': 'bold' }, 'SETELAH KEJADIAN'),
+        Dom.svgEl('text', { x: 355, y: 100, fill: '#fde047', 'font-family': 'sans-serif', 'font-size': '11px' }, visualData.event === 'pick' ? 'Kejadian: Memungut +1 Apel' : 'Kejadian: Memakan -1 Apel'),
+        Dom.svgEl('text', { x: 355, y: 145, fill: '#34d399', 'font-family': 'sans-serif', 'font-size': '13px', 'font-weight': 'bold' }, `Isi Baru Tas: ??? Buah`)
+      ]);
+    }
+
+    if (type === 'composite_inspect' || type === 'composite_compare') {
+      const heroHp = visualData.hp || visualData.heroHp || 80;
+      const slimeHp = visualData.slimeHp || 35;
+      return Dom.svgEl('svg', {
+        viewBox: `0 0 ${width} ${height}`,
+        width: '100%',
+        height: height,
+        className: 'quiz-diagram-svg-composite'
+      }, [
+        Dom.svgEl('rect', { x: 2, y: 2, width: width - 4, height: height - 4, rx: 12, fill: '#0a1d13', stroke: '#38bdf8', 'stroke-width': 2 }),
+        Dom.svgEl('text', { x: 20, y: 32, fill: '#fde047', 'font-family': 'sans-serif', 'font-size': '14px', 'font-weight': 'bold' }, 'VARIABEL GABUNGAN (STATUS KARAKTER & MUSUH)'),
+        // Hero card
+        Dom.svgEl('rect', { x: 20, y: 50, width: 275, height: 135, rx: 10, fill: '#0f172a', stroke: '#38bdf8', 'stroke-width': 1.8 }),
+        Dom.svgEl('text', { x: 35, y: 76, fill: '#38bdf8', 'font-family': 'sans-serif', 'font-size': '13px', 'font-weight': 'bold' }, 'KARTU STATUS KSATRIA KUCING'),
+        Dom.svgEl('text', { x: 35, y: 102, fill: '#fca5a5', 'font-family': 'sans-serif', 'font-size': '12px' }, `• Nilai HP: ${heroHp}`),
+        Dom.svgEl('text', { x: 35, y: 124, fill: '#fdba74', 'font-family': 'sans-serif', 'font-size': '12px' }, `• Nilai Serangan (ATK): ${visualData.atk || 18}`),
+        Dom.svgEl('text', { x: 35, y: 146, fill: '#86efac', 'font-family': 'sans-serif', 'font-size': '12px' }, `• Nilai Ketahanan (DEF): ${visualData.def || 6}`),
+        Dom.svgEl('text', { x: 35, y: 168, fill: '#94a3b8', 'font-family': 'sans-serif', 'font-size': '9.5px', 'font-style': 'italic' }, 'Gabungan variabel pemain'),
+        // Enemy card
+        Dom.svgEl('rect', { x: 315, y: 50, width: 275, height: 135, rx: 10, fill: '#0f172a', stroke: '#f59e0b', 'stroke-width': 1.8 }),
+        Dom.svgEl('text', { x: 330, y: 76, fill: '#f59e0b', 'font-family': 'sans-serif', 'font-size': '13px', 'font-weight': 'bold' }, 'KARTU STATUS MUSUH SLIME'),
+        Dom.svgEl('text', { x: 330, y: 102, fill: '#fca5a5', 'font-family': 'sans-serif', 'font-size': '12px' }, `• Nilai HP: ${slimeHp}`),
+        Dom.svgEl('text', { x: 330, y: 124, fill: '#fdba74', 'font-family': 'sans-serif', 'font-size': '12px' }, '• Nilai Serangan (ATK): 12'),
+        Dom.svgEl('text', { x: 330, y: 146, fill: '#86efac', 'font-family': 'sans-serif', 'font-size': '12px' }, '• Nilai Ketahanan (DEF): 2'),
+        Dom.svgEl('text', { x: 330, y: 168, fill: '#94a3b8', 'font-family': 'sans-serif', 'font-size': '9.5px', 'font-style': 'italic' }, 'Gabungan variabel musuh rimba')
+      ]);
+    }
+
+    return Sprites.visualEnergyBar(75, 100, width, 40);
+  },
+
+  /**
+   * Attack VFX matching weapon evolution classes
+   * @param {string} weaponClass - 'dual-sword'|'shield-sword'|'great-sword'|'spear-sword'|'archer'
+   * @param {string} direction - 'down'|'up'|'right'|'left'
+   * @param {number} [size=42]
+   * @param {number} [distance=42]
+   * @returns {SVGElement}
+   */
+  weaponAttackVfx(weaponClass = 'dual-sword', direction = 'down', size = 42, distance = 42) {
+    if (weaponClass === 'great-sword') {
+      const rotationMap = { down: 90, up: -90, right: 0, left: 180 };
+      const dist = Math.max(12, Math.min(42, Number(distance) || 42));
+      const offsetMap = { down: [0, dist], up: [0, -dist], right: [dist, 0], left: [-dist, 0] };
+      const angle = rotationMap[direction] ?? 0;
+      const [offsetX, offsetY] = offsetMap[direction] || offsetMap.down;
+      return Dom.svgEl('svg', {
+        viewBox: '0 0 100 60',
+        width: size * 2.2,
+        height: size * 1.4,
+        className: `sword-slash-svg slash-great-sword slash-${direction}`,
+        style: `transform: translate(calc(-50% + ${offsetX}px), calc(-50% + ${offsetY}px)) rotate(${angle}deg);`,
+        role: 'presentation'
+      }, [
+        Dom.svgEl('path', {
+          d: 'M 10 30 Q 50 2 90 30 Q 50 15 10 30 Z',
+          fill: '#fde047', opacity: 0.9
+        }),
+        Dom.svgEl('path', {
+          d: 'M 18 30 Q 50 8 82 30 Q 50 20 18 30 Z',
+          fill: '#ffffff', opacity: 0.95
+        })
+      ]);
+    }
+
+    if (weaponClass === 'spear-sword') {
+      const rotationMap = { down: 90, up: -90, right: 0, left: 180 };
+      const dist = Math.max(20, Math.min(126, Number(distance) || 84));
+      const offsetMap = { down: [0, dist], up: [0, -dist], right: [dist, 0], left: [-dist, 0] };
+      const angle = rotationMap[direction] ?? 0;
+      const [offsetX, offsetY] = offsetMap[direction] || offsetMap.down;
+      return Dom.svgEl('svg', {
+        viewBox: '0 0 120 30',
+        width: size * 2.5,
+        height: size * 0.8,
+        className: `sword-slash-svg slash-spear slash-${direction}`,
+        style: `transform: translate(calc(-50% + ${offsetX}px), calc(-50% + ${offsetY}px)) rotate(${angle}deg);`,
+        role: 'presentation'
+      }, [
+        Dom.svgEl('line', { x1: 5, y1: 15, x2: 110, y2: 15, stroke: '#38bdf8', 'stroke-width': 5, 'stroke-linecap': 'round' }),
+        Dom.svgEl('polygon', { points: '118,15 95,8 100,15 95,22', fill: '#ffffff' })
+      ]);
+    }
+
+    // Default sword slash
+    return Sprites.swordSlashVfx(direction, size, distance);
+  },
+
+  /**
+   * Floating Guide Arrow pointing towards exit portal
+   * @param {number} [size=36]
+   * @param {number} [angleDeg=0]
+   * @returns {HTMLElement}
+   */
+  hintExitArrow(size = 36, angleDeg = 0) {
+    return Dom.el('img', {
+      src: 'assets/items/panah-petunjuk.svg',
+      width: String(size),
+      height: String(size),
+      className: 'hint-exit-arrow-img',
+      style: `transform: rotate(${angleDeg}deg);`,
+      alt: 'Petunjuk Gerbang Keluar',
+      role: 'img'
+    });
+  },
+
+  /**
+   * Sword Slash VFX for attack animation with dynamic reach distance
+   * @param {string} [direction='down']
+   * @param {number} [size=42]
+   * @param {number} [distance=42]
+   * @returns {SVGElement}
+   */
+  swordSlashVfx(direction = 'down', size = 42, distance = 42) {
+    const rotationMap = { down: 90, up: -90, right: 0, left: 180 };
+    const dist = Math.max(12, Math.min(42, Number(distance) || 42));
+    const offsetMap = {
+      down: [0, dist],
+      up: [0, -dist],
+      right: [dist, 0],
+      left: [-dist, 0]
+    };
+    const angle = rotationMap[direction] ?? 0;
+    const [offsetX, offsetY] = offsetMap[direction] || offsetMap.down;
+    return Dom.svgEl('svg', {
+      viewBox: '0 0 50 50',
+      width: size,
+      height: size,
+      className: `sword-slash-svg slash-${direction}`,
+      style: `transform: translate(calc(-50% + ${offsetX}px), calc(-50% + ${offsetY}px)) rotate(${angle}deg);`,
+      role: 'presentation'
+    }, [
+      Dom.svgEl('path', {
+        d: 'M 10 12 C 34 16 44 26 42 42 C 38 32 26 24 10 12 Z',
+        fill: '#fde047',
+        opacity: 0.85
+      }),
+      Dom.svgEl('path', {
+        d: 'M 14 16 C 32 20 40 28 38 40 C 34 32 26 24 14 16 Z',
+        fill: '#ffffff',
+        opacity: 0.95
+      })
+    ]);
+  },
+
+  /**
+   * In-world Entity HP Progress Bar
+   * @param {number} currentHp
+   * @param {number} maxHp
+   * @param {number} [width=42]
+   * @param {number} [height=6]
+   * @param {string} [badge='']
+   * @returns {HTMLElement}
+   */
+  entityHpBar(currentHp, maxHp, width = 42, height = 6, badge = '') {
+    const ratio = Math.max(0, Math.min(1, currentHp / Math.max(1, maxHp)));
+    const fillPercent = Math.round(ratio * 100);
+    const color = ratio > 0.5 ? '#22c55e' : (ratio > 0.25 ? '#eab308' : '#ef4444');
+    
+    const fillEl = Dom.el('div', {
+      className: 'entity-hp-fill',
+      style: `width: ${fillPercent}%; background-color: ${color}; height: 100%; border-radius: 2px; transition: width 0.15s ease;`
+    });
+    
+    const barEl = Dom.el('div', {
+      className: 'entity-hp-bar',
+      style: `width: ${width}px; height: ${height}px; background: rgba(0,0,0,0.65); border: 1px solid rgba(255,255,255,0.4); border-radius: 3px; position: relative; overflow: hidden;`
+    }, [fillEl]);
+
+    if (badge) {
+      const badgeEl = Dom.el('span', {
+        className: 'entity-hp-badge',
+        style: 'position: absolute; right: 2px; top: -8px; font-size: 8px; font-weight: bold; color: #fde047; text-shadow: 0 1px 2px #000;'
+      }, badge);
+      return Dom.el('div', { className: 'entity-hp-wrapper', style: 'display: flex; flex-direction: column; align-items: center; position: absolute; top: -14px; left: 50%; transform: translateX(-50%);' }, [badgeEl, barEl]);
+    }
+
+    return Dom.el('div', { className: 'entity-hp-wrapper', style: 'display: flex; flex-direction: column; align-items: center; position: absolute; top: -12px; left: 50%; transform: translateX(-50%);' }, [barEl]);
   }
 };
-

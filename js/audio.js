@@ -71,6 +71,10 @@ const AudioManager = {
     this._playTone(560, 'sine', 0.045, 0.12);
   },
 
+  playMenuClick() {
+    this.playClick();
+  },
+
   playPop() {
     if (this.isMuted) return;
     try {
@@ -219,6 +223,56 @@ const AudioManager = {
       window.speechSynthesis.cancel();
     }
     this.isSpeaking = false;
+  },
+
+  playSwordSwing() {
+    this._playTone(280, 'triangle', 0.12, 0.2);
+    setTimeout(() => this._playTone(160, 'sine', 0.1, 0.15), 40);
+  },
+
+  playEnemyHit() {
+    this._playTone(120, 'square', 0.15, 0.22);
+    setTimeout(() => this._playTone(80, 'sine', 0.12, 0.2), 30);
+  },
+
+  playBuffApply() {
+    [440, 554, 659, 880].forEach((freq, idx) => {
+      setTimeout(() => this._playTone(freq, 'sine', 0.15, 0.18), idx * 50);
+    });
+  },
+
+  playDebuffApply() {
+    [600, 480, 360, 240].forEach((freq, idx) => {
+      setTimeout(() => this._playTone(freq, 'triangle', 0.15, 0.16), idx * 60);
+    });
+  },
+
+  playLevelUp() {
+    [523, 659, 784, 1046].forEach((freq, idx) => {
+      setTimeout(() => this._playTone(freq, 'sine', 0.22, 0.22), idx * 80);
+    });
+  },
+
+  playHintAlert() {
+    this._playTone(784, 'sine', 0.18, 0.15);
+    setTimeout(() => this._playTone(1046, 'sine', 0.22, 0.18), 120);
+  },
+
+  playLoseFanfare() {
+    if (this.isMuted) return;
+    const notes = [
+      { f: 392.0, d: 130 },
+      { f: 349.23, d: 130 },
+      { f: 311.13, d: 150 },
+      { f: 261.63, d: 340 }
+    ];
+    let offset = 0;
+    notes.forEach((note) => {
+      setTimeout(() => {
+        this._playTone(note.f, 'triangle', note.d / 1000, 0.18);
+      }, offset);
+      offset += note.d + 30;
+    });
   }
 };
 

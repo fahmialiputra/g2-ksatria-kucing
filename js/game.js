@@ -1,809 +1,5447 @@
 class PlayerState {
-  constructor(id, color, level, maze, bonuses) {
-    this.id = id;
-    this.color = color;
-    this.level = level;
-    this.maze = maze;
-    this.x = (maze.start.x + 0.5) * 42;
-    this.y = (maze.start.y + 0.5) * 42;
-    this.camera = { x: this.x, y: this.y };
-    this.maxEnergy = bonuses.maxEnergy;
-    this.energy = this.maxEnergy;
-    this.maxFruit = bonuses.maxFruit;
-    this.fruit = 0;
-    this.coins = 0;
-    this.items = { fruits: structuredClone(maze.fruits), coins: structuredClone(maze.coins) };
-    this.input = { x: 0, y: 0 };
-    this.keys = new Set();
-    this.depleted = false;
-    this.transitioning = false;
-    this.notice = '';
-    this.noticeUntil = 0;
-    this.lastPortalNotice = 0;
-    this.respawnTimers = [];
-    this.facing = 'down';
-    this.lastRenderedFacing = 'down';
-    this.lastRenderedState = 'idle';
-    this.lastRenderedBackpack = 'small';
-  }
+    constructor(id, color, level, maze, bonuses) {
+        this.id = id;
+        this.color = color;
+        this.level = level;
+        this.maze = maze;
+        this.x = (maze.start.x + 0.5) * 42;
+        this.y = (maze.start.y + 0.5) * 42;
+        this.camera = { x: this.x, y: this.y };
+        this.baseEnergy = 100;
+        this.bonusStats = {
+            hp: 0,
+            energy: Math.max(0, bonuses.maxEnergy - this.baseEnergy),
+            atk: 0,
+            def: 0,
+            speed: 0,
+        };
+        this.maxEnergy = this.baseEnergy + this.bonusStats.energy;
+        this.energy = this.maxEnergy;
+        this.maxFruit = bonuses.maxFruit;
+        this.fruit = 0;
+        this.coins = 0;
+        this.items = { fruits: structuredClone(maze.fruits), coins: structuredClone(maze.coins), drops: [] };
+        this.input = { x: 0, y: 0 };
+        this.keys = new Set();
+        this.depleted = false;
+        this.transitioning = false;
+        this.notice = "";
+        this.noticeUntil = 0;
+        this.lastPortalNotice = -2000;
+        this.respawnTimers = [];
+        this.facing = "down";
+        this.lastRenderedFacing = "down";
+        this.lastRenderedState = "idle";
+        this.lastRenderedBackpack = "small";
+        this.animTimer = 0;
+        this.animFrame = 0;
+        this.lastRenderedFrame = 0;
+        this.activeStickPointerId = null;
+        this.touchMovePointerId = null;
+        this.lastTouchPos = null;
+
+        // RPG Progression & Stats (Point 4)
+        this.charLevel = 1;
+        this.exp = 0;
+        this.baseHp = 100;
+        this.baseAtk = 14;
+        this.baseDef = 4;
+        this.maxHp = this.baseHp;
+        this.hp = 100;
+        this.atk = this.baseAtk;
+        this.def = this.baseDef;
+        this.energyEfficiency = 1.0;
+        this.isAttacking = false;
+        this.attackBlocked = false;
+        this.attackUntil = 0;
+        this.isDowned = false; // Co-op Sekarat state
+
+        // Evolution & Status Effects
+        this.evolved = false;
+        this.weaponClass = null;
+        this.parryChance = 0;
+        this.statusImmune = false;
+        this.slowAttackUntil = 0;
+        this.poisonTimer = 0;
+        this.poisonTicks = 0;
+        this.poisonDps = 0;
+        this.rootUntil = 0;
+        this.dizzyUntil = 0;
+        this.paralyzeUntil = 0;
+
+        // Hint Tracking (Point 2)
+        this.stageTime = 0;
+        this.lastHintMinute = 0;
+        this.hintArrowActive = false;
+        this.hintBubbleText = "";
+        this.hintBubbleUntil = 0;
+
+        // Active Buffs & Bag (Point 3: Bag starts completely empty)
+        this.activeBuffs = { atkUntil: 0, defUntil: 0, speedUntil: 0 };
+        this.bagCapacityBonus = 0;
+        this.bag = {
+            "buah-apel": 0,
+            "madu-emas": 0,
+            "ramuan-kuat": 0,
+            "perisai-kayu": 0,
+            "embun-angin": 0,
+            "bubuk-tidur": 0,
+            "jaring-akar": 0,
+            "bunga-kebangkitan": 0,
+            "kristal-angin": 0,
+            "kantong-rimba": 0,
+        };
+        this.isBagOpen = false;
+        this.isShopOpen = false;
+        this.shopBackdrop = null;
+        this.lastFullBagNoticeAt = 0;
+        this.lastBagToggleAt = 0;
+        this.lastAttackTriggerAt = 0;
+        this.lastEatTriggerAt = 0;
+
+        // Upgrades, Shop & Session Stats
+        this.enemies = [];
+        this.totalCoinsEarned = 0;
+        this.nearSavePortal = false;
+        this.isCpu = false;
+        this.enemiesDefeatedCount = 0;
+        this.applesEatenCount = 0;
+        this.sessionCoins = 0;
+        this.shopUpgrades = {
+            appleBasket: 0,
+            bagCapacity: 0,
+            statHp: 0,
+            statEnergy: 0,
+            statAtk: 0,
+            statDef: 0,
+        };
+        this.upgradeHistory = [];
+        this.nearMerchant = false;
+        this.lastSavePortalTrigger = 0;
+        this.cpuDecisionTimer = 0;
+        this.cpuCurrentTarget = null;
+    }
 }
 
 const Game = {
-  playerCount: 1,
-  Players: {},
-  timerSeconds: 0,
-  timerInterval: null,
-  isPlaying: false,
+    ITEM_DROP_CHANCE_BY_DIFFICULTY: [0.7, 0.6, 0.5, 0.4, 0.3],
+    DIFFICULTY_ENERGY_DRAIN_MULTIPLIERS: [0.45, 0.58, 0.72, 0.86, 1.0],
+    playerCount: 1,
+    twoPlayerLayout: "side-by-side",
+    controlMode: "touch",
+    p2Type: "human",
+    coopSessionCoins: 0,
+    Players: {},
+    timerSeconds: 0,
+    timerInterval: null,
+    sessionToken: 0,
+    isPlaying: false,
+    gameMode: "time_trial",
+    coopMode: false,
+    targetStages: 5,
+    timerLimitMinutes: 5,
+    difficultyStars: 1,
+    enemies: [],
+    sharedEnemies: [],
+    combatPopups: [],
+    _fastTapStates: new WeakMap(),
+    sharedBag: {
+        "buah-apel": 0,
+        "madu-emas": 0,
+        "ramuan-kuat": 0,
+        "perisai-kayu": 0,
+        "embun-angin": 0,
+        "bubuk-tidur": 0,
+        "jaring-akar": 0,
+        "bunga-kebangkitan": 0,
+        "kristal-angin": 0,
+        "kantong-rimba": 0,
+    },
+    sharedBagCapacityBonus: 0,
+    sharedMaze: null,
+    sharedItems: null,
+    itemImageCache: new Map(),
 
-  getBackpackTier() {
-    const upgrades = (window.App && App.progress && App.progress.upgrades) || [];
-    if (upgrades.includes('backpack_tier3')) return 'large';
-    if (upgrades.includes('backpack_tier2')) return 'medium';
-    return 'small';
-  },
+    getDifficultyEnergyMultiplier() {
+        const diff = Math.max(1, Math.min(5, Number(this.difficultyStars) || 1));
+        return this.DIFFICULTY_ENERGY_DRAIN_MULTIPLIERS[diff - 1] ?? 1.0;
+    },
 
-  getUpgradeBonuses() {
-    const upgrades = (window.App && App.progress.upgrades) || [];
-    const owned = GameData.shopUpgrades.filter((item) => upgrades.includes(item.id));
-    return {
-      maxEnergy: 100 + owned.reduce((sum, item) => sum + (item.bonusMaxEnergy || 0), 0),
-      maxFruit: 3 + owned.reduce((sum, item) => sum + (item.bonusFruitCapacity || 0), 0),
-      fruitEnergy: 25
-    };
-  },
-
-  refreshBonuses() {
-    const bonuses = this.getUpgradeBonuses();
-    const backpackTier = this.getBackpackTier();
-    Object.values(this.Players).forEach((player) => {
-      player.maxEnergy = bonuses.maxEnergy;
-      player.energy = Math.min(player.energy, player.maxEnergy);
-      player.maxFruit = bonuses.maxFruit;
-      if (player.marker) {
-        Dom.clear(player.marker);
-        player.marker.appendChild(Sprites.catKnight(player.color, player.lastRenderedState || 'idle', 38, player.facing, backpackTier));
-        player.lastRenderedBackpack = backpackTier;
-      }
-    });
-    this.updateStats();
-  },
-
-  init() {
-    this.stopTimer();
-    this.playerCount = (window.App && App.progress && App.progress.playerCount === 2) ? 2 : (this.playerCount === 2 ? 2 : 1);
-    this.timerSeconds = 0;
-    this.isPlaying = true;
-    this.createPlayers();
-    this.render();
-    this.timerInterval = window.setInterval(() => {
-      this.timerSeconds += 1;
-      this.updateStats();
-    }, 1000);
-  },
-
-  createPlayers() {
-    const bonuses = this.getUpgradeBonuses();
-    const colors = { P1: 'red', P2: 'blue' };
-    this.Players = {};
-    ['P1', 'P2'].slice(0, this.playerCount).forEach((id) => {
-      const maze = GameData.generateThemedMaze(1);
-      this.Players[id] = new PlayerState(id, colors[id], 1, maze, bonuses);
-    });
-  },
-
-  render() {
-    const section = document.getElementById('section-game');
-    if (!section) return;
-    Object.values(this.Players).forEach((player) => {
-      if (player.frameId) cancelAnimationFrame(player.frameId);
-    });
-    Dom.clear(section);
-
-    if (this.playerCount === 2 && !this.Players.P2) {
-      this.createPlayers();
-    } else if (this.playerCount === 1 && this.Players.P2) {
-      this.createPlayers();
-    }
-
-    const isTwoPlayer = this.playerCount === 2;
-    const isStackedMirror = isTwoPlayer && Boolean(window.App && App.progress && App.progress.twoPlayerLayout === 'stacked-mirror');
-
-    const activityScreen = document.getElementById('screen-activity');
-    if (activityScreen) {
-      activityScreen.classList.toggle('layout-2p-stacked-mirror', isStackedMirror);
-      activityScreen.classList.toggle('layout-2p-side-by-side', isTwoPlayer && !isStackedMirror);
-    }
-    const appHeader = document.querySelector('.app-header');
-    if (appHeader) {
-      appHeader.classList.toggle('header-layout-stacked-mirror', isStackedMirror);
-      appHeader.classList.toggle('header-layout-side-by-side', isTwoPlayer && !isStackedMirror);
-    }
-
-    const content = Dom.el('div', { className: 'game-content-area', id: 'game-content-area' });
-    const arena = Dom.el('div', {
-      className: isTwoPlayer
-        ? `arena-split-container ${isStackedMirror ? 'split-stacked-mirror' : 'split-side-by-side'}`
-        : 'arena-solo-container'
-    });
-    Object.values(this.Players).forEach((player) => arena.appendChild(this.renderPlayer(player)));
-    content.appendChild(arena);
-    section.appendChild(content);
-    this.renderHeaderStats();
-    Object.values(this.Players).forEach((player) => this.renderWorld(player));
-  },
-
-  renderHeaderStats() {
-    const header = document.getElementById('game-header-stats');
-    if (!header) return;
-    Dom.clear(header);
-    const backpackTier = this.getBackpackTier();
-    Object.values(this.Players).forEach((player) => {
-      header.appendChild(Dom.el('div', {
-        className: `player-stat-set player-stat-${player.color}`,
-        dataset: { owner: player.id }
-      }, [
-        Dom.el('span', { className: 'player-badge-pill' }, [
-          Sprites.catKnight(player.color, 'idle', 18, 'down', backpackTier),
-          Dom.el('strong', {}, this.playerCount === 2 ? player.id : 'Ksatria')
-        ]),
-        Dom.el('span', { className: 'stat-chip player-level' }, [
-          Sprites.icon('flag', 15),
-          Dom.el('strong', { dataset: { stat: 'level' } }, `Level ${player.level}`)
-        ]),
-        Dom.el('span', { className: 'stat-chip player-coins' }, [
-          Sprites.icon('coin', 15),
-          Dom.el('strong', { dataset: { stat: 'coins' } }, `${player.coins}/${player.maze.coinsRequired}`)
-        ]),
-        Dom.el('span', { className: 'stat-chip player-fruit' }, [
-          Sprites.icon('apple', 15),
-          Dom.el('strong', { dataset: { stat: 'fruit' } }, `${player.fruit}/${player.maxFruit}`)
-        ])
-      ]));
-    });
-    this.updateStats();
-  },
-
-  updateStats() {
-    const timer = document.getElementById('game-timer');
-    if (timer) timer.textContent = this.formatTime(this.timerSeconds);
-    Object.values(this.Players).forEach((player) => {
-      const stats = document.querySelector(`.player-stat-set[data-owner="${player.id}"]`);
-      if (!stats) return;
-      stats.querySelector('[data-stat="level"]').textContent = `Level ${player.level}`;
-      stats.querySelector('[data-stat="coins"]').textContent = `${player.coins}/${player.maze.coinsRequired}`;
-      stats.querySelector('[data-stat="fruit"]').textContent = `${player.fruit}/${player.maxFruit}`;
-      const energy = player.energyHud;
-      if (energy) {
-        const ratio = Math.max(0, Math.min(1, player.energy / player.maxEnergy));
-        energy.fill.style.transform = `scaleX(${ratio})`;
-        energy.bar.setAttribute('aria-valuenow', String(Math.round(player.energy)));
-        energy.value.textContent = `${Math.ceil(player.energy)} / ${player.maxEnergy}`;
-        energy.bar.classList.toggle('energy-low', ratio <= 0.25 && ratio > 0.1);
-        energy.bar.classList.toggle('energy-critical', ratio <= 0.1);
-        energy.warning.textContent = player.depleted
-          ? 'Energi habis'
-          : ratio <= 0.1
-            ? 'Energi kritis'
-            : ratio <= 0.25 ? 'Energi lemah' : '';
-      }
-      if (player.eatButton) {
-        player.eatButton.disabled = player.fruit === 0 || player.energy >= player.maxEnergy || player.depleted;
-        player.eatButton.setAttribute('aria-label', `Makan buah, tersedia ${player.fruit}`);
-        player.eatButton.querySelector('[data-fruit-count]').textContent = String(player.fruit);
-      }
-      if (player.feedback) {
-        player.feedback.textContent = performance.now() < player.noticeUntil ? player.notice : '';
-      }
-    });
-  },
-
-  formatTime(totalSeconds) {
-    return `${Math.floor(totalSeconds / 60).toString().padStart(2, '0')}:${(totalSeconds % 60).toString().padStart(2, '0')}`;
-  },
-
-  renderPlayer(player) {
-    const viewport = Dom.el('section', {
-      className: `player-viewport viewport-${player.color}`,
-      'aria-label': `Arena ${player.id}, level ${player.level}`
-    });
-    const stage = Dom.el('div', { className: 'maze-stage' });
-    const canvas = Dom.el('canvas', {
-      className: 'maze-canvas',
-      role: 'img',
-      'aria-label': `${player.maze.theme.name}, Level ${player.level}; kamera mengikuti ${player.id}`
-    });
-    const backpackTier = this.getBackpackTier();
-    player.lastRenderedFacing = player.facing;
-    player.lastRenderedState = 'idle';
-    player.lastRenderedBackpack = backpackTier;
-    const marker = Dom.el('div', {
-      className: 'maze-player',
-      'aria-label': `Ksatria ${player.id}`
-    }, Sprites.catKnight(player.color, 'idle', 38, player.facing, backpackTier));
-    const energyHud = Dom.el('div', {
-      className: 'player-energy-hud',
-      role: 'group',
-      'aria-label': `Energi ${player.id}`
-    });
-    const energyValue = Dom.el('span', { className: 'energy-value' }, `${player.maxEnergy} / ${player.maxEnergy}`);
-    const energyBar = Dom.el('div', {
-      className: 'energy-bar',
-      role: 'progressbar',
-      'aria-label': 'Energi',
-      'aria-valuemin': '0',
-      'aria-valuemax': String(player.maxEnergy),
-      'aria-valuenow': String(player.maxEnergy)
-    });
-    const energyFill = Dom.el('span', { className: 'energy-bar-fill' });
-    energyBar.appendChild(energyFill);
-    const energyWarning = Dom.el('span', { className: 'energy-warning', 'aria-live': 'polite' });
-    energyHud.append(energyValue, energyBar, energyWarning);
-    const feedback = Dom.el('div', {
-      className: 'player-feedback',
-      role: 'status',
-      'aria-live': 'polite'
-    });
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Canvas 2D tidak tersedia untuk arena Ksatria Kucing.');
-    stage.append(canvas, marker, energyHud, feedback);
-    player.stage = stage;
-    player.marker = marker;
-    player.canvas = canvas;
-    player.context = context;
-    player.energyHud = { bar: energyBar, fill: energyFill, value: energyValue, warning: energyWarning };
-    player.feedback = feedback;
-    const dock = this.renderControlDock(player, viewport);
-    player.dock = dock;
-    viewport.append(stage, dock);
-    player.viewport = viewport;
-    return viewport;
-  },
-
-  renderControlDock(player, viewport) {
-    const dock = Dom.el('div', {
-      className: 'control-dock dock-pinned',
-      dataset: { owner: player.id }
-    });
-    const handle = Dom.el('button', {
-      className: 'dock-handle',
-      type: 'button',
-      'aria-label': `Geser panel kontrol ${player.id}`,
-      title: 'Geser panel kontrol'
-    }, Sprites.icon('compass', 16));
-    this.attachDockDrag(player, dock, handle, viewport);
-    const stick = Dom.el('button', {
-      className: 'analog-stick',
-      type: 'button',
-      'aria-label': `Joystick analog ${player.id}; tombol panah atau WASD juga dapat digunakan`
-    }, Dom.el('span', { className: 'analog-stick-knob' }));
-    this.bindJoystick(player, stick);
-    const eatButton = Dom.el('button', {
-      className: 'action-btn eat-fruit-button',
-      type: 'button',
-      disabled: true,
-      onclick: () => this.eatFruit(player.id)
-    }, [
-      Sprites.icon('apple', 19),
-      Dom.el('span', {}, 'Makan'),
-      Dom.el('strong', { dataset: { fruitCount: '' } }, '0')
-    ]);
-    player.eatButton = eatButton;
-    dock.append(
-      handle,
-      Dom.el('span', { className: 'dock-player-label' }, this.playerCount === 2 ? player.id : 'Gerak'),
-      stick,
-      eatButton
-    );
-    return dock;
-  },
-
-  attachDockDrag(player, dock, handle, viewport) {
-    const storageKey = `ksatria-kucing-dock-${player.id}`;
-    const clampPosition = (left, top) => ({
-      left: Math.max(8, Math.min(viewport.clientWidth - dock.offsetWidth - 8, left)),
-      top: Math.max(8, Math.min(viewport.clientHeight - dock.offsetHeight - 8, top))
-    });
-    try {
-      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-      if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
-        dock.classList.add('dock-moved');
-        dock.style.left = `${saved.left}px`;
-        dock.style.top = `${saved.top}px`;
-      }
-    } catch (error) {
-      console.warn('Ksatria Kucing: posisi dock tidak dapat dibaca.', error);
-    }
-
-    let pointer = null;
-    handle.addEventListener('pointerdown', (event) => {
-      event.preventDefault();
-      handle.setPointerCapture(event.pointerId);
-      const rect = dock.getBoundingClientRect();
-      pointer = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
-      dock.classList.add('is-dragging', 'dock-moved');
-    });
-    handle.addEventListener('pointermove', (event) => {
-      if (!pointer || pointer.id !== event.pointerId) return;
-      const bounds = viewport.getBoundingClientRect();
-      const position = clampPosition(event.clientX - bounds.left - pointer.x, event.clientY - bounds.top - pointer.y);
-      dock.style.left = `${position.left}px`;
-      dock.style.top = `${position.top}px`;
-    });
-    const finishDrag = (event) => {
-      if (!pointer || pointer.id !== event.pointerId) return;
-      pointer = null;
-      dock.classList.remove('is-dragging');
-      const rect = dock.getBoundingClientRect();
-      const bounds = viewport.getBoundingClientRect();
-      try {
-        localStorage.setItem(storageKey, JSON.stringify({ left: rect.left - bounds.left, top: rect.top - bounds.top }));
-      } catch (error) {
-        console.warn('Ksatria Kucing: posisi dock tidak dapat disimpan.', error);
-      }
-    };
-    handle.addEventListener('pointerup', finishDrag);
-    handle.addEventListener('pointercancel', finishDrag);
-    handle.addEventListener('lostpointercapture', finishDrag);
-  },
-
-  resetDockPositions() {
-    try {
-      ['P1', 'P2'].forEach((id) => localStorage.removeItem(`ksatria-kucing-dock-${id}`));
-      Object.values(this.Players).forEach((player) => {
-        if (!player.dock) return;
-        player.dock.classList.remove('dock-moved');
-        player.dock.style.left = '';
-        player.dock.style.top = '';
-      });
-      return true;
-    } catch (error) {
-      console.warn('Ksatria Kucing: posisi dock tidak dapat diatur ulang.', error);
-      return false;
-    }
-  },
-
-  bindJoystick(player, stick) {
-    const knob = stick.querySelector('.analog-stick-knob');
-    const updateInput = (event) => {
-      if (document.getElementById('modal-overlay')?.classList.contains('active')) return;
-      const rect = stick.getBoundingClientRect();
-      const radius = Math.max(1, rect.width * 0.34);
-      let x = (event.clientX - (rect.left + rect.width / 2)) / radius;
-      let y = (event.clientY - (rect.top + rect.height / 2)) / radius;
-      const length = Math.hypot(x, y);
-      if (length > 1) {
-        x /= length;
-        y /= length;
-      }
-      const isMirroredP1 = player.id === 'P1' && Boolean(
-        window.App && App.progress && App.progress.twoPlayerLayout === 'stacked-mirror' && Game.playerCount === 2
-      );
-      if (isMirroredP1) {
-        x = -x;
-        y = -y;
-      }
-      player.input = { x, y };
-      knob.style.transform = `translate(-50%, -50%) translate(${x * radius}px, ${y * radius}px)`;
-    };
-    stick.addEventListener('pointerdown', (event) => {
-      event.preventDefault();
-      stick.setPointerCapture(event.pointerId);
-      updateInput(event);
-    });
-    stick.addEventListener('pointermove', (event) => {
-      if (stick.hasPointerCapture(event.pointerId)) updateInput(event);
-    });
-    const release = (event) => {
-      if (stick.hasPointerCapture(event.pointerId)) stick.releasePointerCapture(event.pointerId);
-      player.input = { x: 0, y: 0 };
-      knob.style.transform = '';
-    };
-    stick.addEventListener('pointerup', release);
-    stick.addEventListener('pointercancel', release);
-    stick.addEventListener('lostpointercapture', release);
-  },
-
-  setPlayerKey(owner, direction, pressed) {
-    const player = this.Players[owner];
-    if (!player || player.depleted || !this.isPlaying) return;
-    if (pressed) player.keys.add(direction);
-    else player.keys.delete(direction);
-  },
-
-  clearInputs() {
-    Object.values(this.Players).forEach((player) => {
-      player.keys.clear();
-      player.input = { x: 0, y: 0 };
-      const knob = player.dock?.querySelector('.analog-stick-knob');
-      if (knob) knob.style.transform = '';
-    });
-  },
-
-  renderWorld(player, timestamp = 0) {
-    if (!this.isPlaying || !player.canvas.isConnected) return;
-    const canvas = player.canvas;
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) {
-      player.frameId = requestAnimationFrame((time) => this.renderWorld(player, time));
-      return;
-    }
-    const delta = player.lastFrame ? Math.min((timestamp - player.lastFrame) / 1000, 0.05) : 0;
-    player.lastFrame = timestamp;
-    this.updatePlayer(player, delta);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) {
-      canvas.width = Math.round(rect.width * dpr);
-      canvas.height = Math.round(rect.height * dpr);
-    }
-    const context = player.context;
-    context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const cameraEase = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0.2;
-    player.camera.x += (player.x - player.camera.x) * cameraEase;
-    player.camera.y += (player.y - player.camera.y) * cameraEase;
-    const offsetX = player.camera.x - rect.width / 2;
-    const offsetY = player.camera.y - rect.height / 2;
-    context.clearRect(0, 0, rect.width, rect.height);
-    this.drawParallax(context, rect.width, rect.height, offsetX, offsetY);
-    context.save();
-    context.translate(-offsetX, -offsetY);
-    this.drawWorldTiles(context, player, offsetX, offsetY, rect.width, rect.height);
-    this.drawWorldItems(context, player);
-    this.drawPortal(context, player);
-    context.restore();
-    this.updateStats();
-    player.frameId = requestAnimationFrame((time) => this.renderWorld(player, time));
-  },
-
-  updatePlayer(player, delta) {
-    if (!delta || player.depleted || player.transitioning) return;
-    const keyX = Number(player.keys.has('RIGHT')) - Number(player.keys.has('LEFT'));
-    const keyY = Number(player.keys.has('DOWN')) - Number(player.keys.has('UP'));
-    let inputX = player.input.x + keyX;
-    let inputY = player.input.y + keyY;
-    const inputLength = Math.hypot(inputX, inputY);
-    if (inputLength > 1) {
-      inputX /= inputLength;
-      inputY /= inputLength;
-    }
-    if (inputLength > 0.08) {
-      if (Math.abs(inputX) > Math.abs(inputY) * 0.8) {
-        player.facing = inputX > 0 ? 'right' : 'left';
-      } else {
-        player.facing = inputY < 0 ? 'up' : 'down';
-      }
-    }
-    let x = player.x;
-    let y = player.y;
-    if (inputLength > 0.08) {
-      const distance = 105 * delta;
-      const nextX = x + inputX * distance;
-      const nextY = y + inputY * distance;
-      if (this.canOccupy(player.maze, nextX, y)) x = nextX;
-      if (this.canOccupy(player.maze, x, nextY)) y = nextY;
-    }
-    const moved = Math.hypot(x - player.x, y - player.y) > 0.01;
-    player.x = x;
-    player.y = y;
-    player.energy = Math.max(0, player.energy - (moved ? 2 : 0.2) * delta);
-    player.marker.classList.toggle('is-moving', moved);
-
-    const state = moved ? 'walk' : 'idle';
-    const backpack = this.getBackpackTier();
-    if (player.facing !== player.lastRenderedFacing || state !== player.lastRenderedState || backpack !== player.lastRenderedBackpack) {
-      player.lastRenderedFacing = player.facing;
-      player.lastRenderedState = state;
-      player.lastRenderedBackpack = backpack;
-      Dom.clear(player.marker);
-      player.marker.appendChild(Sprites.catKnight(player.color, state, 38, player.facing, backpack));
-    }
-    if (player.energy === 0) {
-      this.depletePlayer(player);
-      return;
-    }
-    this.collectItems(player);
-    this.checkPortal(player);
-  },
-
-  canOccupy(maze, x, y) {
-    const radius = 11;
-    const tile = 42;
-    return [
-      [x - radius, y - radius],
-      [x + radius, y - radius],
-      [x - radius, y + radius],
-      [x + radius, y + radius]
-    ].every(([px, py]) => {
-      const col = Math.floor(px / tile);
-      const row = Math.floor(py / tile);
-      return col >= 0 && row >= 0 && col < maze.gridSize && row < maze.gridSize
-        && Boolean(maze.walkable[row * maze.gridSize + col]);
-    });
-  },
-
-  collectItems(player) {
-    const withinReach = (item) => Math.hypot(
-      player.x - (item.x + 0.5) * 42,
-      player.y - (item.y + 0.5) * 42
-    ) < 17;
-    const coinIndex = player.items.coins.findIndex(withinReach);
-    if (coinIndex >= 0) {
-      player.items.coins.splice(coinIndex, 1);
-      player.coins += 1;
-      AudioManager.playCoinPickup();
-    }
-    const fruitIndex = player.items.fruits.findIndex(withinReach);
-    if (fruitIndex >= 0) {
-      if (player.fruit < player.maxFruit) {
-        player.items.fruits.splice(fruitIndex, 1);
-        player.fruit += 1;
-        AudioManager.playAppleEat();
-        this.scheduleFruitRespawn(player);
-      } else {
-        this.showPlayerNotice(player, 'Tas buah penuh. Makan satu buah dahulu.');
-      }
-    }
-  },
-
-  eatFruit(owner) {
-    const player = this.Players[owner];
-    if (!player || !this.isPlaying || player.depleted || !player.fruit || player.energy >= player.maxEnergy) return;
-    player.fruit -= 1;
-    player.energy = Math.min(player.maxEnergy, player.energy + this.getUpgradeBonuses().fruitEnergy);
-    AudioManager.playAppleEat();
-    this.updateStats();
-  },
-
-  scheduleFruitRespawn(player) {
-    const timer = window.setTimeout(() => {
-      if (!this.isPlaying || !player.canvas?.isConnected || !player.maze) return;
-      const occupied = new Set([
-        `${Math.floor(player.x / 42)},${Math.floor(player.y / 42)}`,
-        `${player.maze.start.x},${player.maze.start.y}`,
-        `${player.maze.goal.x},${player.maze.goal.y}`,
-        ...player.items.fruits.map((item) => `${item.x},${item.y}`),
-        ...player.items.coins.map((item) => `${item.x},${item.y}`)
-      ]);
-      const cells = [];
-      for (let i = 0; i < player.maze.walkable.length; i += 1) {
-        if (player.maze.walkable[i] && !occupied.has(`${i % player.maze.gridSize},${Math.floor(i / player.maze.gridSize)}`)) {
-          cells.push(i);
+    getEnemies(player) {
+        if (this.coopMode) {
+            if (!Array.isArray(this.sharedEnemies)) this.sharedEnemies = [];
+            return this.sharedEnemies;
         }
-      }
-      if (!cells.length) return;
-      const index = cells[Math.floor(Math.random() * cells.length)];
-      player.items.fruits.push({
-        x: index % player.maze.gridSize,
-        y: Math.floor(index / player.maze.gridSize),
-        bornAt: performance.now()
-      });
-    }, 9000);
-    player.respawnTimers.push(timer);
-  },
-
-  drawParallax(context, width, height, offsetX, offsetY) {
-    const gradient = context.createLinearGradient(0, 0, width, height);
-    gradient.addColorStop(0, '#142f25');
-    gradient.addColorStop(1, '#1f392b');
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, width, height);
-    for (let layer = 0; layer < 3; layer += 1) {
-      const factor = 0.12 + layer * 0.1;
-      const spacing = 170 - layer * 28;
-      const driftX = -((offsetX * factor) % spacing);
-      const driftY = -((offsetY * factor) % spacing);
-      context.fillStyle = ['rgba(92,132,88,.10)', 'rgba(125,154,96,.09)', 'rgba(192,174,113,.07)'][layer];
-      for (let x = driftX - spacing; x < width + spacing; x += spacing) {
-        for (let y = driftY - spacing; y < height + spacing; y += spacing) {
-          context.beginPath();
-          context.ellipse(x + spacing / 2, y + spacing / 2, spacing * 0.38, spacing * 0.22, 0, 0, Math.PI * 2);
-          context.fill();
+        if (player) {
+            if (!Array.isArray(player.enemies)) player.enemies = [];
+            return player.enemies;
         }
-      }
-    }
-  },
+        return Array.isArray(this.enemies) ? this.enemies : [];
+    },
 
-  drawWorldTiles(context, player, offsetX, offsetY, width, height) {
-    const maze = player.maze;
-    const size = maze.gridSize;
-    const tile = 42;
-    const startX = Math.max(0, Math.floor(offsetX / tile) - 1);
-    const startY = Math.max(0, Math.floor(offsetY / tile) - 1);
-    const endX = Math.min(size, Math.ceil((offsetX + width) / tile) + 1);
-    const endY = Math.min(size, Math.ceil((offsetY + height) / tile) + 1);
-    const hash = (x, y) => (Math.imul(x + player.level * 17, 374761393) + Math.imul(y + 23, 668265263)) >>> 0;
-    for (let y = startY; y < endY; y += 1) {
-      for (let x = startX; x < endX; x += 1) {
-        const index = y * size + x;
-        const worldX = x * tile;
-        const worldY = y * tile;
-        const random = hash(x, y);
-        if (maze.walkable[index]) {
-          context.fillStyle = maze.theme.ground;
-          context.fillRect(worldX, worldY, tile + 1, tile + 1);
-          if (random % 5 === 0) {
-            context.fillStyle = 'rgba(215,194,133,.18)';
-            context.beginPath();
-            context.ellipse(worldX + 10 + (random % 17), worldY + 12 + (random % 13), 3, 1.5, 0.7, 0, Math.PI * 2);
-            context.fill();
-          }
+    bindFastTap(element, handler, { allowScroll = false, stopPropagation = true, dedupeMs = 260 } = {}) {
+        if (!element || typeof handler !== "function") return element;
+        const state = { lastTouchTime: 0, suppressNextClickUntil: 0, activePointerDown: false, scrollStart: null };
+        this._fastTapStates.set(element, state);
+
+        if (allowScroll) {
+            element.addEventListener("pointerdown", event => {
+                if ((event.button !== undefined && event.button !== 0) || element.disabled) return;
+                state.scrollStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+            });
+            element.addEventListener("pointerup", event => {
+                const start = state.scrollStart;
+                state.scrollStart = null;
+                if (!start || start.id !== event.pointerId || element.disabled) return;
+                if (Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 14) {
+                    if (stopPropagation) event.stopPropagation();
+                    const now = performance.now();
+                    state.suppressNextClickUntil = now + 450;
+                    if (now - state.lastTouchTime < dedupeMs) return;
+                    state.lastTouchTime = now;
+                    handler(event);
+                }
+            });
+            element.addEventListener("pointercancel", () => {
+                state.scrollStart = null;
+            });
         } else {
-          context.fillStyle = maze.theme.wall;
-          context.beginPath();
-          context.arc(worldX + 21, worldY + 21, 21, 0, Math.PI * 2);
-          context.fill();
-          context.fillStyle = 'rgba(10,31,21,.24)';
-          context.beginPath();
-          context.arc(worldX + 22, worldY + 25, 16, 0, Math.PI * 2);
-          context.fill();
+            const triggerImmediate = event => {
+                if ((event.button !== undefined && event.button !== 0) || element.disabled) return;
+                if (stopPropagation) event.stopPropagation();
+                if (event.cancelable) event.preventDefault();
+                const now = performance.now();
+                state.activePointerDown = true;
+                state.suppressNextClickUntil = now + 900;
+                if (now - state.lastTouchTime < dedupeMs) return;
+                state.lastTouchTime = now;
+                handler(event);
+            };
+            const releaseImmediate = () => {
+                if (state.activePointerDown) {
+                    state.activePointerDown = false;
+                    state.suppressNextClickUntil = performance.now() + 450;
+                }
+            };
+            element.addEventListener("pointerdown", triggerImmediate);
+            element.addEventListener("touchstart", triggerImmediate, { passive: false });
+            element.addEventListener("pointerup", releaseImmediate);
+            element.addEventListener("touchend", releaseImmediate);
+            element.addEventListener("pointercancel", releaseImmediate);
+            element.addEventListener("touchcancel", releaseImmediate);
         }
-      }
-    }
-    context.lineCap = 'round';
-    context.lineWidth = 9;
-    context.strokeStyle = maze.theme.trim;
-    context.beginPath();
-    for (let y = startY; y < endY; y += 1) {
-      for (let x = startX; x < endX; x += 1) {
-        const index = y * size + x;
-        if (!maze.walkable[index]) continue;
-        const px = x * tile;
-        const py = y * tile;
-        if (x === 0 || !maze.walkable[index - 1]) { context.moveTo(px, py + 4); context.lineTo(px, py + tile - 4); }
-        if (x === size - 1 || !maze.walkable[index + 1]) { context.moveTo(px + tile, py + 4); context.lineTo(px + tile, py + tile - 4); }
-        if (y === 0 || !maze.walkable[index - size]) { context.moveTo(px + 4, py); context.lineTo(px + tile - 4, py); }
-        if (y === size - 1 || !maze.walkable[index + size]) { context.moveTo(px + 4, py + tile); context.lineTo(px + tile - 4, py + tile); }
-      }
-    }
-    context.stroke();
-  },
 
-  drawWorldItems(context, player) {
-    const drawItem = (item, type) => {
-      const age = item.bornAt ? Math.min(1, (performance.now() - item.bornAt) / 360) : 1;
-      const x = (item.x + 0.5) * 42;
-      const y = (item.y + 0.5) * 42;
-      context.save();
-      context.globalAlpha = age;
-      context.translate(x, y);
-      context.scale(0.7 + age * 0.3, 0.7 + age * 0.3);
-      if (type === 'fruit') {
-        context.fillStyle = '#e64f42';
+        element.addEventListener("click", event => {
+            if (element.disabled) return;
+            if (stopPropagation) event.stopPropagation();
+            if (state.activePointerDown || performance.now() < state.suppressNextClickUntil) {
+                event.preventDefault();
+                return;
+            }
+            handler(event);
+        });
+        return element;
+    },
+
+    createWorldItemsFromMaze(maze) {
+        return {
+            fruits: structuredClone((maze && maze.fruits) || []),
+            coins: structuredClone((maze && maze.coins) || []),
+            drops: [],
+        };
+    },
+
+    getWorldItems(player) {
+        if (this.coopMode) {
+            if (!this.sharedItems) {
+                this.sharedItems = this.createWorldItemsFromMaze(this.sharedMaze || (player && player.maze));
+            }
+            if (!Array.isArray(this.sharedItems.drops)) this.sharedItems.drops = [];
+            return this.sharedItems;
+        }
+        if (player) {
+            if (!player.items) {
+                player.items = this.createWorldItemsFromMaze(player.maze);
+            }
+            if (!Array.isArray(player.items.drops)) player.items.drops = [];
+            return player.items;
+        }
+        return { fruits: [], coins: [], drops: [] };
+    },
+
+    getCoopTeamCoins() {
+        return Object.values(this.Players).reduce((sum, p) => sum + ((p && p.coins) || 0), 0);
+    },
+
+    getStageCoinsCollected(player) {
+        if (this.coopMode) return this.getCoopTeamCoins();
+        return player ? player.coins || 0 : 0;
+    },
+
+    getItemSpriteImage(itemId) {
+        if (!itemId || typeof Image === "undefined") return null;
+        if (this.itemImageCache.has(itemId)) {
+            return this.itemImageCache.get(itemId);
+        }
+        const img = new Image();
+        img.src = `assets/items/${itemId}.svg`;
+        this.itemImageCache.set(itemId, img);
+        return img;
+    },
+
+    preloadItemSprites() {
+        if (typeof Image === "undefined" || typeof GameData === "undefined" || !GameData.ITEM_CATALOG) return;
+        Object.keys(GameData.ITEM_CATALOG).forEach(id => this.getItemSpriteImage(id));
+        this.getItemSpriteImage("koin-emas");
+    },
+
+    createEmptyBag() {
+        return {
+            "buah-apel": 0,
+            "madu-emas": 0,
+            "ramuan-kuat": 0,
+            "perisai-kayu": 0,
+            "embun-angin": 0,
+            "bubuk-tidur": 0,
+            "jaring-akar": 0,
+            "bunga-kebangkitan": 0,
+            "kristal-angin": 0,
+            "kantong-rimba": 0,
+        };
+    },
+
+    getBagCapacity(player) {
+        if (this.coopMode) {
+            const p1Bonus = (this.Players.P1 && this.Players.P1.bagCapacityBonus) || 0;
+            const p2Bonus = (this.Players.P2 && this.Players.P2.bagCapacityBonus) || 0;
+            return 24 + this.sharedBagCapacityBonus + p1Bonus + p2Bonus;
+        }
+        return 12 + (player.bagCapacityBonus || 0);
+    },
+
+    getEffectiveTwoPlayerLayout() {
+        if (this.playerCount !== 2) return "solo";
+        return this.twoPlayerLayout || (window.App && App.progress && App.progress.twoPlayerLayout) || "side-by-side";
+    },
+
+    isPlayerViewportMirrored(player) {
+        return Boolean(
+            player &&
+                player.id === "P1" &&
+                this.playerCount === 2 &&
+                this.getEffectiveTwoPlayerLayout() === "stacked-mirror",
+        );
+    },
+
+    getDockStorageKey(player) {
+        const modeKey = this.playerCount === 2 ? this.getEffectiveTwoPlayerLayout() : "solo";
+        return `ksatria-kucing-dock-${modeKey}-${player.id}`;
+    },
+
+    getBackpackTier() {
+        const upgrades = (window.App && App.progress && App.progress.upgrades) || [];
+        if (upgrades.includes("backpack_tier3")) return "large";
+        if (upgrades.includes("backpack_tier2")) return "medium";
+        return "small";
+    },
+
+    getUpgradeBonuses() {
+        const upgrades = (window.App && App.progress.upgrades) || [];
+        const owned = GameData.shopUpgrades.filter(item => upgrades.includes(item.id));
+        return {
+            maxEnergy: 100 + owned.reduce((sum, item) => sum + (item.bonusMaxEnergy || 0), 0),
+            maxFruit: 3 + owned.reduce((sum, item) => sum + (item.bonusFruitCapacity || 0), 0),
+            fruitEnergy: 25,
+        };
+    },
+
+    recalculatePlayerStats(player) {
+        const bonuses = player.bonusStats || {};
+        player.maxHp = (player.baseHp || 100) + (bonuses.hp || 0);
+        player.maxEnergy = (player.baseEnergy || 100) + (bonuses.energy || 0);
+        player.atk = (player.baseAtk || 14) + (bonuses.atk || 0);
+        player.def = (player.baseDef || 4) + (bonuses.def || 0);
+    },
+
+    getActiveBuffMultiplier(player, stat, now = performance.now()) {
+        if (!player.activeBuffs || player.activeBuffs[`${stat}Until`] <= now) return 1;
+        const item = Object.values(GameData.ITEM_CATALOG).find(spec => spec.buffType === stat);
+        return item ? item.buffMult : 1;
+    },
+
+    formatPlayerStat(player, stat) {
+        const baseFields = { hp: "baseHp", energy: "baseEnergy", atk: "baseAtk", def: "baseDef" };
+        const defaults = { hp: 100, energy: 100, atk: 14, def: 4 };
+        const base = player[baseFields[stat]] || defaults[stat] || 0;
+        const bonus = player.bonusStats && player.bonusStats[stat] ? player.bonusStats[stat] : 0;
+        const multiplier = this.getActiveBuffMultiplier(player, stat);
+        const activeBonus = multiplier > 1 ? ` (+${Math.round((multiplier - 1) * 100)}% aktif)` : "";
+        if (stat === "speed") {
+            const permanent = Math.round(((player.bonusStats && player.bonusStats.speed) || 0) * 100);
+            const timed = this.getActiveBuffMultiplier(player, "speed");
+            return `0% + ${permanent}%${timed > 1 ? ` (+${Math.round((timed - 1) * 100)}% aktif)` : ""}`;
+        }
+        return `${base} + ${bonus}${activeBonus}`;
+    },
+
+    restorePlayerSessionStats(player, saved) {
+        player.charLevel = saved.charLevel || 1;
+        player.exp = saved.exp || 0;
+        player.evolved = Boolean(saved.evolved);
+        player.weaponClass = saved.weaponClass || null;
+        player.shopUpgrades = structuredClone(saved.shopUpgrades || player.shopUpgrades);
+
+        player.bonusStats = saved.bonusStats
+            ? { hp: 0, energy: 0, atk: 0, def: 0, speed: 0, ...saved.bonusStats }
+            : {
+                  hp: (player.shopUpgrades.statHp || 0) * 20,
+                  energy: Math.max(0, (saved.maxEnergy ?? player.maxEnergy) - 100),
+                  atk: (player.shopUpgrades.statAtk || 0) * 4,
+                  def: (player.shopUpgrades.statDef || 0) * 3,
+                  speed: 0,
+              };
+
+        player.baseHp = saved.baseHp ?? Math.max(100, (saved.maxHp ?? 100) - player.bonusStats.hp);
+        player.baseEnergy = saved.baseEnergy ?? 100;
+        player.baseAtk = saved.baseAtk ?? Math.max(14, (saved.atk ?? 14) - player.bonusStats.atk);
+        player.baseDef = saved.baseDef ?? Math.max(4, (saved.def ?? 4) - player.bonusStats.def);
+        this.recalculatePlayerStats(player);
+        player.hp = Math.min(saved.hp ?? player.maxHp, player.maxHp);
+        player.energy = Math.min(saved.energy ?? player.maxEnergy, player.maxEnergy);
+        player.parryChance = saved.parryChance || 0;
+        player.statusImmune = Boolean(saved.statusImmune);
+        player.upgradeHistory = Array.isArray(saved.upgradeHistory) ? structuredClone(saved.upgradeHistory) : [];
+        player.totalCoinsEarned = saved.totalCoinsEarned ?? saved.sessionCoins ?? player.totalCoinsEarned ?? 0;
+        player.enemiesDefeatedCount = saved.enemiesDefeatedCount ?? player.enemiesDefeatedCount ?? 0;
+    },
+
+    refreshBonuses() {
+        const bonuses = this.getUpgradeBonuses();
+        const backpackTier = this.getBackpackTier();
+        Object.values(this.Players).forEach(player => {
+            player.bonusStats = player.bonusStats || { hp: 0, energy: 0, atk: 0, def: 0, speed: 0 };
+            player.bonusStats.energy =
+                bonuses.maxEnergy - 100 + ((player.shopUpgrades && player.shopUpgrades.statEnergy) || 0) * 15;
+            this.recalculatePlayerStats(player);
+            player.energy = Math.min(player.energy, player.maxEnergy);
+            player.maxFruit =
+                bonuses.maxFruit + ((player.shopUpgrades && player.shopUpgrades.appleBasket) || 0) * 2;
+            if (player.marker) {
+                Dom.clear(player.marker);
+                player.marker.appendChild(
+                    Sprites.catKnight(
+                        player.color,
+                        player.lastRenderedState || "idle",
+                        38,
+                        player.facing,
+                        backpackTier,
+                    ),
+                );
+                player.lastRenderedBackpack = backpackTier;
+            }
+        });
+        this.updateStats();
+    },
+
+    init(options = {}) {
+        this.stopTimer();
+        const requestedPlayerCount =
+            options.playerCount !== undefined
+                ? options.playerCount
+                : window.App && App.progress && App.progress.playerCount !== undefined
+                  ? App.progress.playerCount
+                  : this.playerCount;
+        this.playerCount = requestedPlayerCount === 2 ? 2 : 1;
+        this.gameMode = options.mode || (window.App && App.progress && App.progress.gameMode) || "time_trial";
+        this.coopMode = Boolean(options.coop && this.playerCount === 2);
+        this.timerLimitMinutes = options.timerMinutes || (window.App && App.progress && App.progress.timerMinutes) || 5;
+        this.targetStages = options.targetStages || (window.App && App.progress && App.progress.targetStages) || 5;
+        this.difficultyStars = Math.max(
+            1,
+            Math.min(5, Number(options.difficultyStars || (window.App && App.progress && App.progress.difficultyStars) || 1)),
+        );
+        this.timerSeconds = 0;
+        this.sessionToken = (this.sessionToken || 0) + 1;
+        this.isPlaying = true;
+        this.enemies = [];
+        this.sharedEnemies = [];
+        this.combatPopups = [];
+        this.sharedItems = null;
+        this.preloadItemSprites();
+
+        // Endless Save Mode tracking
+        this.p2Type = options.p2Type || (window.App && App.progress && App.progress.p2Type) || this.p2Type || "human";
+        this.endlessCategory = options.endlessCategory || options.endlessSubMode || (this.playerCount === 2 ? (this.coopMode ? "coop" : "versus") : "solo");
+        this.endlessSlotIndex = options.endlessSlotIndex !== undefined ? options.endlessSlotIndex : 0;
+        this.endlessSavedData = options.endlessSavedData || null;
+        if (this.endlessSavedData && this.endlessSavedData.coopSessionCoins !== undefined) {
+            this.coopSessionCoins = this.endlessSavedData.coopSessionCoins;
+        }
+
+        try {
+            const savedMode = localStorage.getItem("ksatria-kucing-control-mode");
+            if (savedMode === "touch" || savedMode === "gamepad") {
+                this.controlMode = savedMode;
+            }
+        } catch (_) {}
+        this.createPlayers();
+        this.render();
+        this.syncControlModeUI();
+        this.timerInterval = window.setInterval(() => {
+            this.timerSeconds += 1;
+            this.updateStats();
+
+            // Time trial check
+            if (this.gameMode === "time_trial" && this.timerSeconds >= this.timerLimitMinutes * 60) {
+                this.finishTimeTrial();
+            }
+        }, 1000);
+    },
+
+    serializeSessionData() {
+        const p1 = this.Players.P1;
+        const stageNum = p1 ? (p1.level || 1) : 1;
+        const rawTier = Math.floor(Math.max(0, stageNum - 1) / 3);
+        const cycleTier = (rawTier % 5) + 1;
+        const evoStage = Math.min(4, Math.floor(rawTier / 5));
+
+        const sessionData = {
+            stageNumber: stageNum,
+            enemyCycleTier: cycleTier,
+            enemyEvoStage: evoStage,
+            coins: (window.App && App.progress && App.progress.coins) || 0,
+            coopSessionCoins: this.coopSessionCoins || 0,
+            difficultyStars: this.difficultyStars,
+            gameMode: this.gameMode,
+            coopMode: this.coopMode,
+            p2Type: this.p2Type,
+            savedAt: Date.now(),
+            savedAtLabel: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        };
+
+        if (p1) {
+            sessionData.player1State = {
+                charLevel: p1.charLevel || 1,
+                exp: p1.exp || 0,
+                evolved: Boolean(p1.evolved),
+                weaponClass: p1.weaponClass || null,
+                hp: p1.hp,
+                maxHp: p1.maxHp,
+                atk: p1.atk,
+                def: p1.def,
+                baseHp: p1.baseHp,
+                baseEnergy: p1.baseEnergy,
+                baseAtk: p1.baseAtk,
+                baseDef: p1.baseDef,
+                bonusStats: structuredClone(p1.bonusStats || {}),
+                energy: p1.energy,
+                maxEnergy: p1.maxEnergy,
+                sessionCoins: p1.sessionCoins || 0,
+                totalCoinsEarned: p1.totalCoinsEarned || 0,
+                enemiesDefeatedCount: p1.enemiesDefeatedCount || 0,
+                shopUpgrades: structuredClone(p1.shopUpgrades || {}),
+                upgradeHistory: structuredClone(p1.upgradeHistory || []),
+                parryChance: p1.parryChance || 0,
+                statusImmune: Boolean(p1.statusImmune),
+                bag: structuredClone(p1.bag || {}),
+            };
+        }
+
+        if (this.Players.P2) {
+            const p2 = this.Players.P2;
+            sessionData.player2State = {
+                charLevel: p2.charLevel || 1,
+                exp: p2.exp || 0,
+                evolved: Boolean(p2.evolved),
+                weaponClass: p2.weaponClass || null,
+                hp: p2.hp,
+                maxHp: p2.maxHp,
+                atk: p2.atk,
+                def: p2.def,
+                baseHp: p2.baseHp,
+                baseEnergy: p2.baseEnergy,
+                baseAtk: p2.baseAtk,
+                baseDef: p2.baseDef,
+                bonusStats: structuredClone(p2.bonusStats || {}),
+                energy: p2.energy,
+                maxEnergy: p2.maxEnergy,
+                sessionCoins: p2.sessionCoins || 0,
+                totalCoinsEarned: p2.totalCoinsEarned || 0,
+                enemiesDefeatedCount: p2.enemiesDefeatedCount || 0,
+                shopUpgrades: structuredClone(p2.shopUpgrades || {}),
+                upgradeHistory: structuredClone(p2.upgradeHistory || []),
+                parryChance: p2.parryChance || 0,
+                statusImmune: Boolean(p2.statusImmune),
+                bag: structuredClone(p2.bag || {}),
+                isCpu: Boolean(p2.isCpu),
+            };
+        }
+
+        return sessionData;
+    },
+
+    saveCurrentEndlessSession() {
+        if (this.gameMode !== "endless") return;
+        const sessionData = this.serializeSessionData();
+        const category = this.endlessCategory || (this.playerCount === 2 ? (this.coopMode ? "coop" : "versus") : "solo");
+        GameData.saveSessionSlot(category, this.endlessSlotIndex, sessionData);
+    },
+
+    enemyImageCache: new Map(),
+
+    getEnemySpriteImage(enemyType, state = "idle", facing = "down", evoStage = 0) {
+        const validDir = ["down", "up", "right", "left"].includes(facing) ? facing : "down";
+        const validState = ["idle", "walk", "attack"].includes(state) ? state : "idle";
+        let folder = enemyType;
+        if (evoStage === 2 || evoStage === 3) {
+            folder = `${enemyType}-evo1`;
+        } else if (evoStage >= 4) {
+            folder = `${enemyType}-evo2`;
+        }
+        const key = `${folder}_${validState}_${validDir}`;
+        if (this.enemyImageCache.has(key)) {
+            return this.enemyImageCache.get(key);
+        }
+        const img = new Image();
+        img.src = `assets/enemies/${folder}/${validState}-${validDir}.svg`;
+        this.enemyImageCache.set(key, img);
+        return img;
+    },
+
+    findSafeAdjacentSpawn(maze, startX, startY) {
+        if (!maze) return { x: startX, y: startY };
+        const size = maze.gridSize;
+        // Priority 1: Check 4 direct cardinal neighbors [right, left, down, up]
+        const directions = [
+            { x: startX + 1, y: startY },
+            { x: startX - 1, y: startY },
+            { x: startX, y: startY + 1 },
+            { x: startX, y: startY - 1 },
+        ];
+        for (const dir of directions) {
+            if (dir.x > 0 && dir.x < size - 1 && dir.y > 0 && dir.y < size - 1) {
+                const idx = dir.y * size + dir.x;
+                const isNonRiver =
+                    !maze.tiles ||
+                    (maze.tiles[idx].type !== "river" &&
+                        maze.tiles[idx].category !== "f" &&
+                        maze.tiles[idx].category !== "g");
+                const isWalkable = Boolean(maze.walkable[idx]);
+                const canOccupy = this.canOccupy(maze, (dir.x + 0.5) * 42, (dir.y + 0.5) * 42);
+                if (isWalkable && isNonRiver && canOccupy) {
+                    return dir;
+                }
+            }
+        }
+        // Priority 2: BFS within radius 3 for any valid walkable tile
+        const visited = new Set();
+        const queue = [{ x: startX, y: startY, dist: 0 }];
+        visited.add(`${startX},${startY}`);
+        while (queue.length > 0) {
+            const curr = queue.shift();
+            if (curr.dist > 0) {
+                const idx = curr.y * size + curr.x;
+                const isNonRiver =
+                    !maze.tiles ||
+                    (maze.tiles[idx].type !== "river" &&
+                        maze.tiles[idx].category !== "f" &&
+                        maze.tiles[idx].category !== "g");
+                const isWalkable = Boolean(maze.walkable[idx]);
+                const canOccupy = this.canOccupy(maze, (curr.x + 0.5) * 42, (curr.y + 0.5) * 42);
+                if (isWalkable && isNonRiver && canOccupy) {
+                    return { x: curr.x, y: curr.y };
+                }
+            }
+            if (curr.dist < 3) {
+                const neighbors = [
+                    { x: curr.x + 1, y: curr.y },
+                    { x: curr.x - 1, y: curr.y },
+                    { x: curr.x, y: curr.y + 1 },
+                    { x: curr.x, y: curr.y - 1 },
+                ];
+                for (const n of neighbors) {
+                    const key = `${n.x},${n.y}`;
+                    if (n.x > 0 && n.x < size - 1 && n.y > 0 && n.y < size - 1 && !visited.has(key)) {
+                        visited.add(key);
+                        queue.push({ x: n.x, y: n.y, dist: curr.dist + 1 });
+                    }
+                }
+            }
+        }
+        return { x: startX, y: startY };
+    },
+
+    createPlayers() {
+        const bonuses = this.getUpgradeBonuses();
+        const colors = { P1: "red", P2: "blue" };
+        this.Players = {};
+        this.sharedBag = this.createEmptyBag();
+        this.sharedBagCapacityBonus = 0;
+
+        const mazeOpts = {
+            coopMode: this.coopMode,
+            gameMode: this.gameMode,
+            difficultyStars: this.difficultyStars,
+        };
+
+        const startLevel = (this.gameMode === "endless" && this.endlessSavedData && this.endlessSavedData.stageNumber) ? this.endlessSavedData.stageNumber : 1;
+
+        if (this.coopMode) {
+            this.sharedMaze = GameData.generateThemedMaze(startLevel, Math.floor(Math.random() * 0xffffffff), 30, mazeOpts);
+            this.sharedItems = this.createWorldItemsFromMaze(this.sharedMaze);
+            ["P1", "P2"].forEach((id, idx) => {
+                const p = new PlayerState(id, colors[id], startLevel, this.sharedMaze, bonuses);
+                p.items = this.sharedItems;
+                if (idx === 1) {
+                    const safeSpawn = this.findSafeAdjacentSpawn(
+                        this.sharedMaze,
+                        this.sharedMaze.start.x,
+                        this.sharedMaze.start.y,
+                    );
+                    p.x = (safeSpawn.x + 0.5) * 42;
+                    p.y = (safeSpawn.y + 0.5) * 42;
+                    p.camera = { x: p.x, y: p.y };
+                    p.isCpu = (this.p2Type === "cpu");
+                }
+                this.Players[id] = p;
+            });
+            this.spawnEnemiesForStage(startLevel, this.sharedMaze, this.Players.P1);
+        } else {
+            ["P1", "P2"].slice(0, this.playerCount).forEach(id => {
+                const maze = GameData.generateThemedMaze(startLevel, Math.floor(Math.random() * 0xffffffff), 30, mazeOpts);
+                const p = new PlayerState(id, colors[id], startLevel, maze, bonuses);
+                if (id === "P2") {
+                    p.isCpu = (this.p2Type === "cpu");
+                }
+                this.spawnEnemiesForStage(startLevel, maze, p);
+                this.Players[id] = p;
+            });
+        }
+
+        // Restore saved player state in Endless Mode
+        if (this.gameMode === "endless" && this.endlessSavedData) {
+            const saved = this.endlessSavedData;
+            if (saved.player1State && this.Players.P1) {
+                const p1 = this.Players.P1;
+                this.restorePlayerSessionStats(p1, saved.player1State);
+                if (saved.player1State.sessionCoins !== undefined) p1.sessionCoins = saved.player1State.sessionCoins;
+                p1.maxFruit = bonuses.maxFruit + (p1.shopUpgrades.appleBasket || 0) * 2;
+                if (p1.shopUpgrades.bagCapacity) p1.bagCapacityBonus = p1.shopUpgrades.bagCapacity * 2;
+                if (saved.player1State.bag) p1.bag = structuredClone(saved.player1State.bag);
+            }
+            if (saved.player2State && this.Players.P2) {
+                const p2 = this.Players.P2;
+                this.restorePlayerSessionStats(p2, saved.player2State);
+                if (saved.player2State.sessionCoins !== undefined) p2.sessionCoins = saved.player2State.sessionCoins;
+                p2.maxFruit = bonuses.maxFruit + (p2.shopUpgrades.appleBasket || 0) * 2;
+                if (p2.shopUpgrades.bagCapacity) p2.bagCapacityBonus = p2.shopUpgrades.bagCapacity * 2;
+                if (saved.player2State.bag) p2.bag = structuredClone(saved.player2State.bag);
+                if (saved.player2State.isCpu !== undefined) {
+                    p2.isCpu = Boolean(saved.player2State.isCpu);
+                }
+            }
+            if (saved.coopSessionCoins !== undefined) {
+                this.coopSessionCoins = saved.coopSessionCoins;
+                if (
+                    this.coopMode &&
+                    this.Players.P1 &&
+                    (!saved.player1State || saved.player1State.sessionCoins === undefined)
+                ) {
+                    this.Players.P1.sessionCoins = saved.coopSessionCoins;
+                }
+            }
+            if (saved.coins !== undefined && window.App && App.progress) {
+                App.progress.coins = saved.coins;
+            }
+        }
+    },
+
+    syncViewportLayout() {
+        const isTwoPlayer = this.playerCount === 2;
+        const layoutSetting = this.getEffectiveTwoPlayerLayout();
+        const isStackedMirror = isTwoPlayer && layoutSetting === "stacked-mirror";
+        const activityScreen = document.getElementById("screen-activity");
+        if (activityScreen) {
+            activityScreen.classList.toggle("layout-2p-stacked-mirror", isStackedMirror);
+            activityScreen.classList.toggle("layout-2p-side-by-side", isTwoPlayer && !isStackedMirror);
+        }
+        const appHeader = document.querySelector(".app-header");
+        if (appHeader) {
+            appHeader.classList.toggle("header-layout-stacked-mirror", isStackedMirror);
+            appHeader.classList.toggle("header-layout-side-by-side", isTwoPlayer && !isStackedMirror);
+        }
+        if (window.App && typeof App.syncGlobalFullscreenPlacement === "function") {
+            App.syncGlobalFullscreenPlacement(isStackedMirror);
+        }
+        const arena = document.querySelector(".arena-split-container, .arena-solo-container");
+        if (arena && isTwoPlayer) {
+            arena.className = `arena-split-container ${isStackedMirror ? "split-stacked-mirror" : "split-side-by-side"}`;
+        }
+        Object.values(this.Players).forEach(player => {
+            if (typeof player.reclampDock === "function") {
+                player.reclampDock();
+            }
+        });
+    },
+
+    render() {
+        const section = document.getElementById("section-game");
+        if (!section) return;
+        Object.values(this.Players).forEach(player => {
+            if (player.frameId) cancelAnimationFrame(player.frameId);
+        });
+        Dom.clear(section);
+
+        if (this.playerCount === 2 && !this.Players.P2) {
+            this.createPlayers();
+        } else if (this.playerCount === 1 && this.Players.P2) {
+            this.createPlayers();
+        }
+
+        const isTwoPlayer = this.playerCount === 2;
+        const layoutSetting = this.getEffectiveTwoPlayerLayout();
+        const isStackedMirror = isTwoPlayer && layoutSetting === "stacked-mirror";
+
+        const activityScreen = document.getElementById("screen-activity");
+        if (activityScreen) {
+            activityScreen.classList.toggle("layout-2p-stacked-mirror", isStackedMirror);
+            activityScreen.classList.toggle("layout-2p-side-by-side", isTwoPlayer && !isStackedMirror);
+        }
+        const appHeader = document.querySelector(".app-header");
+        if (appHeader) {
+            appHeader.classList.toggle("header-layout-stacked-mirror", isStackedMirror);
+            appHeader.classList.toggle("header-layout-side-by-side", isTwoPlayer && !isStackedMirror);
+        }
+        if (window.App && typeof App.syncGlobalFullscreenPlacement === "function") {
+            App.syncGlobalFullscreenPlacement(isStackedMirror);
+        }
+
+        const content = Dom.el("div", { className: "game-content-area", id: "game-content-area" });
+        const arena = Dom.el("div", {
+            className: isTwoPlayer
+                ? `arena-split-container ${isStackedMirror ? "split-stacked-mirror" : "split-side-by-side"}`
+                : "arena-solo-container",
+        });
+        Object.values(this.Players).forEach(player => arena.appendChild(this.renderPlayer(player)));
+        content.appendChild(arena);
+        section.appendChild(content);
+        this.renderHeaderStats();
+        Object.values(this.Players).forEach(player => this.renderWorld(player));
+    },
+
+    renderHeaderStats() {
+        const header = document.getElementById("game-header-stats");
+        if (!header) return;
+        Dom.clear(header);
+
+        const isTwoPlayer = this.playerCount === 2;
+        const backpackTier = this.getBackpackTier();
+        Object.values(this.Players).forEach(player => {
+            const setChildren = [];
+            if (isTwoPlayer) {
+                setChildren.push(
+                    Dom.el("span", { className: "player-badge-pill" }, [
+                        Sprites.catKnight(player.color, "idle", 16, "down", backpackTier),
+                        Dom.el("strong", {}, player.id),
+                    ]),
+                );
+            }
+            setChildren.push(
+                Dom.el("span", { className: "stat-chip player-level" }, [
+                    Sprites.icon("flag", 14),
+                    Dom.el("strong", { dataset: { stat: "level" } }, `Stage ${player.level}`),
+                ]),
+                Dom.el("span", { className: "stat-chip player-coins" }, [
+                    Sprites.icon("coin", 14),
+                    Dom.el(
+                        "strong",
+                        { dataset: { stat: "coins" } },
+                        this.coopMode
+                            ? `${player.coins}•${this.getCoopTeamCoins()}/${player.maze.coinsRequired}`
+                            : `${player.coins}/${player.maze.coinsRequired}`,
+                    ),
+                ]),
+            );
+            header.appendChild(
+                Dom.el(
+                    "div",
+                    {
+                        className: `player-stat-set player-stat-${player.color}`,
+                        dataset: { owner: player.id },
+                    },
+                    setChildren,
+                ),
+            );
+        });
+        this.updateStats();
+    },
+
+    updateStats() {
+        const timer = document.getElementById("game-timer");
+        const formattedTimer = this.formatTime(this.timerSeconds);
+        if (timer && timer.textContent !== formattedTimer) timer.textContent = formattedTimer;
+        const coopTeamCoins = this.coopMode ? this.getCoopTeamCoins() : 0;
+        Object.values(this.Players).forEach(player => {
+            const stats = document.querySelector(`.player-stat-set[data-owner="${player.id}"]`);
+            if (stats) {
+                const levelStat = stats.querySelector('[data-stat="level"]');
+                const levelLabel = `Stage ${player.level}`;
+                if (levelStat && levelStat.textContent !== levelLabel) levelStat.textContent = levelLabel;
+                const coinStat = stats.querySelector('[data-stat="coins"]');
+                if (coinStat) {
+                    const reqCoins = player.maze ? player.maze.coinsRequired : 5;
+                    const coinText = this.coopMode
+                        ? `${player.coins}•${coopTeamCoins}/${reqCoins}`
+                        : `${player.coins}/${reqCoins}`;
+                    const coinTitle = this.coopMode
+                        ? `Koin ${player.id}: ${player.coins} | Total Tim Co-op: ${coopTeamCoins}/${reqCoins}`
+                        : "";
+                    if (coinStat.textContent !== coinText) coinStat.textContent = coinText;
+                    if (coinStat.title !== coinTitle) coinStat.title = coinTitle;
+                }
+                const fruitStat = stats.querySelector('[data-stat="fruit"]');
+                const fruitLabel = `${player.fruit}/${player.maxFruit}`;
+                if (fruitStat && fruitStat.textContent !== fruitLabel) fruitStat.textContent = fruitLabel;
+                const diffStat = stats.querySelector('[data-stat="difficulty"]');
+                const diffLabel = `Bintang ${this.difficultyStars}`;
+                if (diffStat && diffStat.textContent !== diffLabel) diffStat.textContent = diffLabel;
+            }
+            const energy = player.energyHud;
+            if (energy) {
+                const ratio = Math.max(0, Math.min(1, player.energy / player.maxEnergy));
+                const nextScale = `scaleX(${ratio.toFixed(4)})`;
+                if (energy.fill.style.transform !== nextScale) energy.fill.style.transform = nextScale;
+                const roundedEnergy = String(Math.round(player.energy));
+                if (energy.bar.getAttribute("aria-valuenow") !== roundedEnergy) {
+                    energy.bar.setAttribute("aria-valuenow", roundedEnergy);
+                }
+                const energyText = `${Math.ceil(player.energy)} / ${player.maxEnergy}`;
+                if (energy.value.textContent !== energyText) energy.value.textContent = energyText;
+                energy.bar.classList.toggle("energy-low", ratio <= 0.25 && ratio > 0.1);
+                energy.bar.classList.toggle("energy-critical", ratio <= 0.1);
+                const warningText = player.depleted
+                    ? "Energi habis"
+                    : ratio <= 0.1
+                      ? "Energi kritis"
+                      : ratio <= 0.25
+                        ? "Energi lemah"
+                        : "";
+                if (energy.warning.textContent !== warningText) energy.warning.textContent = warningText;
+            }
+            if (player.isBagOpen && player.viewport) {
+                const attributes = player.viewport.querySelector(".status-attributes-grid");
+                if (attributes) {
+                    ["hp", "energy", "atk", "def"].forEach(stat => {
+                        const value = attributes.querySelector(`[data-stat="${stat}"] strong`);
+                        const formatted = this.formatPlayerStat(player, stat);
+                        if (value && value.textContent !== formatted) value.textContent = formatted;
+                    });
+                    const speed = attributes.querySelector('[data-stat="spd"] strong');
+                    const speedFormatted = this.formatPlayerStat(player, "speed");
+                    if (speed && speed.textContent !== speedFormatted) speed.textContent = speedFormatted;
+                }
+            }
+            if (player.eatButton) {
+                const eatDisabled = Boolean(player.depleted || player.isDowned);
+                if (player.eatButton.disabled !== eatDisabled) {
+                    player.eatButton.disabled = Boolean(player.depleted || player.isDowned);
+                }
+                const eatLabel = `Makan buah apel ${player.id}, tersimpan ${player.fruit || 0} dari ${player.maxFruit || 3} apel`;
+                if (player.eatButton.getAttribute("aria-label") !== eatLabel) {
+                    player.eatButton.setAttribute("aria-label", eatLabel);
+                }
+                const fruitBadge = player.eatButton.querySelector("[data-fruit-count]");
+                const fruitCountText = `${player.fruit || 0}/${player.maxFruit || 3}`;
+                if (fruitBadge && fruitBadge.textContent !== fruitCountText) fruitBadge.textContent = fruitCountText;
+            }
+            if (player.bagButton) {
+                const bagDisabled = Boolean(player.depleted || player.isDowned);
+                if (player.bagButton.disabled !== bagDisabled) player.bagButton.disabled = bagDisabled;
+                const bag = this.coopMode ? this.sharedBag : player.bag;
+                const totalBagItems = Object.entries(bag || {})
+                    .filter(([k]) => k !== "buah-apel")
+                    .reduce((sum, [, count]) => sum + count, 0);
+                const bagLabel = `Buka Tas Petualang ${player.id}, tersimpan ${totalBagItems} dari ${this.getBagCapacity(player)} item bekal`;
+                if (player.bagButton.getAttribute("aria-label") !== bagLabel) {
+                    player.bagButton.setAttribute("aria-label", bagLabel);
+                }
+                const bagBadge = player.bagButton.querySelector("[data-bag-count]");
+                const bagCountText = String(totalBagItems);
+                if (bagBadge && bagBadge.textContent !== bagCountText) bagBadge.textContent = bagCountText;
+            }
+            if (player.hpBarHolder) {
+                const showHp = this.gameMode === "endless" || (player.hp && player.hp < player.maxHp);
+                const hpVisualKey = showHp
+                    ? `show_${Math.round(player.hp || 0)}_${Math.round(player.maxHp || 100)}_${player.charLevel || 1}`
+                    : "hidden";
+                if (player.hpBarHolder.dataset.visualKey !== hpVisualKey) {
+                    player.hpBarHolder.dataset.visualKey = hpVisualKey;
+                    Dom.clear(player.hpBarHolder);
+                    if (showHp) {
+                        player.hpBarHolder.appendChild(
+                            Sprites.entityHpBar(player.hp, player.maxHp, 108, 10, `Lv.${player.charLevel || 1}`),
+                        );
+                    }
+                }
+            }
+            if (player.feedback) {
+                const nextNotice = performance.now() < player.noticeUntil ? player.notice : "";
+                if (player.feedback.textContent !== nextNotice) player.feedback.textContent = nextNotice;
+            }
+        });
+    },
+
+    formatTime(totalSeconds) {
+        return `${Math.floor(totalSeconds / 60)
+            .toString()
+            .padStart(2, "0")}:${(totalSeconds % 60).toString().padStart(2, "0")}`;
+    },
+
+    renderPlayer(player) {
+        const viewport = Dom.el("section", {
+            className: `player-viewport viewport-${player.color}`,
+            "aria-label": `Arena ${player.id}, level ${player.level}`,
+        });
+        const stage = Dom.el("div", { className: "maze-stage" });
+        const canvas = Dom.el("canvas", {
+            className: "maze-canvas",
+            role: "img",
+            "aria-label": `${player.maze.theme.name}, Level ${player.level}; kamera mengikuti ${player.id}`,
+        });
+        const backpackTier = this.getBackpackTier();
+        player.lastRenderedFacing = player.facing;
+        player.lastRenderedState = "idle";
+        player.lastRenderedBackpack = backpackTier;
+        const marker = Dom.el(
+            "div",
+            {
+                className: "maze-player",
+                role: "button",
+                tabIndex: 0,
+                "aria-label": `Ksatria ${player.id}. Sentuh untuk buka Tas Petualang.`,
+            },
+            Sprites.catKnight(player.color, "idle", 38, player.facing, backpackTier),
+        );
+        marker.style.cursor = "pointer";
+        const handleMarkerTap = () => {
+            if (player.isShopOpen) return;
+            this.toggleBagPopover(player);
+        };
+        this.bindFastTap(marker, handleMarkerTap, { dedupeMs: 280 });
+        const energyHud = Dom.el("div", {
+            className: "player-energy-hud",
+            role: "group",
+            "aria-label": `Energi ${player.id}`,
+        });
+        const energyValue = Dom.el("span", { className: "energy-value" }, `${player.maxEnergy} / ${player.maxEnergy}`);
+        const energyBar = Dom.el("div", {
+            className: "energy-bar",
+            role: "progressbar",
+            "aria-label": "Energi",
+            "aria-valuemin": "0",
+            "aria-valuemax": String(player.maxEnergy),
+            "aria-valuenow": String(player.maxEnergy),
+        });
+        const energyFill = Dom.el("span", { className: "energy-bar-fill" });
+        energyBar.appendChild(energyFill);
+        const energyWarning = Dom.el("span", { className: "energy-warning", "aria-live": "polite" });
+        energyHud.append(energyValue, energyBar, energyWarning);
+        const feedback = Dom.el("div", {
+            className: "player-feedback",
+            role: "status",
+            "aria-live": "polite",
+        });
+        const hpBarHolder = Dom.el("div", { className: "player-hp-bar-holder" });
+        const hintBubble = Dom.el("div", {
+            className: "player-hint-bubble",
+            role: "status",
+            "aria-live": "polite",
+            style: "display: none;",
+        });
+        const exitArrow = Dom.el("div", {
+            className: "player-exit-arrow-indicator",
+            style: "display: none;",
+        });
+        marker.appendChild(hpBarHolder);
+
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Canvas 2D tidak tersedia untuk arena Ksatria Kucing.");
+        stage.append(canvas, marker, hintBubble, exitArrow, energyHud, feedback);
+
+        // Co-op 100% Vector Parity Partner Marker
+        if (this.coopMode) {
+            const partnerMarker = Dom.el("div", {
+                className: "maze-player maze-player-partner",
+                style: "display: none;",
+            });
+            stage.appendChild(partnerMarker);
+            player.partnerMarker = partnerMarker;
+        }
+
+        player.stage = stage;
+        player.marker = marker;
+        player.hpBarHolder = hpBarHolder;
+        player.hintBubble = hintBubble;
+        player.exitArrow = exitArrow;
+        player.canvas = canvas;
+        player.context = context;
+        player.energyHud = { bar: energyBar, fill: energyFill, value: energyValue, warning: energyWarning };
+        player.feedback = feedback;
+        const dock = this.renderControlDock(player, viewport);
+        player.dock = dock;
+        if (player.isCpu) {
+            dock.style.display = "none";
+        }
+        viewport.append(stage, dock);
+
+        if (this.gameMode === "endless" && !player.isCpu) {
+            const interactStack = Dom.el("div", {
+                className: "viewport-interact-stack",
+                dataset: { owner: player.id },
+            });
+            const merchantBtn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: "merchant-interact-btn",
+                    dataset: { owner: player.id },
+                    style: "display: none;",
+                    "aria-label": `Buka Toko Pedagang ${player.id}`,
+                },
+                [
+                    Sprites.merchantNpcBadge(22),
+                    Dom.el("span", {}, this.playerCount === 2 ? `Buka Toko (${player.id})` : "Buka Toko"),
+                ],
+            );
+            this.bindFastTap(
+                merchantBtn,
+                () => {
+                    if (player.isShopOpen) {
+                        this.closeEndlessShop(player);
+                    } else {
+                        this.openEndlessShop(player.id);
+                    }
+                },
+                { dedupeMs: 280 },
+            );
+
+            const savePortalBtn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: "save-portal-interact-btn",
+                    dataset: { owner: player.id },
+                    style: "display: none;",
+                    "aria-label": `Simpan Progres di Portal ${player.id}`,
+                },
+                [
+                    Sprites.icon("compass", 18, "#082f49"),
+                    Dom.el("span", {}, this.playerCount === 2 ? `Simpan Progres (${player.id})` : "Simpan Progres"),
+                ],
+            );
+            this.bindFastTap(
+                savePortalBtn,
+                () => {
+                    if (this.gameMode !== "endless" || player.depleted || player.isDowned) return;
+                    AudioManager.playSuccess();
+                    this.openInGameSaveSlotOverlay(player);
+                },
+                { dedupeMs: 300 },
+            );
+
+            interactStack.append(merchantBtn, savePortalBtn);
+            viewport.appendChild(interactStack);
+            player.interactStack = interactStack;
+            player.merchantButton = merchantBtn;
+            player.savePortalButton = savePortalBtn;
+        }
+
+        // CPU Badge on Viewport
+        if (player.isCpu) {
+            const cpuBadge = Dom.el("div", { className: "cpu-badge-pill" }, [
+                Sprites.icon("bolt", 13, "#fef08a"),
+                Dom.el("span", {}, "Ksatria CPU/AI"),
+            ]);
+            viewport.appendChild(cpuBadge);
+        }
+
+        player.viewport = viewport;
+        if (!player.isCpu) {
+            this.bindDirectViewportInput(player, viewport);
+        }
+        return viewport;
+    },
+
+    renderControlDock(player, viewport) {
+        const dock = Dom.el("div", {
+            className: "control-dock dock-pinned",
+            dataset: { owner: player.id },
+        });
+        const handle = Dom.el(
+            "button",
+            {
+                className: "dock-handle",
+                type: "button",
+                "aria-label": `Geser panel kontrol ${player.id}`,
+                title: "Geser panel kontrol",
+            },
+            Sprites.icon("compass", 16),
+        );
+        this.attachDockDrag(player, dock, handle, viewport);
+        const stick = Dom.el(
+            "button",
+            {
+                className: "analog-stick",
+                type: "button",
+                "aria-label": `Joystick analog ${player.id}; tombol panah atau WASD juga dapat digunakan`,
+            },
+            Dom.el("span", { className: "analog-stick-knob" }),
+        );
+        this.bindJoystick(player, stick);
+
+        // Tombol Serang (Sword Attack)
+        const attackButton = Dom.el(
+            "button",
+            {
+                className: "action-btn action-attack-btn",
+                type: "button",
+                dataset: { owner: player.id },
+                "aria-label": `Serang dengan pedang ${player.id}`,
+            },
+            [Sprites.icon("sword", 19), Dom.el("span", {}, "Serang")],
+        );
+        this.bindFastTap(attackButton, () => this.attackSword(player.id), { dedupeMs: 140 });
+        player.attackButton = attackButton;
+
+        // Tombol Makan (Eat Fruit) - Separated from Bag
+        const eatButton = Dom.el(
+            "button",
+            {
+                className: "action-btn eat-fruit-button action-eat-btn",
+                type: "button",
+                dataset: { owner: player.id },
+                "aria-label": `Makan buah apel ${player.id}`,
+            },
+            [
+                Sprites.icon("apple", 19),
+                Dom.el("span", {}, "Makan"),
+                Dom.el("strong", { dataset: { fruitCount: "" } }, `${player.fruit || 0}/${player.maxFruit || 3}`),
+            ],
+        );
+        this.bindFastTap(eatButton, () => this.eatFruit(player.id), { dedupeMs: 220 });
+        player.eatButton = eatButton;
+
+        // Tombol Tas / Bekal (Bag Inventory) - Endless Mode Only
+        const bag = this.coopMode ? this.sharedBag : player.bag;
+        const totalBagItems = Object.entries(bag || {})
+            .filter(([k]) => k !== "buah-apel")
+            .reduce((sum, [, count]) => sum + count, 0);
+
+        const bagButton = Dom.el(
+            "button",
+            {
+                className: "action-btn action-bag-btn",
+                type: "button",
+                dataset: { owner: player.id },
+                "aria-label": `Buka Tas Petualang ${player.id}`,
+            },
+            [
+                Sprites.itemIcon("tas-petualang", 19),
+                Dom.el("span", {}, "Tas"),
+                Dom.el("strong", { dataset: { bagCount: "" } }, String(totalBagItems)),
+            ],
+        );
+        this.bindFastTap(bagButton, () => this.toggleBagPopover(player), { dedupeMs: 260 });
+        player.bagButton = bagButton;
+
+        // Stage-Configured & Mode-Specific Dock Controls:
+        // Non-Endless: Dock has joystick + Tombol Makan (and Tombol Serang if enemies are present or difficulty >= 2)
+        // Endless: Dock has joystick + Tombol Serang + Tombol Makan + Tombol Tas
+        const playerEnemies = this.getEnemies(player);
+        const hasEnemiesInStage =
+            this.gameMode === "endless" || this.difficultyStars >= 2 || (playerEnemies && playerEnemies.length > 0);
+
+        if (this.gameMode === "endless") {
+            dock.append(
+                handle,
+                Dom.el("span", { className: "dock-player-label" }, this.playerCount === 2 ? player.id : "Gerak"),
+                stick,
+                attackButton,
+                eatButton,
+                bagButton,
+            );
+        } else if (hasEnemiesInStage) {
+            dock.append(
+                handle,
+                Dom.el("span", { className: "dock-player-label" }, this.playerCount === 2 ? player.id : "Gerak"),
+                stick,
+                attackButton,
+                eatButton,
+            );
+        } else {
+            dock.append(
+                handle,
+                Dom.el("span", { className: "dock-player-label" }, this.playerCount === 2 ? player.id : "Gerak"),
+                stick,
+                attackButton,
+                eatButton,
+            );
+        }
+        return dock;
+    },
+
+    setControlMode(mode) {
+        this.controlMode = mode === "gamepad" ? "gamepad" : "touch";
+        try {
+            localStorage.setItem("ksatria-kucing-control-mode", this.controlMode);
+        } catch (_) {}
+        this.syncControlModeUI();
+    },
+
+    syncControlModeUI() {
+        const isTouch = this.controlMode === "touch";
+        Object.values(this.Players).forEach(player => {
+            if (!player.dock) return;
+            const stick = player.dock.querySelector(".analog-stick");
+            const label = player.dock.querySelector(".dock-player-label");
+            const bagBtn = player.dock.querySelector(".action-bag-btn");
+
+            if (isTouch) {
+                player.dock.classList.add("dock-touch-mode");
+                player.dock.classList.remove("dock-gamepad-mode");
+                if (stick) stick.style.display = "none";
+                if (label) label.style.display = "none";
+                if (bagBtn) bagBtn.style.display = "none";
+            } else {
+                player.dock.classList.remove("dock-touch-mode");
+                player.dock.classList.add("dock-gamepad-mode");
+                if (stick) stick.style.display = "flex";
+                if (label) label.style.display = "";
+                if (bagBtn) bagBtn.style.display = this.gameMode === "endless" ? "inline-flex" : "none";
+            }
+        });
+    },
+
+    bindDirectViewportInput(player, viewport) {
+        const updateTouchVector = (clientX, clientY) => {
+            if (!player.marker || player.depleted || player.isDowned || player.isBagOpen || player.isShopOpen) return;
+            const rect = player.marker.getBoundingClientRect();
+            const px = rect.left + rect.width / 2;
+            const py = rect.top + rect.height / 2;
+            let dx = clientX - px;
+            let dy = clientY - py;
+            if (this.isPlayerViewportMirrored(player)) {
+                dx = -dx;
+                dy = -dy;
+            }
+            const dist = Math.hypot(dx, dy);
+
+            if (dist > 18) {
+                const nx = dx / dist;
+                const ny = dy / dist;
+                player.input = { x: nx, y: ny };
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    player.facing = dx > 0 ? "right" : "left";
+                } else {
+                    player.facing = dy > 0 ? "down" : "up";
+                }
+            } else {
+                player.input = { x: 0, y: 0 };
+            }
+        };
+
+        const handlePointerDown = event => {
+            if (
+                event.target.closest(".control-dock") ||
+                event.target.closest(".viewport-interact-stack") ||
+                event.target.closest(".merchant-interact-btn") ||
+                event.target.closest(".save-portal-interact-btn") ||
+                event.target.closest(".maze-player") ||
+                event.target.closest(".satchel-modal") ||
+                event.target.closest(".bag-overlay-backdrop") ||
+                event.target.closest(".bag-custom-modal") ||
+                event.target.closest(".endless-shop-backdrop") ||
+                event.target.closest(".endless-shop-modal") ||
+                event.target.closest(".modal-overlay") ||
+                event.target.closest(".player-retry-overlay")
+            ) {
+                return;
+            }
+            if (
+                this.gameMode === "endless" &&
+                player.maze &&
+                player.canvas &&
+                !player.depleted &&
+                !player.isDowned &&
+                this.isPlaying &&
+                !player.isBagOpen &&
+                !player.isShopOpen
+            ) {
+                const cRect = player.canvas.getBoundingClientRect();
+                const mirrored = this.isPlayerViewportMirrored(player);
+                const localX = mirrored ? cRect.right - event.clientX : event.clientX - cRect.left;
+                const localY = mirrored ? cRect.bottom - event.clientY : event.clientY - cRect.top;
+                const worldX = localX + (player.camera.x - cRect.width / 2);
+                const worldY = localY + (player.camera.y - cRect.height / 2);
+                if (player.maze.merchant) {
+                    const mx = (player.maze.merchant.x + 0.5) * 42;
+                    const my = (player.maze.merchant.y + 0.5) * 42;
+                    if (Math.hypot(worldX - mx, worldY - my) <= 30 && Math.hypot(player.x - mx, player.y - my) <= 84) {
+                        event.preventDefault();
+                        this.openEndlessShop(player.id);
+                        return;
+                    }
+                }
+                if (player.maze.savePortal) {
+                    const sx = (player.maze.savePortal.x + 0.5) * 42;
+                    const sy = (player.maze.savePortal.y + 0.5) * 42;
+                    if (Math.hypot(worldX - sx, worldY - sy) <= 32 && Math.hypot(player.x - sx, player.y - sy) <= 84) {
+                        event.preventDefault();
+                        AudioManager.playSuccess();
+                        this.openInGameSaveSlotOverlay(player);
+                        return;
+                    }
+                }
+            }
+            if (this.controlMode !== "touch") return;
+            if (player.depleted || player.isDowned || !this.isPlaying || player.isBagOpen || player.isShopOpen) return;
+
+            event.preventDefault();
+            player.touchMovePointerId = event.pointerId;
+            player.lastTouchPos = { x: event.clientX, y: event.clientY };
+            try {
+                viewport.setPointerCapture(event.pointerId);
+            } catch (_) {}
+            updateTouchVector(event.clientX, event.clientY);
+        };
+
+        const handlePointerMove = event => {
+            if (this.controlMode !== "touch") return;
+            if (player.touchMovePointerId === event.pointerId) {
+                event.preventDefault();
+                player.lastTouchPos = { x: event.clientX, y: event.clientY };
+                updateTouchVector(event.clientX, event.clientY);
+            }
+        };
+
+        const handlePointerEnd = event => {
+            if (player.touchMovePointerId === event.pointerId) {
+                player.touchMovePointerId = null;
+                player.lastTouchPos = null;
+                player.input = { x: 0, y: 0 };
+                try {
+                    if (viewport.hasPointerCapture(event.pointerId)) {
+                        viewport.releasePointerCapture(event.pointerId);
+                    }
+                } catch (_) {}
+            }
+        };
+
+        viewport.addEventListener("pointerdown", handlePointerDown);
+        viewport.addEventListener("pointermove", handlePointerMove);
+        viewport.addEventListener("pointerup", handlePointerEnd);
+        viewport.addEventListener("pointercancel", handlePointerEnd);
+    },
+
+    attachDockDrag(player, dock, handle, viewport) {
+        const getClampBounds = () => {
+            const isStackedMirror = this.playerCount === 2 && this.getEffectiveTwoPlayerLayout() === "stacked-mirror";
+            const minTop = isStackedMirror ? 40 : 8;
+            const dockW = dock.offsetWidth || 180;
+            const dockH = dock.offsetHeight || 56;
+            const maxLeft = Math.max(8, viewport.clientWidth - dockW - 8);
+            const maxTop = Math.max(minTop, viewport.clientHeight - dockH - 8);
+            return { minTop, maxLeft, maxTop };
+        };
+
+        const clampPosition = (left, top) => {
+            const { minTop, maxLeft, maxTop } = getClampBounds();
+            return {
+                left: Math.max(8, Math.min(maxLeft, left)),
+                top: Math.max(minTop, Math.min(maxTop, top)),
+            };
+        };
+
+        const loadAndClampSavedPosition = () => {
+            const storageKey = this.getDockStorageKey(player);
+            try {
+                const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+                if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+                    const clamped = clampPosition(saved.left, saved.top);
+                    dock.classList.add("dock-moved");
+                    dock.style.left = `${clamped.left}px`;
+                    dock.style.top = `${clamped.top}px`;
+                    return;
+                }
+            } catch (error) {
+                console.warn("Ksatria Kucing: posisi dock tidak dapat dibaca.", error);
+            }
+            dock.classList.remove("dock-moved");
+            dock.style.left = "";
+            dock.style.top = "";
+        };
+
+        player.reclampDock = () => {
+            if (!dock.isConnected) return;
+            if (!dock.classList.contains("dock-moved")) {
+                loadAndClampSavedPosition();
+                return;
+            }
+            const curLeft = parseFloat(dock.style.left);
+            const curTop = parseFloat(dock.style.top);
+            if (!Number.isFinite(curLeft) || !Number.isFinite(curTop)) return;
+            const clamped = clampPosition(curLeft, curTop);
+            dock.style.left = `${clamped.left}px`;
+            dock.style.top = `${clamped.top}px`;
+        };
+
+        requestAnimationFrame(loadAndClampSavedPosition);
+
+        let pointer = null;
+        handle.addEventListener("pointerdown", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            try {
+                handle.setPointerCapture(event.pointerId);
+            } catch (_) {}
+            const rect = dock.getBoundingClientRect();
+            const bounds = viewport.getBoundingClientRect();
+            const mirrored = this.isPlayerViewportMirrored(player);
+            const cLeft = viewport.clientLeft || 0;
+            const cTop = viewport.clientTop || 0;
+            const rawLeft = mirrored ? bounds.right - cLeft - rect.right : rect.left - bounds.left - cLeft;
+            const rawTop = mirrored ? bounds.bottom - cTop - rect.bottom : rect.top - bounds.top - cTop;
+            const initial = clampPosition(rawLeft, rawTop);
+            dock.style.left = `${initial.left}px`;
+            dock.style.top = `${initial.top}px`;
+            dock.classList.add("is-dragging", "dock-moved");
+            pointer = {
+                id: event.pointerId,
+                mirrored,
+                startClientX: event.clientX,
+                startClientY: event.clientY,
+                startLeft: initial.left,
+                startTop: initial.top,
+            };
+        });
+        handle.addEventListener("pointermove", event => {
+            if (!pointer || pointer.id !== event.pointerId) return;
+            event.preventDefault();
+            const sign = pointer.mirrored ? -1 : 1;
+            const dx = (event.clientX - pointer.startClientX) * sign;
+            const dy = (event.clientY - pointer.startClientY) * sign;
+            const position = clampPosition(pointer.startLeft + dx, pointer.startTop + dy);
+            dock.style.left = `${position.left}px`;
+            dock.style.top = `${position.top}px`;
+        });
+        const finishDrag = event => {
+            if (!pointer || pointer.id !== event.pointerId) return;
+            pointer = null;
+            dock.classList.remove("is-dragging");
+            const clamped = clampPosition(parseFloat(dock.style.left) || 8, parseFloat(dock.style.top) || 40);
+            dock.style.left = `${clamped.left}px`;
+            dock.style.top = `${clamped.top}px`;
+            try {
+                localStorage.setItem(
+                    this.getDockStorageKey(player),
+                    JSON.stringify({ left: clamped.left, top: clamped.top }),
+                );
+            } catch (error) {
+                console.warn("Ksatria Kucing: posisi dock tidak dapat disimpan.", error);
+            }
+        };
+        handle.addEventListener("pointerup", finishDrag);
+        handle.addEventListener("pointercancel", finishDrag);
+        handle.addEventListener("lostpointercapture", finishDrag);
+    },
+
+    resetDockPositions() {
+        try {
+            ["P1", "P2"].forEach(id => {
+                localStorage.removeItem(`ksatria-kucing-dock-${id}`);
+                ["solo", "side-by-side", "stacked-mirror"].forEach(mode => {
+                    localStorage.removeItem(`ksatria-kucing-dock-${mode}-${id}`);
+                });
+            });
+            Object.values(this.Players).forEach(player => {
+                if (!player.dock) return;
+                player.dock.classList.remove("dock-moved");
+                player.dock.style.left = "";
+                player.dock.style.top = "";
+            });
+            return true;
+        } catch (error) {
+            console.warn("Ksatria Kucing: posisi dock tidak dapat diatur ulang.", error);
+            return false;
+        }
+    },
+
+    bindJoystick(player, stick) {
+        const knob = stick.querySelector(".analog-stick-knob");
+        const updateInput = event => {
+            if (player.isBagOpen || player.isShopOpen || document.getElementById("modal-overlay")?.classList.contains("active")) {
+                player.input = { x: 0, y: 0 };
+                knob.style.transform = "";
+                return;
+            }
+            const rect = stick.getBoundingClientRect();
+            const radius = Math.max(1, rect.width * 0.34);
+            let x = (event.clientX - (rect.left + rect.width / 2)) / radius;
+            let y = (event.clientY - (rect.top + rect.height / 2)) / radius;
+            const length = Math.hypot(x, y);
+            if (length > 1) {
+                x /= length;
+                y /= length;
+            }
+            if (this.isPlayerViewportMirrored(player)) {
+                x = -x;
+                y = -y;
+            }
+            player.input = { x, y };
+            knob.style.transform = `translate(-50%, -50%) translate(${x * radius}px, ${y * radius}px)`;
+        };
+        stick.addEventListener("pointerdown", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            player.activeStickPointerId = event.pointerId;
+            try {
+                stick.setPointerCapture(event.pointerId);
+            } catch (err) {
+                console.debug("Ksatria Kucing: pointer capture joystick dilewati.", err && err.message);
+            }
+            updateInput(event);
+        });
+        stick.addEventListener("pointermove", event => {
+            if (player.activeStickPointerId === event.pointerId) {
+                updateInput(event);
+            }
+        });
+        const release = event => {
+            if (player.activeStickPointerId !== event.pointerId) return;
+            try {
+                if (stick.hasPointerCapture(event.pointerId)) stick.releasePointerCapture(event.pointerId);
+            } catch (err) {
+                console.debug("Ksatria Kucing: release pointer capture dilewati.", err && err.message);
+            }
+            player.activeStickPointerId = null;
+            player.input = { x: 0, y: 0 };
+            knob.style.transform = "";
+        };
+        stick.addEventListener("pointerup", release);
+        stick.addEventListener("pointercancel", release);
+        stick.addEventListener("lostpointercapture", release);
+    },
+
+    setPlayerKey(owner, direction, pressed) {
+        const player = this.Players[owner];
+        if (!player || player.depleted || !this.isPlaying || player.isBagOpen || player.isShopOpen) return;
+        if (pressed) player.keys.add(direction);
+        else player.keys.delete(direction);
+    },
+
+    clearInputs() {
+        Object.values(this.Players).forEach(player => {
+            player.keys.clear();
+            player.input = { x: 0, y: 0 };
+            this.closeBagOverlay(player);
+            this.closeEndlessShop(player);
+            const knob = player.dock?.querySelector(".analog-stick-knob");
+            if (knob) knob.style.transform = "";
+        });
+    },
+
+    renderWorld(player, timestamp = 0) {
+        if (!this.isPlaying || !player.canvas.isConnected) return;
+        const canvas = player.canvas;
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) {
+            player.frameId = requestAnimationFrame(time => this.renderWorld(player, time));
+            return;
+        }
+        const delta = player.lastFrame ? Math.min((timestamp - player.lastFrame) / 1000, 0.05) : 0;
+        player.lastFrame = timestamp;
+        this.updatePlayerBuffVfx(player);
+        this.updatePlayer(player, delta);
+        this.updateHints(player, delta);
+        if (player.id === "P1") this.updateEnemies(delta);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) {
+            canvas.width = Math.round(rect.width * dpr);
+            canvas.height = Math.round(rect.height * dpr);
+        }
+        const context = player.context;
+        context.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const cameraEase = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0.2;
+        player.camera.x += (player.x - player.camera.x) * cameraEase;
+        player.camera.y += (player.y - player.camera.y) * cameraEase;
+        const offsetX = player.camera.x - rect.width / 2;
+        const offsetY = player.camera.y - rect.height / 2;
+        context.clearRect(0, 0, rect.width, rect.height);
+        this.drawParallax(context, rect.width, rect.height, offsetX, offsetY);
+        context.save();
+        context.translate(-offsetX, -offsetY);
+        this.drawWorldTiles(context, player, offsetX, offsetY, rect.width, rect.height);
+        this.drawWorldItems(context, player);
+        this.drawMerchantNpc(context, player);
+        this.drawSavePortal(context, player);
+        this.drawPortal(context, player);
+        this.drawEnemies(context, player);
+        this.drawCombatPopups(context, player);
+        context.restore();
+        if (this.coopMode) {
+            this.updatePartnerMarker(player, offsetX, offsetY, rect);
+        }
+        this.updateStats();
+        player.frameId = requestAnimationFrame(time => this.renderWorld(player, time));
+    },
+
+    updatePlayerBuffVfx(player, marker = player.marker, now = performance.now()) {
+        if (!marker) return;
+        marker.classList.toggle("buff-glow-atk", Boolean(player.activeBuffs && player.activeBuffs.atkUntil > now));
+        marker.classList.toggle("buff-glow-def", Boolean(player.activeBuffs && player.activeBuffs.defUntil > now));
+        marker.classList.toggle("buff-glow-speed", Boolean(player.activeBuffs && player.activeBuffs.speedUntil > now));
+    },
+
+    addCombatPopup(x, y, type, amount, playerId = null) {
+        if (!amount) return;
+        const colors = { hp: "#22c55e", energy: "#38bdf8", playerDamage: "#ef4444", enemyDamage: "#facc15" };
+        this.combatPopups.push({
+            x,
+            y: y - (type === "energy" ? 14 : 0),
+            text: `${type === "hp" || type === "energy" ? "+" : "-"}${Math.round(amount)}`,
+            color: colors[type],
+            playerId,
+            createdAt: performance.now(),
+        });
+        if (this.combatPopups.length > 60) this.combatPopups.splice(0, this.combatPopups.length - 60);
+    },
+
+    drawCombatPopups(context, viewer) {
+        const now = performance.now();
+        this.combatPopups = this.combatPopups.filter(popup => now - popup.createdAt < 900);
+        context.save();
+        context.font = "800 16px system-ui, sans-serif";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        this.combatPopups.forEach(popup => {
+            if (popup.playerId && !this.coopMode && popup.playerId !== viewer.id) return;
+            const progress = (now - popup.createdAt) / 900;
+            context.globalAlpha = 1 - progress;
+            context.lineWidth = 3;
+            context.strokeStyle = "rgba(15, 23, 42, 0.9)";
+            context.fillStyle = popup.color;
+            context.strokeText(popup.text, popup.x, popup.y - 28 - progress * 24);
+            context.fillText(popup.text, popup.x, popup.y - 28 - progress * 24);
+        });
+        context.restore();
+    },
+
+    updatePlayer(player, delta) {
+        if (!delta || player.depleted || player.transitioning || player.isDowned) return;
+        if (player.isCpu) {
+            this.updateCpuPlayer(player, delta);
+        }
+        if (
+            this.controlMode === "touch" &&
+            player.touchMovePointerId != null &&
+            player.lastTouchPos &&
+            player.marker &&
+            !player.isBagOpen &&
+            !player.isShopOpen
+        ) {
+            const rect = player.marker.getBoundingClientRect();
+            const px = rect.left + rect.width / 2;
+            const py = rect.top + rect.height / 2;
+            let dx = player.lastTouchPos.x - px;
+            let dy = player.lastTouchPos.y - py;
+            if (this.isPlayerViewportMirrored(player)) {
+                dx = -dx;
+                dy = -dy;
+            }
+            const dist = Math.hypot(dx, dy);
+            if (dist > 18) {
+                player.input = { x: dx / dist, y: dy / dist };
+            } else {
+                player.input = { x: 0, y: 0 };
+            }
+        }
+        const keyX = Number(player.keys.has("RIGHT")) - Number(player.keys.has("LEFT"));
+        const keyY = Number(player.keys.has("DOWN")) - Number(player.keys.has("UP"));
+        let inputX = player.input.x + keyX;
+        let inputY = player.input.y + keyY;
+        const nowTime = performance.now();
+        if ((player.rootUntil && player.rootUntil > nowTime) || (player.paralyzeUntil && player.paralyzeUntil > nowTime)) {
+            inputX = 0;
+            inputY = 0;
+        }
+
+        // Poison Damage-over-Time ticks
+        if (player.poisonTicks && player.poisonTicks > 0) {
+            player.poisonTimer = (player.poisonTimer || 0) + delta;
+            if (player.poisonTimer >= 1.0) {
+                player.poisonTimer -= 1.0;
+                player.poisonTicks -= 1;
+                const pDmg = player.poisonDps || 3;
+                player.hp = Math.max(0, (player.hp || 100) - pDmg);
+                this.addCombatPopup(player.x, player.y, "playerDamage", pDmg, player.id);
+                AudioManager.playEnemyHit();
+                this.showPlayerNotice(player, `Efek Racun -${pDmg} HP!`);
+                if (player.hp === 0) {
+                    this.handlePlayerDefeated(player);
+                    return;
+                }
+            }
+        }
+        const inputLength = Math.hypot(inputX, inputY);
+        if (inputLength > 1) {
+            inputX /= inputLength;
+            inputY /= inputLength;
+        }
+        if (inputLength > 0.08) {
+            if (Math.abs(inputX) > Math.abs(inputY) * 0.8) {
+                player.facing = inputX > 0 ? "right" : "left";
+            } else {
+                player.facing = inputY < 0 ? "up" : "down";
+            }
+        }
+        let x = player.x;
+        let y = player.y;
+        if (inputLength > 0.08) {
+            let speedMult = 1.0;
+            const tileCol = Math.floor(player.x / 42);
+            const tileRow = Math.floor(player.y / 42);
+            const curTileIdx = tileRow * player.maze.gridSize + tileCol;
+            const tileSpec = (player.maze.tiles && player.maze.tiles[curTileIdx]) || null;
+            if (
+                tileSpec &&
+                (tileSpec.object === "akar" || tileSpec.object === "tanaman-merambat" || tileSpec.speedMult)
+            ) {
+                speedMult *= 0.78;
+            }
+            speedMult *= this.getActiveBuffMultiplier(player, "speed");
+            speedMult *= 1 + ((player.bonusStats && player.bonusStats.speed) || 0);
+            const distance = 105 * delta * speedMult;
+            const nextX = x + inputX * distance;
+            const nextY = y + inputY * distance;
+            if (this.canOccupy(player.maze, nextX, y)) x = nextX;
+            if (this.canOccupy(player.maze, x, nextY)) y = nextY;
+        }
+        const moved = Math.hypot(x - player.x, y - player.y) > 0.01;
+        player.x = x;
+        player.y = y;
+        if (!player.isAttacking && !player.isCpu) {
+            const strikeSpec = this.getWeaponStrikeSpec(player.weaponClass);
+            const autoRange = moved
+                ? Math.max(68, Math.min(strikeSpec.engageRange, strikeSpec.maxForward + 18))
+                : strikeSpec.engageRange;
+            const aimTarget = this.findAutoAimTarget(player, autoRange, 0);
+            if (aimTarget) {
+                this.orientPlayerToward(player, aimTarget.x, aimTarget.y);
+            }
+        }
+        let efficiency = (player.energyEfficiency || 1.0) * this.getDifficultyEnergyMultiplier();
+        if (player.activeBuffs && player.activeBuffs.speedUntil > performance.now()) {
+            efficiency *= 0.65;
+        }
+        player.energy = Math.max(0, player.energy - (moved ? 2 : 0.2) * delta * efficiency);
+        player.marker.classList.toggle("is-moving", moved);
+
+        if (player.isAttacking) {
+            player.attackAnimTimer = (player.attackAnimTimer || 0) + delta;
+            const attackFrame = Math.min(3, Math.floor((player.attackAnimTimer / 0.32) * 4));
+            if (attackFrame !== player.lastRenderedAttackFrame) {
+                player.lastRenderedAttackFrame = attackFrame;
+                const backpack = this.getBackpackTier();
+                Dom.clear(player.marker);
+                player.marker.appendChild(
+                    Sprites.catKnight(
+                        player.color,
+                        "attack",
+                        38,
+                        player.attackFacing || player.facing,
+                        backpack,
+                        attackFrame,
+                        player.weaponClass,
+                    ),
+                );
+                if (!player.attackBlocked) {
+                    player.marker.appendChild(Sprites.weaponAttackVfx(player.weaponClass, player.attackFacing || player.facing, 38));
+                }
+                if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+            }
+        } else {
+            const state = moved ? "walk" : "idle";
+            const backpack = this.getBackpackTier();
+            player.animTimer = (player.animTimer || 0) + delta;
+            const fps = moved ? 8 : 2.5;
+            const frameIndex = Math.floor(player.animTimer * fps) % 4;
+
+            if (
+                player.facing !== player.lastRenderedFacing ||
+                state !== player.lastRenderedState ||
+                backpack !== player.lastRenderedBackpack ||
+                frameIndex !== player.lastRenderedFrame ||
+                player.weaponClass !== player.lastRenderedWeaponClass
+            ) {
+                player.lastRenderedFacing = player.facing;
+                player.lastRenderedState = state;
+                player.lastRenderedBackpack = backpack;
+                player.lastRenderedFrame = frameIndex;
+                player.lastRenderedWeaponClass = player.weaponClass;
+                Dom.clear(player.marker);
+                player.marker.appendChild(
+                    Sprites.catKnight(player.color, state, 38, player.facing, backpack, frameIndex, player.weaponClass),
+                );
+                if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+            }
+        }
+
+        if (player.energy === 0) {
+            this.depletePlayer(player);
+            return;
+        }
+        this.collectItems(player);
+        this.checkMerchant(player);
+        this.checkSavePortal(player);
+        this.checkPortal(player);
+    },
+
+    updateHints(player, delta) {
+        if (!this.isPlaying || player.depleted || player.transitioning || player.isDowned) return;
+        player.stageTime = (player.stageTime || 0) + delta;
+
+        // Hint 1: Setiap 1 menit berada di sebuah stage (60s, 120s, 180s, ...)
+        const currentMinute = Math.floor(player.stageTime / 60);
+        if (currentMinute > (player.lastHintMinute || 0)) {
+            player.lastHintMinute = currentMinute;
+            this.triggerStageDirectionHint(player);
+        }
+
+        // Hint 2: Setelah 4 menit (>= 240s) muncul panah melayang penunjuk gerbang keluar
+        if (player.stageTime >= 240) {
+            if (!player.hintArrowActive) {
+                player.hintArrowActive = true;
+                this.showPlayerNotice(player, "Ikuti panah ke gerbang keluar!");
+            }
+        }
+
+        // Render / Update Hint Bubble
+        if (player.hintBubble) {
+            const isBubbleActive = performance.now() < player.hintBubbleUntil && Boolean(player.hintBubbleText);
+            player.hintBubble.style.display = isBubbleActive ? "flex" : "none";
+            if (isBubbleActive && player.hintBubble.textContent !== player.hintBubbleText) {
+                player.hintBubble.textContent = player.hintBubbleText;
+            }
+        }
+
+        // Render / Update Hint Exit Arrow (cached with quantized degree key to stop 60fps DOM rebuilds)
+        if (player.exitArrow) {
+            const stageCoins = this.getStageCoinsCollected(player);
+            const portalOpen = Boolean(
+                player.maze &&
+                    player.maze.goal &&
+                    (this.coopMode ? stageCoins >= player.maze.coinsRequired : player.coins >= player.maze.coinsRequired),
+            );
+            const showArrow = player.hintArrowActive || portalOpen;
+            const nextDisplay = showArrow ? "block" : "none";
+            if (player.exitArrow.style.display !== nextDisplay) {
+                player.exitArrow.style.display = nextDisplay;
+            }
+            if (showArrow && player.maze && player.maze.goal) {
+                const dx = (player.maze.goal.x + 0.5) * 42 - player.x;
+                const dy = (player.maze.goal.y + 0.5) * 42 - player.y;
+                const angle = Math.round(Math.atan2(dy, dx) * (180 / Math.PI) + 90);
+                const arrowKey = `deg_${Math.round(angle / 4) * 4}`;
+                if (player.exitArrow.dataset.visualKey !== arrowKey) {
+                    player.exitArrow.dataset.visualKey = arrowKey;
+                    Dom.clear(player.exitArrow);
+                    player.exitArrow.appendChild(Sprites.hintExitArrow(32, angle));
+                }
+            }
+        }
+    },
+
+    triggerStageDirectionHint(player) {
+        AudioManager.playHintAlert();
+        const maze = player.maze;
+        let targetX = (maze.goal.x + 0.5) * 42;
+        let targetY = (maze.goal.y + 0.5) * 42;
+        let targetDesc = "Gerbang Keluar";
+
+        const worldItems = this.getWorldItems(player);
+        const needCoins = this.getStageCoinsCollected(player) < maze.coinsRequired;
+        if (needCoins && worldItems.coins && worldItems.coins.length > 0) {
+            let nearestDist = Infinity;
+            worldItems.coins.forEach(c => {
+                const cx = (c.x + 0.5) * 42 + (c.offsetX || 0);
+                const cy = (c.y + 0.5) * 42 + (c.offsetY || 0);
+                const dist = Math.hypot(cx - player.x, cy - player.y);
+                if (dist < nearestDist) {
+                    nearestDist = dist;
+                    targetX = cx;
+                    targetY = cy;
+                    targetDesc = "Koin Emas";
+                }
+            });
+        }
+
+        const dx = targetX - player.x;
+        const dy = targetY - player.y;
+
+        let directionName = "Atas";
+        if (Math.abs(dx) > Math.abs(dy)) {
+            directionName = dx > 0 ? "Kanan" : "Kiri";
+        } else {
+            directionName = dy > 0 ? "Bawah" : "Atas";
+        }
+
+        const message = needCoins
+            ? `Ayo jalan ke arah ${directionName}! Ada ${targetDesc} di sana!`
+            : `Koin sudah cukup! Ayo jalan ke arah ${directionName} menuju ${targetDesc}!`;
+
+        player.hintBubbleText = message;
+        player.hintBubbleUntil = performance.now() + 6500;
+    },
+
+    attackSword(owner) {
+        const player = this.Players[owner];
+        if (!player || !this.isPlaying || player.depleted || player.isDowned || player.isAttacking || player.isBagOpen || player.isShopOpen)
+            return;
+        const now = performance.now();
+
+        // Status effect checks on attack
+        if (player.paralyzeUntil > now) {
+            this.showPlayerNotice(player, "Lumpuh! Tidak bisa bergerak atau menyerang!");
+            AudioManager.playBump();
+            return;
+        }
+
+        if (player.dizzyUntil > now && Math.random() < 0.5) {
+            this.showPlayerNotice(player, "Pusing! Serangan meleset tidak tepat sasaran!");
+            AudioManager.playSwordSwing();
+            return;
+        }
+
+        const strikeSpec = this.getWeaponStrikeSpec(player.weaponClass);
+        const autoAimTarget = this.findAutoAimTarget(
+            player,
+            strikeSpec.maxForward,
+            Math.max(0, strikeSpec.minForward),
+        );
+        if (autoAimTarget) {
+            this.orientPlayerToward(player, autoAimTarget.x, autoAimTarget.y);
+        }
+
+        player.isAttacking = true;
+        player.attackFacing = player.facing;
+        const direction = {
+            right: [1, 0],
+            left: [-1, 0],
+            down: [0, 1],
+            up: [0, -1],
+        }[player.attackFacing] || [0, 1];
+
+        const dx = direction[0];
+        const dy = direction[1];
+        const px = player.x;
+        const py = player.y;
+
+        // Attack duration based on weapon class
+        let attackDuration = 320;
+        if (player.weaponClass === "dual-sword") attackDuration = 190;
+        else if (player.weaponClass === "great-sword") attackDuration = 440;
+        else if (player.weaponClass === "spear-sword") attackDuration = 410;
+        else if (player.weaponClass === "archer") attackDuration = 320;
+
+        if (player.slowAttackUntil > now) {
+            attackDuration = Math.round(attackDuration * 1.45);
+        }
+
+        // Strike zone ranges
+        const { minForward, maxForward, maxLateral } = strikeSpec;
+
+        // Wall check
+        const wallCheckDist = player.weaponClass === "archer" ? 28 : 14;
+        const immediateWall = !this.canOccupy(player.maze, px + dx * wallCheckDist, py + dy * wallCheckDist);
+
+        const hitEnemies = [];
+        let closestHitDist = maxForward;
+
+        (this.getEnemies(player) || []).forEach(enemy => {
+            if (enemy.hp <= 0) return;
+            const ex = enemy.x;
+            const ey = enemy.y;
+            const relX = ex - px;
+            const relY = ey - py;
+
+            const forwardDist = relX * dx + relY * dy;
+            const lateralDist = Math.abs(relX * -dy + relY * dx);
+
+            if (
+                (forwardDist >= -6 && forwardDist <= 42 && !player.weaponClass && lateralDist <= 22) ||
+                (forwardDist >= minForward && forwardDist <= maxForward && lateralDist <= maxLateral)
+            ) {
+                if (this.hasLineOfSight(player.maze, px, py, ex, ey)) {
+                    hitEnemies.push({ enemy, forwardDist });
+                    if (forwardDist > 0 && forwardDist < closestHitDist) {
+                        closestHitDist = forwardDist;
+                    }
+                }
+            }
+        });
+
+        const dynamicStrikeDist =
+            hitEnemies.length > 0 ? Math.max(14, Math.min(maxForward, closestHitDist)) : immediateWall ? 14 : Math.min(38, maxForward);
+        const attackBlocked = hitEnemies.length === 0 && immediateWall && player.weaponClass !== "archer";
+        player.attackBlocked = attackBlocked;
+        player.attackAnimTimer = 0;
+        player.lastRenderedAttackFrame = 0;
+        player.attackUntil = now + attackDuration;
+        AudioManager.playSwordSwing();
+
+        const backpack = this.getBackpackTier();
+        Dom.clear(player.marker);
+        player.marker.appendChild(Sprites.catKnight(player.color, "attack", 38, player.attackFacing, backpack, 0, player.weaponClass));
+        if (!attackBlocked) {
+            player.marker.appendChild(Sprites.weaponAttackVfx(player.weaponClass, player.attackFacing, 38, dynamicStrikeDist));
+        }
+        if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+
+        setTimeout(() => {
+            player.isAttacking = false;
+            player.attackBlocked = false;
+            if (player.marker) {
+                Dom.clear(player.marker);
+                player.lastRenderedState = "idle";
+                player.lastRenderedFrame = 0;
+                player.marker.appendChild(Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass));
+                if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+            }
+        }, attackDuration);
+
+        if (attackBlocked) {
+            this.showPlayerNotice(player, "Ada dinding di depan!");
+            return;
+        }
+
+        let atk = player.atk || 14;
+        atk = Math.round(atk * this.getActiveBuffMultiplier(player, "atk", now));
+
+        hitEnemies.forEach(({ enemy }) => {
+            const damage = Math.max(1, atk - (enemy.def || 0));
+            enemy.hp = Math.max(0, enemy.hp - damage);
+            this.addCombatPopup(enemy.x, enemy.y, "enemyDamage", damage, player.id);
+            AudioManager.playEnemyHit();
+
+            // Archer special effect: hit enemies continually follow the player
+            if (player.aggroOnHit || player.weaponClass === "archer") {
+                enemy.aggroTarget = player;
+            }
+
+            const kbDirX = enemy.x - player.x;
+            const kbDirY = enemy.y - player.y;
+            const kbLen = Math.hypot(kbDirX, kbDirY) || 1;
+            const targetMaze = player.maze;
+            const kbX = enemy.x + (kbDirX / kbLen) * 22;
+            const kbY = enemy.y + (kbDirY / kbLen) * 22;
+            if (this.canOccupy(targetMaze, kbX, enemy.y)) enemy.x = kbX;
+            if (this.canOccupy(targetMaze, enemy.x, kbY)) enemy.y = kbY;
+
+            this.showPlayerNotice(player, `Tebasan kena! -${damage} HP!`);
+
+            if (enemy.hp === 0) {
+                this.defeatEnemy(enemy, player);
+            }
+        });
+    },
+
+    getWeaponStrikeSpec(weaponClass) {
+        let minForward = -6;
+        let maxForward = 42;
+        let maxLateral = 22;
+        let engageRange = 92;
+        if (weaponClass === "great-sword") {
+            maxForward = 42;
+            maxLateral = 64; // 3 grids laterally (side-to-side)
+        } else if (weaponClass === "spear-sword") {
+            maxForward = 126; // 3 grids straight forward
+            engageRange = 132;
+        } else if (weaponClass === "archer") {
+            minForward = 126; // minimal 3 grids
+            maxForward = 420; // maksimal 10 grids
+            maxLateral = 26;
+            engageRange = 420;
+        }
+        return { minForward, maxForward, maxLateral, engageRange };
+    },
+
+    orientPlayerToward(player, targetX, targetY) {
+        if (!player) return "down";
+        const dx = targetX - player.x;
+        const dy = targetY - player.y;
+        if (Math.hypot(dx, dy) < 1) return player.facing || "down";
+        player.facing = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+        return player.facing;
+    },
+
+    findAutoAimTarget(player, maxRange = 92, minRange = 0) {
+        if (!player || !player.maze) return null;
+        const enemyList = this.getEnemies(player);
+        if (!enemyList || !enemyList.length) return null;
+        let bestInBand = null;
+        let bestInBandDist = Infinity;
+        let closestAny = null;
+        let closestAnyDist = Infinity;
+        for (const enemy of enemyList) {
+            if (!enemy || enemy.hp <= 0) continue;
+            const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+            if (dist > maxRange) continue;
+            if (!this.hasLineOfSight(player.maze, player.x, player.y, enemy.x, enemy.y)) continue;
+            if (dist >= minRange && dist < bestInBandDist) {
+                bestInBandDist = dist;
+                bestInBand = enemy;
+            }
+            if (dist < closestAnyDist) {
+                closestAnyDist = dist;
+                closestAny = enemy;
+            }
+        }
+        return bestInBand || closestAny;
+    },
+
+    defeatEnemy(enemy, killer) {
+        if (killer) {
+            killer.enemiesDefeatedCount = (killer.enemiesDefeatedCount || 0) + 1;
+        }
+        AudioManager.playVictoryFanfare();
+        this.grantExp(killer, enemy.exp || 30);
+        const dropCountOrFlag = enemy.coinDropCount !== undefined ? enemy.coinDropCount : enemy.hasCoinDrop;
+        this.spawnEnemyDrop(enemy.x, enemy.y, killer, dropCountOrFlag);
+    },
+
+    grantExp(player, amount) {
+        player.exp = (player.exp || 0) + amount;
+        player.charLevel = player.charLevel || 1;
+        let maxExp = Math.round(100 * Math.pow(1.32, player.charLevel - 1));
+        while (player.exp >= maxExp) {
+            player.exp -= maxExp;
+            player.charLevel += 1;
+            player.baseHp += player.evolved ? 24 : 18;
+            player.baseAtk += player.evolved ? 5 : 4;
+            player.baseDef += player.evolved ? 4 : 3;
+            const hpBeforeLevelUp = player.hp;
+            this.recalculatePlayerStats(player);
+            player.hp = player.maxHp;
+            this.addCombatPopup(player.x, player.y, "hp", player.hp - hpBeforeLevelUp, player.id);
+            player.energyEfficiency = Math.max(0.4, (player.energyEfficiency || 1.0) - 0.06);
+            maxExp = Math.round(100 * Math.pow(1.32, player.charLevel - 1));
+            AudioManager.playLevelUp();
+            this.showPlayerNotice(player, `Ksatria makin kuat! Level ${player.charLevel}!`);
+
+            // Evolution Check at Level 15 in Endless Mode (1 time only)
+            if (this.gameMode === "endless" && player.charLevel >= 15 && !player.evolved) {
+                this.triggerPlayerEvolution(player);
+                break;
+            }
+        }
+        this.saveCurrentEndlessSession();
+    },
+
+    triggerPlayerEvolution(player) {
+        if (!player || player.evolved) return;
+
+        // Auto evolution for CPU player
+        if (player.isCpu) {
+            const chosenEvo = Object.values(GameData.PLAYER_EVOLUTIONS)[0];
+            if (chosenEvo) this.applyPlayerEvolution(player, chosenEvo);
+            return;
+        }
+
+        if (this.gameMode === "endless" && !player.isCpu && !player.evolved) {
+            // Safeguard only; evolution trigger happens in grantExp
+        }
+
+        // Clear any pending pointer drag when evolution modal opens
+        player.keys.clear();
+        player.input = { x: 0, y: 0 };
+        player.touchMovePointerId = null;
+        player.lastTouchPos = null;
+
+        AudioManager.playVictoryFanfare();
+
+        const cards = Object.values(GameData.PLAYER_EVOLUTIONS).map(evo => {
+            const card = Dom.el(
+                "div",
+                {
+                    className: "evolution-minimal-card",
+                    role: "button",
+                    tabIndex: 0,
+                },
+                [
+                    Dom.el("div", { className: "evo-mini-icon-wrap" }, [
+                        Sprites.icon(evo.icon, 24, "#fde047"),
+                    ]),
+                    Dom.el("div", { className: "evo-mini-info" }, [
+                        Dom.el("strong", { className: "evo-mini-name" }, evo.name),
+                        Dom.el("p", { className: "evo-mini-desc" }, evo.desc),
+                        Dom.el("div", { className: "evo-mini-chips" }, [
+                            Dom.el("span", { className: "evo-chip" }, `+${evo.bonusHp} HP`),
+                            Dom.el("span", { className: "evo-chip" }, `+${evo.bonusAtk} ATK`),
+                            Dom.el("span", { className: "evo-chip" }, `+${evo.bonusDef} DEF`),
+                            Dom.el("span", { className: "evo-chip special" }, evo.special),
+                        ]),
+                    ]),
+                    Dom.el("div", { className: "evo-mini-action" }, [
+                        Dom.el(
+                            "button",
+                            {
+                                type: "button",
+                                className: "btn btn-primary btn-evo-select",
+                            },
+                            "Pilih",
+                        ),
+                    ]),
+                ],
+            );
+            this.bindFastTap(
+                card,
+                () => {
+                    this.applyPlayerEvolution(player, evo);
+                    if (window.App) App.hideModal();
+                },
+                { allowScroll: true, dedupeMs: 280 },
+            );
+            return card;
+        });
+
+        const container = Dom.el("div", { className: "evolution-minimal-modal" }, [
+            Dom.el(
+                "p",
+                { style: "color: #cbd5e1; font-size: 0.84rem; margin-bottom: 10px; line-height: 1.4;" },
+                "Ksatria telah mencapai Level 15! Pilih 1 evolusi senjata permanen untuk petualangan ini:",
+            ),
+            Dom.el("div", { className: "evolution-minimal-grid" }, cards),
+        ]);
+
+        if (window.App) {
+            App.showModal(
+                "Evolusi Ksatria Kucing (Level 15)",
+                container,
+                null,
+                null,
+                "Tutup",
+                null,
+                "evolution",
+            );
+        }
+    },
+
+    applyPlayerEvolution(player, evo) {
+        const hpBeforeEvolution = player.hp;
+        player.evolved = true;
+        player.weaponClass = evo.id;
+        player.charLevel = 1;
+        player.exp = 0;
+        player.bonusStats = player.bonusStats || { hp: 0, energy: 0, atk: 0, def: 0, speed: 0 };
+        player.bonusStats.hp += evo.bonusHp || 10;
+        player.bonusStats.atk += evo.bonusAtk || 5;
+        player.bonusStats.def += evo.bonusDef || 2;
+        this.recalculatePlayerStats(player);
+        player.hp = player.maxHp;
+        this.addCombatPopup(player.x, player.y, "hp", player.hp - hpBeforeEvolution, player.id);
+        player.parryChance = evo.parryChance || 0;
+        player.statusImmune = Boolean(evo.statusImmune);
+        player.attackCooldown = evo.attackCooldown || 320;
+        player.attackRange = evo.attackRange || 1;
+        player.attackArea = evo.attackArea || "single_front";
+        player.aggroOnHit = Boolean(evo.aggroOnHit);
+
+        AudioManager.playLevelUp();
+        this.showPlayerNotice(player, `Ksatria berevolusi menjadi ${evo.name}!`);
+        this.saveCurrentEndlessSession();
+        this.updateStats();
+        if (player.marker) {
+            Dom.clear(player.marker);
+            const backpack = this.getBackpackTier();
+            player.marker.appendChild(
+                Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass),
+            );
+            if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+        }
+    },
+
+    findSafeDropTile(maze, rawX, rawY) {
+        const fallback = {
+            x: Math.max(1, Math.floor((rawX || 42) / 42)),
+            y: Math.max(1, Math.floor((rawY || 42) / 42)),
+        };
+        if (!maze || !maze.walkable) return fallback;
+        const size = maze.gridSize || 30;
+        const startX = Math.max(1, Math.min(size - 2, Math.floor(rawX / 42)));
+        const startY = Math.max(1, Math.min(size - 2, Math.floor(rawY / 42)));
+
+        const isSafeTile = (tx, ty) => {
+            if (tx < 1 || tx >= size - 1 || ty < 1 || ty >= size - 1) return false;
+            const idx = ty * size + tx;
+            if (!maze.walkable[idx]) return false;
+            if (maze.reachableMask && !maze.reachableMask[idx]) return false;
+            const tileSpec = maze.tiles ? maze.tiles[idx] : null;
+            if (tileSpec && (tileSpec.type === "river" || tileSpec.type === "river-branch" || tileSpec.type === "bridge")) {
+                return false;
+            }
+            return true;
+        };
+
+        if (isSafeTile(startX, startY)) {
+            return { x: startX, y: startY };
+        }
+
+        const visited = new Set([`${startX},${startY}`]);
+        const queue = [{ x: startX, y: startY, dist: 0 }];
+        const dirs = [
+            { dx: 1, dy: 0 },
+            { dx: -1, dy: 0 },
+            { dx: 0, dy: 1 },
+            { dx: 0, dy: -1 },
+            { dx: 1, dy: 1 },
+            { dx: -1, dy: 1 },
+            { dx: 1, dy: -1 },
+            { dx: -1, dy: -1 },
+        ];
+        while (queue.length > 0) {
+            const curr = queue.shift();
+            if (curr.dist > 0 && isSafeTile(curr.x, curr.y)) {
+                return { x: curr.x, y: curr.y };
+            }
+            if (curr.dist < 4) {
+                for (const d of dirs) {
+                    const nx = curr.x + d.dx;
+                    const ny = curr.y + d.dy;
+                    const key = `${nx},${ny}`;
+                    if (nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && !visited.has(key)) {
+                        visited.add(key);
+                        queue.push({ x: nx, y: ny, dist: curr.dist + 1 });
+                    }
+                }
+            }
+        }
+        return { x: maze.start ? maze.start.x : startX, y: maze.start ? maze.start.y : startY };
+    },
+
+    spawnEnemyDrop(x, y, player, guaranteeCoin = false) {
+        if (!player || !player.maze) return;
+        const worldItems = this.getWorldItems(player);
+        const now = performance.now();
+        const dropTile = this.findSafeDropTile(player.maze, x, y);
+
+        const stageCoins = this.getStageCoinsCollected(player);
+        const floorCoins = (worldItems.coins && worldItems.coins.length) || 0;
+        const livingEnemyCoins = (this.getEnemies(player) || []).reduce((sum, enemyItem) => {
+            if (!enemyItem || enemyItem.hp <= 0) return sum;
+            const c =
+                enemyItem.coinDropCount !== undefined
+                    ? enemyItem.coinDropCount
+                    : enemyItem.hasCoinDrop
+                      ? 1
+                      : 0;
+            return sum + c;
+        }, 0);
+        const coinDeficit = Math.max(0, player.maze.coinsRequired - (stageCoins + floorCoins + livingEnemyCoins));
+
+        let coinsToDrop =
+            typeof guaranteeCoin === "number" ? Math.max(0, Math.floor(guaranteeCoin)) : guaranteeCoin ? 1 : 0;
+        if (coinsToDrop === 0 && (guaranteeCoin || player.coins < player.maze.coinsRequired) && coinDeficit > 0) {
+            coinsToDrop = 1;
+        }
+
+        const coinScatter = [
+            [0, 0],
+            [-9, -7],
+            [9, 7],
+            [-8, 8],
+            [8, -8],
+        ];
+        for (let i = 0; i < coinsToDrop; i += 1) {
+            const [ox, oy] = coinsToDrop > 1 ? coinScatter[i % coinScatter.length] : [0, 0];
+            worldItems.coins.push({
+                x: dropTile.x,
+                y: dropTile.y,
+                offsetX: ox,
+                offsetY: oy,
+                bornAt: now,
+            });
+        }
+
+        const difficulty = Math.max(1, Math.min(5, Number(this.difficultyStars) || 1));
+        if (Math.random() >= this.ITEM_DROP_CHANCE_BY_DIFFICULTY[difficulty - 1]) return;
+
+        const possibleDrops = Object.values(GameData.ITEM_CATALOG).filter(
+            item =>
+                item.dropWeight > 0 && item.id !== "buah-apel" && (item.id !== "bunga-kebangkitan" || this.coopMode),
+        );
+        const totalWeight = possibleDrops.reduce((sum, item) => sum + item.dropWeight, 0);
+        let dropRoll = Math.random() * totalWeight;
+        const droppedItem =
+            possibleDrops.find(item => {
+                dropRoll -= item.dropWeight;
+                return dropRoll < 0;
+            }) || possibleDrops[possibleDrops.length - 1];
+
+        const bag = this.coopMode ? this.sharedBag : player.bag;
+        if (!bag) {
+            console.error("Ksatria Kucing: inventaris tidak tersedia untuk drop.");
+            return;
+        }
+        if (!droppedItem) {
+            console.error("Ksatria Kucing: katalog tidak memiliki item drop dengan bobot positif.");
+            return;
+        }
+
+        worldItems.drops.push({
+            id: `drop_${Date.now()}_${Math.floor(Math.random() * 100000)}`,
+            itemId: droppedItem.id,
+            x: dropTile.x,
+            y: dropTile.y,
+            offsetX: coinsToDrop > 0 ? 8 : 0,
+            offsetY: coinsToDrop > 0 ? -5 : 0,
+            bornAt: now,
+        });
+        this.showPlayerNotice(player, `Musuh menjatuhkan ${droppedItem.name} di arena!`);
+    },
+
+    closeBagOverlay(player) {
+        if (!player) return;
+        player.isBagOpen = false;
+        player.keys.clear();
+        player.input = { x: 0, y: 0 };
+        player.touchMovePointerId = null;
+        player.lastTouchPos = null;
+        const knob = player.dock?.querySelector(".analog-stick-knob");
+        if (knob) knob.style.transform = "";
+        if (player.bagBackdrop && player.bagBackdrop.isConnected) {
+            player.bagBackdrop.remove();
+        }
+        player.bagBackdrop = null;
+        player.bagPopover = null;
+    },
+
+    getPlayerConditionDesc(player) {
+        const now = performance.now();
+        const activeBuffs = [];
+        if (player.activeBuffs) {
+            ["atk", "def", "speed"].forEach(stat => {
+                if (player.activeBuffs[`${stat}Until`] > now) {
+                    const percent = Math.round((this.getActiveBuffMultiplier(player, stat, now) - 1) * 100);
+                    const label = { atk: "Serangan", def: "Pertahanan", speed: "Kecepatan" }[stat];
+                    activeBuffs.push(`${label} +${percent}%`);
+                }
+            });
+        }
+        if (activeBuffs.length > 0) {
+            return `Berkah Aktif: ${activeBuffs.join(", ")}`;
+        }
+        return "Kondisi Prima: Siap Menjelajah!";
+    },
+
+    toggleBagPopover(player) {
+        if (player.isBagOpen || player.bagBackdrop) {
+            this.closeBagOverlay(player);
+            return;
+        }
+        this.closeEndlessShop(player);
+        player.isBagOpen = true;
+        player.keys.clear();
+        player.input = { x: 0, y: 0 };
+        player.touchMovePointerId = null;
+        player.lastTouchPos = null;
+        const knob = player.dock?.querySelector(".analog-stick-knob");
+        if (knob) knob.style.transform = "";
+
+        const isCoop = this.coopMode;
+        const bag = isCoop ? this.sharedBag : player.bag;
+        const totalBagItems = Object.entries(bag || {})
+            .filter(([k]) => k !== "buah-apel")
+            .reduce((sum, [, count]) => sum + count, 0);
+        const bagCapacity = this.getBagCapacity(player);
+
+        const backdrop = Dom.el("div", {
+            className: "bag-overlay-backdrop",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": `Status & Tas Petualang ${isCoop ? "Tim Co-op" : player.id}`,
+        });
+
+        this.bindFastTap(
+            backdrop,
+            event => {
+                if (event.target === backdrop) {
+                    this.closeBagOverlay(player);
+                }
+            },
+            { allowScroll: true, dedupeMs: 220 },
+        );
+
+        const dualContainer = Dom.el("div", {
+            className: "player-dual-overlay-container",
+        });
+
+        // =========================================================================
+        // PANEL 1: STATUS & LEVEL KSATRIA (Sebelah Kiri)
+        // =========================================================================
+        const backpackTier = this.getBackpackTier();
+        const maxExp = Math.round(100 * Math.pow(1.32, (player.charLevel || 1) - 1));
+        const expRatio = Math.max(0, Math.min(1, (player.exp || 0) / maxExp));
+        const hpRatio = Math.max(0, Math.min(1, (player.hp || 100) / (player.maxHp || 100)));
+        const energyRatio = Math.max(0, Math.min(1, player.energy / player.maxEnergy));
+
+        const statusPanel = Dom.el(
+            "div",
+            {
+                className: `player-status-panel ${player.color === "red" ? "status-theme-red" : "status-theme-blue"}`,
+                role: "region",
+                "aria-label": `Status Lengkap Ksatria ${player.id}`,
+            },
+            [
+                // Status Header
+                Dom.el("div", { className: "player-status-header" }, [
+                    Dom.el("div", { className: "status-header-titles" }, [
+                        Sprites.catKnight(player.color, "idle", 30, player.facing, backpackTier),
+                        Dom.el("div", { className: "status-header-text" }, [
+                            Dom.el(
+                                "strong",
+                                { className: "status-header-name" },
+                                `${player.color === "red" ? "Ksatria Merah" : "Ksatria Biru"} (${player.id})`,
+                            ),
+                            Dom.el(
+                                "small",
+                                { className: "status-header-stage" },
+                                `Stage ${player.level} • ${player.maze?.theme?.name || "Rimba Zamrud"}`,
+                            ),
+                        ]),
+                    ]),
+                    Dom.el(
+                        "span",
+                        { className: "status-badge-chip" },
+                        `Bintang ${this.difficultyStars}`,
+                    ),
+                ]),
+
+                // Status Body
+                Dom.el("div", { className: "player-status-body" }, [
+                    // HP Meter
+                    Dom.el("div", { className: "status-meter-block meter-hp" }, [
+                        Dom.el("div", { className: "meter-label-row" }, [
+                            Dom.el("span", { className: "meter-label" }, [
+                                Sprites.icon("heart", 14, "#ef4444"),
+                                Dom.el("span", {}, "Darah (HP)"),
+                            ]),
+                            Dom.el("strong", { className: "meter-value" }, `${player.hp || 100} / ${player.maxHp || 100}`),
+                        ]),
+                        Dom.el("div", { className: "meter-bar-track" }, [
+                            Dom.el("div", {
+                                className: "meter-bar-fill fill-hp",
+                                style: `transform: scaleX(${hpRatio})`,
+                            }),
+                        ]),
+                    ]),
+
+                    // Energy Meter
+                    Dom.el("div", { className: "status-meter-block meter-energy" }, [
+                        Dom.el("div", { className: "meter-label-row" }, [
+                            Dom.el("span", { className: "meter-label" }, [
+                                Sprites.icon("bolt", 14, "#f59e0b"),
+                                Dom.el("span", {}, "Energi Ksatria"),
+                            ]),
+                            Dom.el("strong", { className: "meter-value" }, `${Math.round(player.energy)} / ${player.maxEnergy}`),
+                        ]),
+                        Dom.el("div", { className: "meter-bar-track" }, [
+                            Dom.el("div", {
+                                className: "meter-bar-fill fill-energy",
+                                style: `transform: scaleX(${energyRatio})`,
+                            }),
+                        ]),
+                    ]),
+
+                    // EXP Meter
+                    Dom.el("div", { className: "status-meter-block meter-exp" }, [
+                        Dom.el("div", { className: "meter-label-row" }, [
+                            Dom.el("span", { className: "meter-label" }, [
+                                Sprites.icon("flag", 14, "#3b82f6"),
+                                Dom.el("span", {}, `Level Ksatria ${player.charLevel || 1}`),
+                            ]),
+                            Dom.el("strong", { className: "meter-value" }, `${player.exp || 0} / ${maxExp} EXP`),
+                        ]),
+                        Dom.el("div", { className: "meter-bar-track" }, [
+                            Dom.el("div", {
+                                className: "meter-bar-fill fill-exp",
+                                style: `transform: scaleX(${expRatio})`,
+                            }),
+                        ]),
+                    ]),
+
+                    // Attribute values keep permanent upgrades separate from the character baseline.
+                    Dom.el("div", { className: "status-attributes-grid" }, [
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "hp" } }, [
+                            Sprites.icon("heart", 16, "#e11d48"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, "HP Maks (Dasar + Bonus)"),
+                                Dom.el("strong", {}, this.formatPlayerStat(player, "hp")),
+                            ]),
+                        ]),
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "energy" } }, [
+                            Sprites.icon("energy", 16, "#2563eb"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, "Energi Maks (Dasar + Bonus)"),
+                                Dom.el("strong", {}, this.formatPlayerStat(player, "energy")),
+                            ]),
+                        ]),
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "atk" } }, [
+                            Sprites.icon("sword", 16, "#e11d48"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, "Serangan (Dasar + Bonus)"),
+                                Dom.el("strong", {}, this.formatPlayerStat(player, "atk")),
+                            ]),
+                        ]),
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "def" } }, [
+                            Sprites.icon("shield", 16, "#2563eb"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, "Pertahanan (Dasar + Bonus)"),
+                                Dom.el("strong", {}, this.formatPlayerStat(player, "def")),
+                            ]),
+                        ]),
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "spd" } }, [
+                            Sprites.icon("compass", 16, "#10b981"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, "Kecepatan"),
+                                Dom.el(
+                                    "strong",
+                                    {},
+                                    this.formatPlayerStat(player, "speed"),
+                                ),
+                            ]),
+                        ]),
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "apple" } }, [
+                            Sprites.icon("apple", 16, "#16a34a"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, "Buah Apel"),
+                                Dom.el("strong", {}, `${player.fruit || 0}/${player.maxFruit || 3}`),
+                            ]),
+                        ]),
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "coin" } }, [
+                            Sprites.icon("coin", 16, "#f59e0b"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, isCoop ? "Koin (Mu / Tim Co-op)" : "Koin Pintu"),
+                                Dom.el(
+                                    "strong",
+                                    {},
+                                    isCoop
+                                        ? `${player.coins} • Tim ${this.getStageCoinsCollected(player)}/${player.maze ? player.maze.coinsRequired : 5}`
+                                        : `${player.coins}/${player.maze ? player.maze.coinsRequired : 5}`,
+                                ),
+                            ]),
+                        ]),
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "diff" } }, [
+                            Sprites.icon("star", 16, "#d97706"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, "Kesulitan"),
+                                Dom.el("strong", {}, `Bintang ${this.difficultyStars}`),
+                            ]),
+                        ]),
+                    ]),
+
+                    // Condition & Buffs banner
+                    Dom.el("div", { className: "status-condition-banner" }, [
+                        Sprites.icon("sparkle", 15, "#15803d"),
+                        Dom.el("span", {}, this.getPlayerConditionDesc(player)),
+                    ]),
+                ]),
+            ],
+        );
+
+        // =========================================================================
+        // PANEL 2: TAS PETUALANG / INVENTORI (Sebelah Kanan)
+        // =========================================================================
+        const bagPanel = Dom.el("div", {
+            className: `bag-custom-modal bag-inventory-panel ${isCoop ? "coop-shared-bag" : ""}`,
+            role: "region",
+            "aria-label": `Inventori Tas Bekal ${isCoop ? "Tim Co-op" : player.id}`,
+        });
+
+        // Header
+        const headerTitleLeft = Dom.el("div", { className: "bag-modal-titles" }, [
+            Sprites.itemIcon("tas-petualang", 26),
+            Dom.el("div", { className: "bag-modal-titles-text" }, [
+                Dom.el(
+                    "strong",
+                    { className: "bag-modal-title" },
+                    isCoop ? "Tas Tim Co-op" : `Tas Bekal ${player.id}`,
+                ),
+                Dom.el("small", { className: "bag-modal-sub" }, `${totalBagItems} / ${bagCapacity} item`),
+            ]),
+        ]);
+
+        const closeXBtn = Dom.el(
+            "button",
+            {
+                className: "bag-modal-close-x",
+                type: "button",
+                "aria-label": "Tutup Tas",
+            },
+            "×",
+        );
+        this.bindFastTap(closeXBtn, () => this.closeBagOverlay(player), { dedupeMs: 220 });
+
+        const bagHeader = Dom.el("div", { className: "bag-modal-header" }, [headerTitleLeft, closeXBtn]);
+
+        // Body
+        const bagBody = Dom.el("div", { className: "bag-modal-body" });
+
+        if (totalBagItems === 0) {
+            bagBody.appendChild(
+                Dom.el("div", { className: "bag-empty-state" }, [
+                    Dom.el("div", { className: "bag-empty-icon-wrap" }, [Sprites.itemIcon("tas-petualang", 44)]),
+                    Dom.el("strong", { className: "bag-empty-title" }, "Tas Masih Kosong"),
+                    Dom.el(
+                        "p",
+                        { className: "bag-empty-desc" },
+                        "Kalahkan monster rimba untuk mengumpulkan bekal madu, ramuan, dan jimat sakti!",
+                    ),
+                ]),
+            );
+        } else {
+            const grid = Dom.el("div", { className: "bag-items-grid" });
+            Object.entries(bag || {})
+                .filter(([, count]) => count > 0)
+                .filter(([itemId]) => itemId !== "buah-apel")
+                .forEach(([itemId, count]) => {
+                    const itemSpec = GameData.ITEM_CATALOG[itemId];
+                    if (!itemSpec) return;
+                    const isUsable = count > 0 && !player.depleted;
+
+                    const card = Dom.el(
+                        "button",
+                        {
+                            className: `bag-item-card ${isUsable ? "usable" : "empty"}`,
+                            type: "button",
+                            disabled: !isUsable,
+                            "aria-label": `${itemSpec.name}, tersimpan ${count}. ${itemSpec.desc}`,
+                        },
+                        [
+                            Dom.el("div", { className: "bag-item-icon-wrap" }, [Sprites.itemIcon(itemId, 26)]),
+                            Dom.el("div", { className: "bag-item-text-wrap" }, [
+                                Dom.el("strong", { className: "bag-item-name" }, itemSpec.name),
+                                Dom.el("small", { className: "bag-item-desc" }, itemSpec.desc),
+                            ]),
+                            Dom.el("span", { className: "bag-item-count-badge" }, `x${count}`),
+                        ],
+                    );
+                    if (isUsable) {
+                        this.bindFastTap(
+                            card,
+                            () => {
+                                this.useBagItem(player, itemId);
+                                this.closeBagOverlay(player);
+                                this.toggleBagPopover(player);
+                            },
+                            { allowScroll: true, dedupeMs: 240 },
+                        );
+                    }
+                    grid.appendChild(card);
+                });
+            bagBody.appendChild(grid);
+        }
+
+        // Footer
+        const closeBagBtn = Dom.el(
+            "button",
+            {
+                className: "btn btn-primary btn-bag-close",
+                type: "button",
+            },
+            "Tutup",
+        );
+        this.bindFastTap(closeBagBtn, () => this.closeBagOverlay(player), { dedupeMs: 220 });
+        const bagFooter = Dom.el("div", { className: "bag-modal-footer" }, [closeBagBtn]);
+
+        bagPanel.append(bagHeader, bagBody, bagFooter);
+
+        dualContainer.append(statusPanel, bagPanel);
+        backdrop.appendChild(dualContainer);
+
+        player.bagBackdrop = backdrop;
+        player.bagPopover = backdrop;
+        player.viewport.appendChild(backdrop);
+    },
+
+    useBagItem(player, itemId) {
+        const bag = this.coopMode ? this.sharedBag : player.bag;
+        if (!bag || !bag[itemId] || bag[itemId] <= 0) return;
+        const spec = GameData.ITEM_CATALOG[itemId];
+        if (!spec) return;
+
+        const now = performance.now();
+
+        if (spec.type === "food") {
+            bag[itemId] -= 1;
+            if (itemId === "buah-apel") {
+                player.fruit = Math.max(0, player.fruit - 1);
+            }
+            const energyBefore = player.energy;
+            const hpBefore = player.hp || 100;
+            player.energy = Math.min(player.maxEnergy, player.energy + (spec.healEnergy || 35));
+            player.hp = Math.min(player.maxHp, (player.hp || 100) + (spec.healHp || 15));
+            this.addCombatPopup(player.x, player.y, "energy", player.energy - energyBefore, player.id);
+            this.addCombatPopup(player.x, player.y, "hp", player.hp - hpBefore, player.id);
+            AudioManager.playAppleEat();
+            this.showPlayerNotice(player, `Menikmati ${spec.name}! +${spec.healEnergy} Energi & +${spec.healHp} HP!`);
+            this.updateStats();
+        } else if (spec.type === "permanent") {
+            bag[itemId] -= 1;
+            AudioManager.playBuffApply();
+            if (spec.permanentType === "speed") {
+                player.bonusStats.speed = (player.bonusStats.speed || 0) + 0.15;
+                this.showPlayerNotice(player, `${spec.name} aktif! Kecepatan gerak bertambah 15% selama sesi ini.`);
+            } else if (spec.permanentType === "capacity") {
+                if (this.coopMode) this.sharedBagCapacityBonus += 4;
+                else player.bagCapacityBonus = (player.bagCapacityBonus || 0) + 4;
+                this.showPlayerNotice(player, `${spec.name} aktif! Kapasitas tas bertambah 4 selama sesi ini.`);
+            }
+            this.updateStats();
+        } else if (spec.type === "buff") {
+            bag[itemId] -= 1;
+            if (spec.buffType === "atk") {
+                player.activeBuffs.atkUntil = now + spec.duration * 1000;
+            } else if (spec.buffType === "def") {
+                player.activeBuffs.defUntil = now + spec.duration * 1000;
+            } else if (spec.buffType === "speed") {
+                player.activeBuffs.speedUntil = now + spec.duration * 1000;
+            }
+            AudioManager.playBuffApply();
+            this.showPlayerNotice(player, `Efek ${spec.name} aktif selama ${spec.duration} detik!`);
+        } else if (spec.type === "debuff") {
+            bag[itemId] -= 1;
+            AudioManager.playDebuffApply();
+            let affected = 0;
+            this.getEnemies(player).forEach(enemy => {
+                const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+                if (dist <= 147) {
+                    affected += 1;
+                    if (spec.debuffType === "sleep") {
+                        enemy.sleepUntil = now + spec.duration * 1000;
+                    } else if (spec.debuffType === "root") {
+                        enemy.rootUntil = now + spec.duration * 1000;
+                    }
+                }
+            });
+            this.showPlayerNotice(player, `Menaburkan ${spec.name}! ${affected} musuh terkena dampak!`);
+        } else if (spec.type === "revive") {
+            if (this.coopMode) {
+                const otherId = player.id === "P1" ? "P2" : "P1";
+                const other = this.Players[otherId];
+                if (other && other.isDowned) {
+                    const dist = Math.hypot(other.x - player.x, other.y - player.y);
+                    if (dist <= 75) {
+                        bag[itemId] -= 1;
+                        other.isDowned = false;
+                        other.depleted = false;
+                        other.hp = Math.round(other.maxHp * 0.6);
+                        other.energy = Math.round(other.maxEnergy * 0.6);
+                        AudioManager.playLevelUp();
+                        this.showPlayerNotice(player, `Ksatria ${otherId} berhasil dibangkitkan!`);
+                        this.showPlayerNotice(other, `Dibangkitkan oleh ${player.id}!`);
+                        this.updateStats();
+                    } else {
+                        this.showPlayerNotice(player, `Dekati ksatria ${otherId} untuk menolong!`);
+                    }
+                } else {
+                    this.showPlayerNotice(player, "Rekan ksatria dalam kondisi prima!");
+                }
+            }
+        }
+    },
+
+    hasLineOfSight(maze, x1, y1, x2, y2) {
+        if (!maze || !maze.walkable) return true;
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= 1) return true;
+
+        const size = maze.gridSize;
+        const stepSize = 14;
+        const steps = Math.floor(dist / stepSize);
+
+        for (let i = 1; i <= steps; i += 1) {
+            const t = (i * stepSize) / dist;
+            const px = x1 + dx * t;
+            const py = y1 + dy * t;
+            const tx = Math.floor(px / 42);
+            const ty = Math.floor(py / 42);
+
+            if (tx < 0 || tx >= size || ty < 0 || ty >= size) return false;
+
+            const idx = ty * size + tx;
+            const tile = maze.tiles ? maze.tiles[idx] : null;
+            const isBridge = tile && tile.type === "bridge";
+            if ((!maze.walkable[idx] && !isBridge) || (tile && tile.solid)) {
+                return false;
+            }
+        }
+        return true;
+    },
+
+    spawnEnemiesForStage(level, maze, targetPlayer = null) {
+        const spawnedEnemies = [];
+        const ownerTag = targetPlayer ? targetPlayer.id : this.coopMode ? "COOP" : "P1";
+        if (!maze) {
+            if (this.coopMode) {
+                this.sharedEnemies = spawnedEnemies;
+                this.enemies = spawnedEnemies;
+            } else if (targetPlayer) {
+                targetPlayer.enemies = spawnedEnemies;
+                if (targetPlayer.id === "P1" || this.playerCount === 1) this.enemies = spawnedEnemies;
+            } else {
+                this.enemies = spawnedEnemies;
+            }
+            return spawnedEnemies;
+        }
+        const enemyTypes = ["slime-rimba", "goblin-pencuri", "golem-akar"];
+        const diff = Math.max(1, Math.min(5, Number(this.difficultyStars) || 1));
+        const baseEnemies = 1 + diff; // 1 star=2, 2 star=3, 3 star=4, 4 star=5, 5 star=6
+        const stageBonus = Math.floor((level - 1) / (diff <= 2 ? 3 : 2));
+        const maxEnemies = diff === 1 ? 4 : diff === 2 ? 6 : diff === 3 ? 8 : diff === 4 ? 10 : 12;
+        const effectiveMaxEnemies = maze.coopMode ? Math.min(14, maxEnemies + 3) : maxEnemies;
+        let targetEnemyCount = Math.min(effectiveMaxEnemies, baseEnemies + stageBonus);
+        const requiredDrops = maze.enemyDropCoinsCount || 0;
+        const coopDropSlots = maze.coopMode ? Math.min(requiredDrops, Math.max(6, maxEnemies + 2)) : requiredDrops;
+        if (targetEnemyCount < requiredDrops) {
+            targetEnemyCount = coopDropSlots;
+        }
+
+        const size = maze.gridSize;
+        let spawned = 0;
+        let attempts = 0;
+        while (spawned < targetEnemyCount && attempts < 320) {
+            attempts += 1;
+            const x = Math.floor(Math.random() * (size - 4)) + 2;
+            const y = Math.floor(Math.random() * (size - 4)) + 2;
+            const idx = y * size + x;
+            const distStart = Math.abs(x - maze.start.x) + Math.abs(y - maze.start.y);
+
+            const isNonRiver =
+                !maze.tiles ||
+                (maze.tiles[idx].type !== "river" &&
+                    maze.tiles[idx].category !== "f" &&
+                    maze.tiles[idx].category !== "g");
+            const isNonBridge = !maze.tiles || maze.tiles[idx].type !== "bridge";
+            const isReachable = maze.reachableMask ? Boolean(maze.reachableMask[idx]) : true;
+            const canOccupy = this.canOccupy(maze, (x + 0.5) * 42, (y + 0.5) * 42);
+            const walkNeighbors = [
+                maze.walkable[(y - 1) * size + x],
+                maze.walkable[(y + 1) * size + x],
+                maze.walkable[y * size + (x - 1)],
+                maze.walkable[y * size + (x + 1)],
+            ].filter(Boolean).length;
+
+            if (
+                maze.walkable[idx] &&
+                isNonRiver &&
+                isNonBridge &&
+                isReachable &&
+                canOccupy &&
+                walkNeighbors >= 2 &&
+                distStart >= 6
+            ) {
+                const typeIndex = Math.min(
+                    enemyTypes.length - 1,
+                    Math.floor(Math.random() * (1 + Math.floor(level / 2))),
+                );
+                const eType = enemyTypes[typeIndex];
+                const scaled = GameData.getScaledEnemy(eType, level, this.difficultyStars);
+                spawnedEnemies.push({
+                    id: `enemy_${ownerTag}_${spawned}_${Date.now()}`,
+                    ...scaled,
+                    x: (x + 0.5) * 42,
+                    y: (y + 0.5) * 42,
+                    facing: "down",
+                    state: "idle",
+                    animTimer: 0,
+                    animFrame: 0,
+                    attackUntil: 0,
+                    hitCooldown: 0,
+                    rootUntil: 0,
+                    sleepUntil: 0,
+                    coinDropCount: 0,
+                    hasCoinDrop: false,
+                });
+                spawned += 1;
+            }
+        }
+
+        // Deterministic fallback scan guarantees solvable drops even on tight mazes
+        if (spawnedEnemies.length < targetEnemyCount) {
+            for (let pass = 0; pass < 2 && spawnedEnemies.length < targetEnemyCount; pass += 1) {
+                const minDist = pass === 0 ? 5 : 2;
+                const minNeighbors = pass === 0 ? 2 : 1;
+                for (let y = 1; y < size - 1 && spawnedEnemies.length < targetEnemyCount; y += 1) {
+                    for (let x = 1; x < size - 1 && spawnedEnemies.length < targetEnemyCount; x += 1) {
+                        const idx = y * size + x;
+                        const distStart = Math.abs(x - maze.start.x) + Math.abs(y - maze.start.y);
+                        const tileSpec = maze.tiles ? maze.tiles[idx] : null;
+                        const isNonRiver =
+                            !tileSpec ||
+                            (tileSpec.type !== "river" && tileSpec.category !== "f" && tileSpec.category !== "g");
+                        const isNonBridge = !tileSpec || tileSpec.type !== "bridge";
+                        const isReachable = maze.reachableMask ? Boolean(maze.reachableMask[idx]) : true;
+                        const canOccupy = this.canOccupy(maze, (x + 0.5) * 42, (y + 0.5) * 42);
+                        const walkNeighbors = [
+                            maze.walkable[(y - 1) * size + x],
+                            maze.walkable[(y + 1) * size + x],
+                            maze.walkable[y * size + (x - 1)],
+                            maze.walkable[y * size + (x + 1)],
+                        ].filter(Boolean).length;
+                        if (
+                            maze.walkable[idx] &&
+                            isNonRiver &&
+                            isNonBridge &&
+                            isReachable &&
+                            canOccupy &&
+                            walkNeighbors >= minNeighbors &&
+                            distStart >= minDist
+                        ) {
+                            const wx = (x + 0.5) * 42;
+                            const wy = (y + 0.5) * 42;
+                            if (spawnedEnemies.some(e => Math.hypot(e.x - wx, e.y - wy) < 28)) continue;
+                            const typeIndex = Math.min(
+                                enemyTypes.length - 1,
+                                Math.floor(Math.random() * (1 + Math.floor(level / 2))),
+                            );
+                            const eType = enemyTypes[typeIndex];
+                            const scaled = GameData.getScaledEnemy(eType, level, this.difficultyStars);
+                            spawnedEnemies.push({
+                                id: `enemy_${ownerTag}_${spawnedEnemies.length}_${Date.now()}`,
+                                ...scaled,
+                                x: wx,
+                                y: wy,
+                                facing: "down",
+                                state: "idle",
+                                animTimer: 0,
+                                animFrame: 0,
+                                attackUntil: 0,
+                                hitCooldown: 0,
+                                rootUntil: 0,
+                                sleepUntil: 0,
+                                coinDropCount: 0,
+                                hasCoinDrop: false,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        // Distribute requiredDrops across all actually spawned enemies (handles multi-coin drops in Co-op 2P)
+        if (spawnedEnemies.length > 0 && requiredDrops > 0) {
+            const enemyCount = spawnedEnemies.length;
+            const basePerEnemy = Math.floor(requiredDrops / enemyCount);
+            const remainder = requiredDrops % enemyCount;
+            const indices = spawnedEnemies.map((_, i) => i);
+            for (let i = indices.length - 1; i > 0; i -= 1) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [indices[i], indices[j]] = [indices[j], indices[i]];
+            }
+            const extraSet = new Set(indices.slice(0, remainder));
+            spawnedEnemies.forEach((enemy, idx) => {
+                const count = basePerEnemy + (extraSet.has(idx) ? 1 : 0);
+                enemy.coinDropCount = count;
+                enemy.hasCoinDrop = count > 0;
+            });
+        }
+
+        if (this.coopMode) {
+            this.sharedEnemies = spawnedEnemies;
+            this.enemies = spawnedEnemies;
+            Object.values(this.Players).forEach(p => {
+                if (p) p.enemies = spawnedEnemies;
+            });
+        } else if (targetPlayer) {
+            targetPlayer.enemies = spawnedEnemies;
+            if (targetPlayer.id === "P1" || this.playerCount === 1) {
+                this.enemies = spawnedEnemies;
+            }
+        } else {
+            this.enemies = spawnedEnemies;
+        }
+        return spawnedEnemies;
+    },
+
+    updateEnemies(delta) {
+        if (!this.isPlaying) return;
+        const now = performance.now();
+        if (this.coopMode) {
+            if (!this.sharedEnemies || !this.sharedEnemies.length) return;
+            this.updateEnemyGroup(this.sharedEnemies, Object.values(this.Players), this.sharedMaze, delta, now);
+            return;
+        }
+        Object.values(this.Players).forEach(owner => {
+            if (!owner || owner.depleted || owner.transitioning) return;
+            const enemyList = this.getEnemies(owner);
+            if (!enemyList || !enemyList.length) return;
+            this.updateEnemyGroup(enemyList, [owner], owner.maze, delta, now);
+        });
+    },
+
+    updateEnemyGroup(enemyList, targetPlayers, defaultMaze, delta, now) {
+        if (!enemyList || !enemyList.length) return;
+        const validTargets = (targetPlayers || []).filter(Boolean);
+        enemyList.forEach(enemy => {
+            enemy.animTimer = (enemy.animTimer || 0) + delta;
+            if (enemy.hp <= 0) return;
+            if (enemy.sleepUntil > now) {
+                enemy.state = "idle";
+                return;
+            }
+            const isRooted = enemy.rootUntil > now;
+
+            let targetPlayer = null;
+            let targetDist = Infinity;
+
+            // Prioritize aggro target if set (from archer's arrow hit) within this arena's players
+            if (
+                enemy.aggroTarget &&
+                validTargets.includes(enemy.aggroTarget) &&
+                !enemy.aggroTarget.depleted &&
+                !enemy.aggroTarget.isDowned &&
+                !enemy.aggroTarget.transitioning
+            ) {
+                targetPlayer = enemy.aggroTarget;
+                targetDist = Math.hypot(targetPlayer.x - enemy.x, targetPlayer.y - enemy.y);
+            } else {
+                validTargets.forEach(p => {
+                    if (!p.depleted && !p.isDowned && !p.transitioning) {
+                        const dist = Math.hypot(p.x - enemy.x, p.y - enemy.y);
+                        if (dist < 147 && dist < targetDist) {
+                            const targetMaze = p.maze || defaultMaze || this.sharedMaze;
+                            if (this.hasLineOfSight(targetMaze, enemy.x, enemy.y, p.x, p.y)) {
+                                targetDist = dist;
+                                targetPlayer = p;
+                            }
+                        }
+                    }
+                });
+            }
+
+            if (!targetPlayer) {
+                enemy.state = "idle";
+                return;
+            }
+
+            // Check Evo 4 Special Ability
+            if (enemy.specialAbility && now > (enemy.nextAbilityAt || 0)) {
+                const ability = enemy.specialAbility;
+                if (ability.type === "wide_slam_root" && targetDist <= 84) {
+                    enemy.nextAbilityAt = now + ((ability.cooldown || 5.0) * 1000);
+                    enemy.attackUntil = now + 400;
+                    enemy.state = "attack";
+                    this.executeEnemyAbility(enemy, targetPlayer, ability);
+                    return;
+                } else if (ability.type === "throw_rock_dizzy" && targetDist >= 126 && targetDist <= 420) {
+                    const targetMaze = targetPlayer.maze || defaultMaze || this.sharedMaze;
+                    if (this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y)) {
+                        enemy.nextAbilityAt = now + ((ability.cooldown || 5.5) * 1000);
+                        enemy.attackUntil = now + 400;
+                        enemy.state = "attack";
+                        this.executeEnemyAbility(enemy, targetPlayer, ability);
+                        return;
+                    }
+                } else if (ability.type === "root_thrust_paralyze" && targetDist <= 126) {
+                    const targetMaze = targetPlayer.maze || defaultMaze || this.sharedMaze;
+                    if (this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y)) {
+                        enemy.nextAbilityAt = now + ((ability.cooldown || 6.0) * 1000);
+                        enemy.attackUntil = now + 480;
+                        enemy.state = "attack";
+                        this.executeEnemyAbility(enemy, targetPlayer, ability);
+                        return;
+                    }
+                }
+            }
+
+            let moved = false;
+            if (enemy.attackUntil > now) {
+                enemy.state = "attack";
+            } else if (targetDist < 147 && !isRooted && targetDist > 22) {
+                const dx = targetPlayer.x - enemy.x;
+                const dy = targetPlayer.y - enemy.y;
+                const len = Math.hypot(dx, dy);
+                if (len > 0.1) {
+                    const targetMaze = targetPlayer.maze || defaultMaze;
+                    const moveDist = 45 * enemy.speed * delta;
+                    const nextX = enemy.x + (dx / len) * moveDist;
+                    const nextY = enemy.y + (dy / len) * moveDist;
+                    const startX = enemy.x;
+                    const startY = enemy.y;
+
+                    if (this.canOccupy(targetMaze, nextX, enemy.y)) enemy.x = nextX;
+                    if (this.canOccupy(targetMaze, enemy.x, nextY)) enemy.y = nextY;
+                    moved = Math.hypot(enemy.x - startX, enemy.y - startY) > 0.01;
+                    if (moved) {
+                        if (Math.abs(dx) > Math.abs(dy)) {
+                            enemy.facing = dx > 0 ? "right" : "left";
+                        } else {
+                            enemy.facing = dy > 0 ? "down" : "up";
+                        }
+                    }
+                    enemy.state = moved ? "walk" : "idle";
+                }
+            } else {
+                enemy.state = "idle";
+            }
+            if (targetDist < 26 && (!enemy.hitCooldown || now > enemy.hitCooldown)) {
+                enemy.hitCooldown = now + (enemy.attackCooldown || 1200);
+                enemy.attackUntil = now + 360;
+                enemy.state = "attack";
+                this.enemyHitPlayer(enemy, targetPlayer);
+            }
+        });
+    },
+
+    executeEnemyAbility(enemy, player, ability) {
+        if (!player || player.depleted || player.isDowned) return;
+        AudioManager.playEnemyHit();
+
+        // Check parry chance (Shield Knight 35% parry)
+        if (player.parryChance && Math.random() < player.parryChance) {
+            AudioManager.playSwordSwing();
+            this.showPlayerNotice(player, `TANGKIS! Kemampuan musuh (${ability.name}) berhasil ditangkis!`);
+            return;
+        }
+
+        let def = player.def || 4;
+        def = Math.round(def * this.getActiveBuffMultiplier(player, "def"));
+        const abilityDmg = Math.max(3, Math.round(enemy.atk * 0.85) - def);
+        player.hp = Math.max(0, (player.hp || 100) - abilityDmg);
+        this.addCombatPopup(player.x, player.y, "playerDamage", abilityDmg, player.id);
+        this.showPlayerNotice(player, `${ability.name}! -${abilityDmg} HP!`);
+
+        if (player.viewport) {
+            player.viewport.classList.add("hit-shake");
+            setTimeout(() => player.viewport.classList.remove("hit-shake"), 300);
+        }
+
+        if (player.statusImmune) {
+            this.showPlayerNotice(player, "Kebal Efek! Status negatif tertangkis oleh perisai!");
+        } else {
+            const now = performance.now();
+            if (ability.effect === "root") {
+                player.rootUntil = now + ((ability.duration || 2.2) * 1000);
+                this.showPlayerNotice(player, "Kaki terikat lendir! Tidak bisa melangkah!");
+            } else if (ability.effect === "dizzy") {
+                player.dizzyUntil = now + ((ability.duration || 3.5) * 1000);
+                this.showPlayerNotice(player, "Kena lemparan batu! Pusing, serangan meleset!");
+            } else if (ability.effect === "paralyze") {
+                player.paralyzeUntil = now + ((ability.duration || 2.0) * 1000);
+                this.showPlayerNotice(player, "Lumpuh total! Tidak bisa bergerak atau menyerang!");
+            }
+        }
+
+        if (player.hp === 0) {
+            this.handlePlayerDefeated(player);
+        }
+    },
+
+    enemyHitPlayer(enemy, player) {
+        if (player.depleted || player.isDowned) return;
+
+        // Check parry chance (Shield Knight 35% parry)
+        if (player.parryChance && Math.random() < player.parryChance) {
+            AudioManager.playSwordSwing();
+            this.showPlayerNotice(player, "TANGKIS! Serangan musuh berhasil ditangkis perisai!");
+            return;
+        }
+
+        let def = player.def || 4;
+        def = Math.round(def * this.getActiveBuffMultiplier(player, "def"));
+        const damage = Math.max(2, enemy.atk - def);
+        player.hp = Math.max(0, (player.hp || 100) - damage);
+        this.addCombatPopup(player.x, player.y, "playerDamage", damage, player.id);
+        AudioManager.playEnemyHit();
+        this.showPlayerNotice(player, `Kena serangan -${damage} HP!`);
+
+        // Apply unique enemy attack effects (from evoStage >= 2)
+        if (enemy.attackEffect) {
+            if (player.statusImmune) {
+                this.showPlayerNotice(player, "Kebal Efek! Status serangan musuh tertangkis!");
+            } else {
+                const now = performance.now();
+                if (enemy.attackEffect.type === "slow_attack") {
+                    player.slowAttackUntil = now + ((enemy.attackEffect.duration || 4.0) * 1000);
+                    this.showPlayerNotice(player, "Lendir memperlambat ayunan pedang!");
+                } else if (enemy.attackEffect.type === "poison") {
+                    player.poisonTicks = Math.max(player.poisonTicks || 0, Math.round(enemy.attackEffect.duration || 4));
+                    player.poisonDps = enemy.attackEffect.dps || 2;
+                    player.poisonTimer = 0;
+                    this.showPlayerNotice(player, "Terkena racun goblin! HP berkurang bertahap!");
+                } else if (enemy.attackEffect.type === "knockback") {
+                    const kbDirX = player.x - enemy.x;
+                    const kbDirY = player.y - enemy.y;
+                    const kbLen = Math.hypot(kbDirX, kbDirY) || 1;
+                    const kbDist = (enemy.attackEffect.distance || 1) * 42;
+                    const kbX = player.x + (kbDirX / kbLen) * kbDist;
+                    const kbY = player.y + (kbDirY / kbLen) * kbDist;
+                    if (this.canOccupy(player.maze, kbX, player.y)) player.x = kbX;
+                    if (this.canOccupy(player.maze, player.x, kbY)) player.y = kbY;
+                    this.showPlayerNotice(player, "Terlempar ke belakang oleh hantaman golem!");
+                }
+            }
+        }
+
+        if (player.viewport) {
+            player.viewport.classList.add("hit-shake");
+            setTimeout(() => player.viewport.classList.remove("hit-shake"), 280);
+        }
+
+        if (player.hp === 0) {
+            this.handlePlayerDefeated(player);
+        }
+    },
+
+    handlePlayerDefeated(player) {
+        this.closeBagOverlay(player);
+        this.closeEndlessShop(player);
+        if (this.coopMode && this.gameMode === "endless") {
+            player.isDowned = true;
+            AudioManager.playLoseFanfare();
+            this.showPlayerNotice(player, "Ksatria terluka! Butuh Bunga Kebangkitan!");
+            const allDowned = Object.values(this.Players).every(p => p.isDowned || p.depleted);
+            if (allDowned) {
+                this.gameOverEndless(player, "Kedua ksatria telah terluka dan tak mampu melanjutkan!");
+            }
+        } else if (this.gameMode === "endless") {
+            this.gameOverEndless(player, `Ksatria ${player.id} terkalahkan oleh serangan musuh rimba!`);
+        } else if (this.playerCount === 2 && !this.coopMode) {
+            player.depleted = true;
+            const other = this.Players[player.id === "P1" ? "P2" : "P1"];
+            this.showGameOverStatsScreen({
+                result: player.id === "P1" ? "defeat" : "victory",
+                title: "Pertarungan Versus Selesai!",
+                subtitle: `Ksatria ${player.id} tumbang! Ksatria ${other ? other.id : "Lawan"} memenangkan pertarungan!`,
+                reason: `Ksatria ${player.id} HP Habis`,
+            });
+        } else {
+            this.showGameOverStatsScreen({
+                result: "defeat",
+                title: "Ksatria Terkalahkan!",
+                subtitle: "Ksatria kehabisan seluruh HP dalam perjalanan labirin rimba.",
+                reason: "HP Habis",
+            });
+        }
+    },
+
+    gameOverEndless(player, reason = null) {
+        const highestLevel = Math.max(...Object.values(this.Players).map(p => p.level));
+        this.showGameOverStatsScreen({
+            result: "defeat",
+            title: "Petualangan Endless Berakhir",
+            subtitle: reason || `Petualangan ksatria terhenti di Level ${highestLevel}. Waktu bertahan: ${this.formatTime(this.timerSeconds)}.`,
+            reason: reason || "Petualangan Berakhir",
+        });
+    },
+
+    finishTimeTrial() {
+        const totalLevels = Math.max(...Object.values(this.Players).map(p => p.level));
+        this.showGameOverStatsScreen({
+            result: "timeup",
+            title: "Waktu Tantangan Habis!",
+            subtitle: `Ksatria berhasil mencapai Level ${totalLevels} dalam batas ${this.timerLimitMinutes} Menit!`,
+            reason: "Waktu Habis",
+        });
+    },
+
+    finishStageRun(player) {
+        const isVersus = this.playerCount === 2 && !this.coopMode && player;
+        const subtitle = isVersus
+            ? `Selamat! Ksatria ${player.id} menuntaskan ${this.targetStages} Stage dalam ${this.formatTime(this.timerSeconds)}!`
+            : `Selamat! ${this.targetStages} Stage berhasil diselesaikan dengan waktu tempuh ${this.formatTime(this.timerSeconds)}!`;
+        this.showGameOverStatsScreen({
+            result: "victory",
+            title: "Target Stage Tercapai!",
+            subtitle,
+            reason: "Stage Run Selesai",
+        });
+    },
+
+    drawEnemies(context, player) {
+        const enemyList = this.getEnemies(player);
+        if (!enemyList || !enemyList.length) return;
+        enemyList.forEach(enemy => {
+            if (enemy.hp <= 0) return;
+            const x = enemy.x;
+            const y = enemy.y;
+            const walking = enemy.state === "walk";
+            const phase = (enemy.animTimer || 0) * (walking ? 12 : 4);
+            const step = Math.sin(phase);
+            const bob = walking ? Math.abs(step) * 2.5 : Math.sin(phase) * 0.8;
+            const attackLunge = enemy.state === "attack" ? 4 : 0;
+
+            context.save();
+            context.translate(x, y);
+
+            // Shadow
+            context.fillStyle = "rgba(0,0,0,0.35)";
+            context.beginPath();
+            context.ellipse(0, 16, 15 + (walking ? Math.abs(step) * 2 : 0), 5, 0, 0, Math.PI * 2);
+            context.fill();
+
+            // Enemy Body - Upright Directional SVG Asset (No canvas rotation)
+            context.save();
+            const direction = {
+                down: [0, 1],
+                up: [0, -1],
+                right: [1, 0],
+                left: [-1, 0],
+            }[enemy.facing] || [0, 1];
+            context.translate(direction[0] * attackLunge, bob + direction[1] * attackLunge);
+
+            const scale = enemy.renderScale || 1.0;
+            const sz = 42 * scale;
+            const spriteImg = this.getEnemySpriteImage(enemy.type, enemy.state || "idle", enemy.facing || "down", enemy.evoStage || 0);
+            context.filter = enemy.tintVariant ? "hue-rotate(10deg) saturate(1.12)" : "none";
+            if (spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0) {
+                context.drawImage(spriteImg, -sz / 2, -sz / 2, sz, sz);
+            } else {
+                this.drawUprightEnemyFallback(context, enemy, walking, step, phase);
+            }
+            context.filter = "none";
+            context.restore();
+
+            // HP Bar above enemy
+            const barW = 28 * scale;
+            const barH = 4;
+            const hpRatio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
+            context.fillStyle = "rgba(0,0,0,0.7)";
+            context.fillRect(-barW / 2, -26 * scale, barW, barH);
+            context.fillStyle = hpRatio > 0.5 ? "#22c55e" : hpRatio > 0.25 ? "#eab308" : "#ef4444";
+            context.fillRect(-barW / 2, -26 * scale, barW * hpRatio, barH);
+
+            // Tier badge text [T0], [T1], etc.
+            context.font = "bold 8px sans-serif";
+            context.fillStyle = "#fde047";
+            context.textAlign = "center";
+            const dispTier = enemy.cycleTier || (enemy.stageTier || 0);
+            context.fillText(`[T${dispTier}]`, 0, -28 * scale);
+
+            if (enemy.sleepUntil > performance.now()) {
+                context.font = "bold 10px monospace";
+                context.fillStyle = "#d8b4fe";
+                context.fillText("Zzz", 10, -18);
+            }
+            if (enemy.rootUntil > performance.now()) {
+                context.strokeStyle = "#15803d";
+                context.lineWidth = 2;
+                context.beginPath();
+                context.arc(0, 12, 12, 0, Math.PI * 2);
+                context.stroke();
+            }
+
+            context.restore();
+        });
+    },
+
+    drawUprightEnemyFallback(context, enemy, walking, step, phase) {
+        const facing = enemy.facing || "down";
+        const eyeOffset = {
+            down: [0, 1],
+            up: [0, -2],
+            right: [2, 0],
+            left: [-2, 0],
+        }[facing] || [0, 1];
+
+        if (enemy.type === "slime-rimba") {
+            const squash = walking ? 0.84 + Math.abs(step) * 0.16 : 1 + Math.sin(phase) * 0.025;
+            context.scale(1 / squash, squash);
+            context.fillStyle = enemy.color || "#52c41a";
+            context.beginPath();
+            context.arc(0, 0, 14, Math.PI, 0, false);
+            context.lineTo(14, 12);
+            context.quadraticCurveTo(0, 16, -14, 12);
+            context.closePath();
+            context.fill();
+            if (facing !== "up") {
+                context.fillStyle = "#135200";
+                context.beginPath();
+                context.arc(-4 + eyeOffset[0], -2 + eyeOffset[1], 2.5, 0, Math.PI * 2);
+                context.arc(4 + eyeOffset[0], -2 + eyeOffset[1], 2.5, 0, Math.PI * 2);
+                context.fill();
+            }
+        } else if (enemy.type === "goblin-pencuri") {
+            context.fillStyle = "#874d00";
+            context.fillRect(-7, 2, 14, 12);
+            context.fillStyle = "#a0d911";
+            context.beginPath();
+            context.ellipse(0, -4, 9, 7, 0, 0, Math.PI * 2);
+            context.fill();
+            if (facing !== "up") {
+                context.fillStyle = "#faad14";
+                context.beginPath();
+                context.arc(-3 + eyeOffset[0], -4 + eyeOffset[1], 2, 0, Math.PI * 2);
+                context.arc(3 + eyeOffset[0], -4 + eyeOffset[1], 2, 0, Math.PI * 2);
+                context.fill();
+            }
+        } else {
+            context.fillStyle = "#595959";
+            context.fillRect(-12, -4, 24, 18);
+            context.fillStyle = "#737373";
+            context.fillRect(-9, -16, 18, 12);
+            context.fillStyle = "#52c41a";
+            context.beginPath();
+            context.arc(0, -14, 7, Math.PI, 0);
+            context.fill();
+            if (facing !== "up") {
+                context.fillStyle = "#faad14";
+                context.fillRect(-5 + eyeOffset[0], -13 + eyeOffset[1], 3, 2);
+                context.fillRect(2 + eyeOffset[0], -13 + eyeOffset[1], 3, 2);
+            }
+        }
+    },
+
+    drawOtherKnight(context, player) {
+        // Obsolete primitive canvas renderer replaced by DOM-based updatePartnerMarker for 100% SVG parity
+    },
+
+    updatePartnerMarker(player, offsetX, offsetY, rect) {
+        if (!player.partnerMarker) return;
+        const otherId = player.id === "P1" ? "P2" : "P1";
+        const other = this.Players[otherId];
+        if (!other) {
+            player.partnerMarker.style.display = "none";
+            return;
+        }
+        this.updatePlayerBuffVfx(other, player.partnerMarker);
+
+        const screenX = other.x - offsetX;
+        const screenY = other.y - offsetY;
+
+        // Viewport bounds check with 60px margin
+        if (screenX < -60 || screenX > rect.width + 60 || screenY < -60 || screenY > rect.height + 60) {
+            player.partnerMarker.style.display = "none";
+            return;
+        }
+
+        player.partnerMarker.style.display = "grid";
+        player.partnerMarker.style.left = `${screenX}px`;
+        player.partnerMarker.style.top = `${screenY}px`;
+
+        const otherState = other.isAttacking ? "attack" : other.isMoving ? "walk" : "idle";
+        const otherBackpack = this.getBackpackTier();
+        const otherFrame = other.isAttacking ? (other.lastRenderedAttackFrame || 0) : (other.lastRenderedFrame || 0);
+        const facing = other.isAttacking ? (other.attackFacing || other.facing) : other.facing;
+
+        const visualKey = `${other.color}_${otherState}_${facing}_${otherBackpack}_${otherFrame}_${other.weaponClass}_${other.isDowned}_${Math.round(other.hp || 100)}_${other.maxHp || 100}`;
+        if (player.partnerMarker.dataset.visualKey !== visualKey) {
+            player.partnerMarker.dataset.visualKey = visualKey;
+            Dom.clear(player.partnerMarker);
+
+            player.partnerMarker.appendChild(
+                Sprites.catKnight(other.color, otherState, 38, facing, otherBackpack, otherFrame, other.weaponClass),
+            );
+
+            if (other.isAttacking && !other.attackBlocked) {
+                player.partnerMarker.appendChild(
+                    Sprites.weaponAttackVfx(other.weaponClass, facing, 38),
+                );
+            }
+
+            // Partner HP Bar above head
+            const hpRatio = Math.max(0, Math.min(1, (other.hp || 100) / (other.maxHp || 100)));
+            const hpBar = Dom.el("div", { className: "player-hp-bar-holder" }, [
+                Dom.el(
+                    "div",
+                    {
+                        className: "entity-hp-bar",
+                        role: "progressbar",
+                        "aria-valuenow": String(Math.round(other.hp || 100)),
+                        "aria-valuemax": String(other.maxHp || 100),
+                    },
+                    [
+                        Dom.el("span", {
+                            className: `entity-hp-fill ${hpRatio <= 0.25 ? "hp-critical" : hpRatio <= 0.5 ? "hp-warning" : ""}`,
+                            style: `transform: scaleX(${hpRatio});`,
+                        }),
+                    ],
+                ),
+            ]);
+            player.partnerMarker.appendChild(hpBar);
+
+            if (other.isDowned) {
+                player.partnerMarker.appendChild(
+                    Dom.el("span", { className: "partner-downed-badge" }, "SEKARAT!"),
+                );
+            }
+        }
+    },
+
+    drawSavePortal(context, player) {
+        if (this.gameMode !== "endless" || !player || !player.maze || !player.maze.savePortal || player.isCpu) return;
+        const portal = player.maze.savePortal;
+        const px = (portal.x + 0.5) * 42;
+        const py = (portal.y + 0.5) * 42;
+        const time = performance.now() / 1000;
+
+        context.save();
+        context.translate(px, py);
+
+        // Soft magical aura
+        const pulse = Math.sin(time * 3) * 3;
+        const grad = context.createRadialGradient(0, 0, 4, 0, 0, 22 + pulse);
+        grad.addColorStop(0, "rgba(56, 189, 248, 0.45)");
+        grad.addColorStop(0.6, "rgba(14, 165, 233, 0.22)");
+        grad.addColorStop(1, "rgba(14, 165, 233, 0)");
+        context.fillStyle = grad;
         context.beginPath();
-        context.arc(0, 0, 11, 0, Math.PI * 2);
+        context.arc(0, 0, 22 + pulse, 0, Math.PI * 2);
         context.fill();
-        context.fillStyle = '#91b85f';
-        context.beginPath();
-        context.ellipse(5, -7, 5, 2.5, -0.6, 0, Math.PI * 2);
-        context.fill();
-      } else {
-        context.fillStyle = '#f3c95d';
-        context.strokeStyle = '#fff0a8';
+
+        // Outer spinning cyan rune circle
+        context.save();
+        context.rotate(time * 1.2);
+        context.strokeStyle = "#38bdf8";
         context.lineWidth = 2;
         context.beginPath();
-        context.arc(0, 0, 9, 0, Math.PI * 2);
-        context.fill();
+        context.arc(0, 0, 15, 0, Math.PI * 2);
         context.stroke();
-      }
-      context.restore();
-    };
-    player.items.fruits.forEach((item) => drawItem(item, 'fruit'));
-    player.items.coins.forEach((item) => drawItem(item, 'coin'));
-  },
 
-  drawPortal(context, player) {
-    const x = (player.maze.goal.x + 0.5) * 42;
-    const y = (player.maze.goal.y + 0.5) * 42;
-    const open = player.coins >= player.maze.coinsRequired;
-    context.save();
-    context.translate(x, y);
-    context.shadowColor = open ? '#9df5b2' : '#f5bc57';
-    context.shadowBlur = open ? 22 : 10;
-    context.strokeStyle = open ? '#a7f3b4' : '#e5b253';
-    context.lineWidth = 5;
-    context.beginPath();
-    context.ellipse(0, 0, 12, 17, 0, Math.PI, 0);
-    context.lineTo(12, 8);
-    context.quadraticCurveTo(0, 20, -12, 8);
-    context.closePath();
-    context.stroke();
-    context.fillStyle = open ? 'rgba(94,234,130,.42)' : 'rgba(243,185,76,.28)';
-    context.fill();
-    context.restore();
-  },
+        // 4 magical rune notches
+        for (let i = 0; i < 4; i++) {
+            const angle = (i * Math.PI) / 2;
+            const rx = Math.cos(angle) * 15;
+            const ry = Math.sin(angle) * 15;
+            context.fillStyle = "#fef08a";
+            context.beginPath();
+            context.arc(rx, ry, 2.5, 0, Math.PI * 2);
+            context.fill();
+        }
+        context.restore();
 
-  checkPortal(player) {
-    const portalX = (player.maze.goal.x + 0.5) * 42;
-    const portalY = (player.maze.goal.y + 0.5) * 42;
-    if (Math.hypot(player.x - portalX, player.y - portalY) > 20 || player.transitioning) return;
-    if (player.coins >= player.maze.coinsRequired) {
-      this.advanceLevel(player);
-    } else if (performance.now() - player.lastPortalNotice > 1600) {
-      player.lastPortalNotice = performance.now();
-      this.showPlayerNotice(player, `Portal perlu ${player.maze.coinsRequired - player.coins} koin lagi.`);
-      AudioManager.playBump();
-    }
-  },
+        // Inner reverse-spinning ring
+        context.save();
+        context.rotate(-time * 1.8);
+        context.strokeStyle = "#93c5fd";
+        context.lineWidth = 1.5;
+        context.setLineDash([4, 4]);
+        context.beginPath();
+        context.arc(0, 0, 9, 0, Math.PI * 2);
+        context.stroke();
+        context.restore();
 
-  showPlayerNotice(player, message) {
-    player.notice = message;
-    player.noticeUntil = performance.now() + 2200;
-  },
+        // Center glowing crystal glyph
+        context.fillStyle = "#ffffff";
+        context.beginPath();
+        context.moveTo(0, -6);
+        context.lineTo(5, 0);
+        context.lineTo(0, 6);
+        context.lineTo(-5, 0);
+        context.closePath();
+        context.fill();
 
-  async advanceLevel(player) {
-    player.transitioning = true;
-    player.viewport.classList.add('level-transition');
-    AudioManager.playVictoryFanfare();
-    await new Promise((resolve) => window.setTimeout(resolve, 360));
-    if (!this.isPlaying) return;
-    player.level += 1;
-    player.maze = GameData.generateThemedMaze(player.level);
-    this.resetPlayerAtLevel(player, false);
-    player.viewport.classList.remove('level-transition');
-    player.transitioning = false;
-    player.canvas.setAttribute('aria-label', `${player.maze.theme.name}, Level ${player.level}; kamera mengikuti ${player.id}`);
-    this.updateStats();
-  },
+        // Floating label "PORTAL SAVE"
+        context.font = "bold 8px system-ui, sans-serif";
+        context.textAlign = "center";
+        context.fillStyle = "#e0f2fe";
+        context.shadowColor = "rgba(0,0,0,0.8)";
+        context.shadowBlur = 3;
+        context.fillText("PORTAL SAVE", 0, 24);
 
-  resetPlayerAtLevel(player, retry) {
-    player.respawnTimers.forEach((timer) => window.clearTimeout(timer));
-    player.respawnTimers = [];
-    player.x = (player.maze.start.x + 0.5) * 42;
-    player.y = (player.maze.start.y + 0.5) * 42;
-    player.camera = { x: player.x, y: player.y };
-    player.coins = 0;
-    player.fruit = 0;
-    player.items = { fruits: structuredClone(player.maze.fruits), coins: structuredClone(player.maze.coins) };
-    player.energy = retry ? player.maxEnergy : Math.min(player.maxEnergy, Math.max(1, player.energy));
-    player.keys.clear();
-    player.input = { x: 0, y: 0 };
-    player.depleted = false;
-    player.notice = '';
-    player.lastFrame = 0;
-    if (player.retryOverlay) {
-      player.retryOverlay.remove();
-      player.retryOverlay = null;
-    }
-  },
+        context.restore();
+    },
 
-  depletePlayer(player) {
-    if (player.depleted) return;
-    player.depleted = true;
-    player.keys.clear();
-    player.input = { x: 0, y: 0 };
-    player.retryOverlay = Dom.el('div', { className: 'player-retry-overlay' }, [
-      Sprites.catKnight(player.color, 'tired', 64),
-      Dom.el('strong', {}, `Energi ${player.id} habis`),
-      Dom.el('button', {
-        className: 'btn btn-primary',
-        type: 'button',
-        onclick: () => this.retryPlayer(player.id)
-      }, 'Ulangi level')
-    ]);
-    player.viewport.appendChild(player.retryOverlay);
-    AudioManager.playError();
-  },
+    checkSavePortal(player) {
+        if (!player || player.isCpu) return;
+        const isAvailable =
+            this.gameMode === "endless" &&
+            this.isPlaying &&
+            !player.depleted &&
+            !player.isDowned &&
+            !player.transitioning &&
+            Boolean(player.maze && player.maze.savePortal);
+        let isNear = false;
+        if (isAvailable) {
+            const portal = player.maze.savePortal;
+            const px = (portal.x + 0.5) * 42;
+            const py = (portal.y + 0.5) * 42;
+            isNear = Math.hypot(player.x - px, player.y - py) <= 56;
+        }
+        player.nearSavePortal = isNear;
+        if (player.savePortalButton) {
+            const nextDisplay = isNear ? "inline-flex" : "none";
+            if (player.savePortalButton.style.display !== nextDisplay) {
+                player.savePortalButton.style.display = nextDisplay;
+            }
+        }
+    },
 
-  retryPlayer(owner) {
-    const player = this.Players[owner];
-    if (!player || !this.isPlaying) return;
-    player.maze = GameData.generateThemedMaze(player.level);
-    this.resetPlayerAtLevel(player, true);
-    player.canvas.setAttribute('aria-label', `${player.maze.theme.name}, Level ${player.level}; kamera mengikuti ${player.id}`);
-    this.updateStats();
-  },
+    merchantImageCache: null,
 
-  stopTimer() {
-    this.isPlaying = false;
-    if (this.timerInterval) {
-      window.clearInterval(this.timerInterval);
-      this.timerInterval = null;
-    }
-    Object.values(this.Players).forEach((player) => {
-      if (player.frameId) cancelAnimationFrame(player.frameId);
-      player.frameId = null;
-      player.respawnTimers.forEach((timer) => window.clearTimeout(timer));
-      player.keys.clear();
-      player.input = { x: 0, y: 0 };
-    });
-  }
+    getMerchantSpriteImage() {
+        if (this.merchantImageCache) return this.merchantImageCache;
+        const img = new Image();
+        img.src = "assets/npcs/pedagang-mercenary.svg";
+        this.merchantImageCache = img;
+        return img;
+    },
+
+    drawMerchantNpc(context, player) {
+        if (this.gameMode !== "endless" || !player || !player.maze || !player.maze.merchant || player.isCpu) return;
+        const m = player.maze.merchant;
+        const mx = (m.x + 0.5) * 42;
+        const my = (m.y + 0.5) * 42;
+        const time = performance.now() / 1000;
+        const pulse = Math.sin(time * 2.6) * 2.5;
+        const isNear = Math.hypot(player.x - mx, player.y - my) <= 56;
+
+        context.save();
+        context.translate(mx, my);
+
+        const grad = context.createRadialGradient(0, 2, 4, 0, 2, 23 + pulse);
+        grad.addColorStop(0, isNear ? "rgba(250, 204, 21, 0.55)" : "rgba(245, 158, 11, 0.36)");
+        grad.addColorStop(0.65, "rgba(16, 185, 129, 0.2)");
+        grad.addColorStop(1, "rgba(16, 185, 129, 0)");
+        context.fillStyle = grad;
+        context.beginPath();
+        context.arc(0, 2, 23 + pulse, 0, Math.PI * 2);
+        context.fill();
+
+        const img = this.getMerchantSpriteImage();
+        if (img && img.complete && img.naturalWidth > 0) {
+            context.drawImage(img, -19, -21, 38, 38);
+        } else {
+            context.fillStyle = "#b45309";
+            context.beginPath();
+            context.arc(0, -1, 13, 0, Math.PI * 2);
+            context.fill();
+            context.strokeStyle = "#fde047";
+            context.lineWidth = 2;
+            context.stroke();
+        }
+
+        context.font = "800 8px system-ui, sans-serif";
+        context.textAlign = "center";
+        context.fillStyle = isNear ? "#fef08a" : "#fde68a";
+        context.shadowColor = "rgba(0, 0, 0, 0.9)";
+        context.shadowBlur = 3;
+        context.fillText("TOKO", 0, 24);
+        context.restore();
+    },
+
+    checkMerchant(player) {
+        if (!player || player.isCpu) return;
+        const isAvailable =
+            this.gameMode === "endless" &&
+            this.isPlaying &&
+            !player.depleted &&
+            !player.isDowned &&
+            !player.transitioning &&
+            Boolean(player.maze && player.maze.merchant);
+        let isNear = false;
+        if (isAvailable) {
+            const m = player.maze.merchant;
+            const mx = (m.x + 0.5) * 42;
+            const my = (m.y + 0.5) * 42;
+            isNear = Math.hypot(player.x - mx, player.y - my) <= 56;
+        }
+        player.nearMerchant = isNear;
+        if (player.merchantButton) {
+            const nextDisplay = isNear ? "inline-flex" : "none";
+            if (player.merchantButton.style.display !== nextDisplay) {
+                player.merchantButton.style.display = nextDisplay;
+            }
+        }
+    },
+
+    openInGameSaveSlotOverlay(player) {
+        if (this.gameMode !== "endless") return;
+        Object.values(this.Players).forEach(p => {
+            if (!p || p.isCpu) return;
+            p.keys.clear();
+            p.input = { x: 0, y: 0 };
+            p.touchMovePointerId = null;
+            p.lastTouchPos = null;
+            const knob = p.dock?.querySelector(".analog-stick-knob");
+            if (knob) knob.style.transform = "";
+        });
+
+        const category = this.coopMode ? "coop" : this.playerCount === 2 ? "versus" : "solo";
+        const categoryLabels = {
+            solo: "1 Pemain (Solo/CPU)",
+            versus: "2 Pemain Versus",
+            coop: "2 Pemain Co-op",
+        };
+
+        const renderOverlay = () => {
+            const allSaves = GameData.getSessionSaves();
+            const slotList = allSaves[category] || [null, null, null];
+
+            const slotCards = [0, 1, 2].map(slotIdx => {
+                const data = slotList[slotIdx];
+                const isEmpty = !data;
+
+                const doSave = () => {
+                    const sessionData = this.serializeSessionData();
+                    GameData.saveSessionSlot(category, slotIdx, sessionData);
+                    AudioManager.playSuccess();
+                    if (window.App) {
+                        App.hideModal();
+                        App.showToast(`Progres berhasil disimpan di Slot ${slotIdx + 1}!`);
+                    }
+                };
+
+                const slotBtn = Dom.el(
+                    "button",
+                    {
+                        type: "button",
+                        className: `btn ${isEmpty ? "btn-primary" : "btn-outline"}`,
+                        style: "margin-top: 8px; width: 100%; min-height: 44px;",
+                    },
+                    isEmpty ? "Simpan di Slot Ini" : "Timpa & Simpan di Slot Ini",
+                );
+                this.bindFastTap(
+                    slotBtn,
+                    () => {
+                        if (!isEmpty) {
+                            if (window.App) {
+                                App.showModal(
+                                    `Timpa Slot ${slotIdx + 1}?`,
+                                    `Slot ${slotIdx + 1} sudah berisi progres Stage ${data.stageNumber || 1}. Apakah kamu yakin ingin menimpanya?`,
+                                    doSave,
+                                    "Ya, Timpa & Simpan",
+                                    "Batal",
+                                    () => this.openInGameSaveSlotOverlay(player),
+                                );
+                            } else {
+                                doSave();
+                            }
+                        } else {
+                            doSave();
+                        }
+                    },
+                    { allowScroll: true, dedupeMs: 280 },
+                );
+
+                return Dom.el(
+                    "div",
+                    { className: `save-slot-card ${isEmpty ? "is-empty" : ""}` },
+                    [
+                        Dom.el("div", { className: "slot-header" }, [
+                            Dom.el("span", { className: "slot-title" }, `Slot ${slotIdx + 1}`),
+                            Dom.el("span", { className: "slot-badge" }, isEmpty ? "Siap Simpan" : `Stage ${data.stageNumber || data.stage || 1}`),
+                        ]),
+                        isEmpty
+                            ? Dom.el("p", { style: "font-size: 0.8rem; color: #94a3b8; margin: 8px 0;" }, "Slot kosong. Klik simpan untuk mencatat progres sesi saat ini.")
+                            : Dom.el("div", { className: "slot-details" }, [
+                                  Dom.el("span", {}, `Ksatria: Lv.${(data.player1State && data.player1State.charLevel) || 1}`),
+                                  Dom.el(
+                                      "span",
+                                      {},
+                                      data.player2State
+                                          ? `Koin Toko: P1 ${(data.player1State && data.player1State.sessionCoins) ?? 0} | P2 ${data.player2State.sessionCoins ?? 0}`
+                                          : `Koin Toko: ${(data.player1State && data.player1State.sessionCoins) ?? data.coins ?? 0} | Tier ${data.enemyCycleTier || 1}`,
+                                  ),
+                                  Dom.el("small", { style: "color: #94a3b8;" }, `Tersimpan: ${data.savedAtLabel || "Sesi lalu"}`),
+                              ]),
+                        slotBtn,
+                    ],
+                );
+            });
+
+            return Dom.el("div", { className: "endless-session-selector" }, [
+                Dom.el("div", { className: "notebook-entry-header", style: "margin-bottom: 8px;" }, [
+                    Sprites.icon("compass", 16, "#92400e"),
+                    Dom.el("strong", {}, `Portal Simpan Progres (${categoryLabels[category]})`),
+                ]),
+                Dom.el(
+                    "p",
+                    { style: "font-size: 0.85rem; color: #cbd5e1; margin-bottom: 12px;" },
+                    "Pilih slot untuk menyimpan posisi, stage, status ksatria, ransel, dan koin sesi saat ini.",
+                ),
+                Dom.el("div", { className: "save-slots-grid" }, slotCards),
+            ]);
+        };
+
+        if (window.App) {
+            App.showModal(
+                "Portal Penyimpanan Sesi",
+                renderOverlay(),
+                null,
+                null,
+                "Tutup Portal",
+                null,
+                "saveslot",
+            );
+        }
+    },
+
+    updateCpuPlayer(player, delta) {
+        if (!player || !player.isCpu || !this.isPlaying || player.depleted || player.isDowned || player.transitioning) return;
+
+        player.cpuDecisionTimer = (player.cpuDecisionTimer || 0) + delta;
+
+        // 1. Health & Energy Emergency: Auto eat apple if HP < 45 or Energy < 30
+        if ((player.hp < 45 || player.energy < 30) && (player.fruit > 0 || (player.bag && player.bag["buah-apel"] > 0))) {
+            const now = performance.now();
+            if (now - (player.lastEatTriggerAt || 0) > 1200) {
+                this.eatFruit(player.id);
+                player.lastEatTriggerAt = now;
+            }
+        }
+
+        // 2. Melee Attack: If an enemy is within 45px, face enemy and attack
+        const cpuEnemies = this.getEnemies(player);
+        if (!player.isAttacking && cpuEnemies && cpuEnemies.length) {
+            for (const enemy of cpuEnemies) {
+                if (enemy.hp <= 0) continue;
+                const distToEnemy = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+                if (distToEnemy <= 45) {
+                    const dx = enemy.x - player.x;
+                    const dy = enemy.y - player.y;
+                    if (Math.abs(dx) > Math.abs(dy)) {
+                        player.facing = dx > 0 ? "right" : "left";
+                    } else {
+                        player.facing = dy > 0 ? "down" : "up";
+                    }
+                    this.attackSword(player.id);
+                    return;
+                }
+            }
+        }
+
+        // 3. Grid Pathfinding Decision every 0.25s
+        if (player.cpuDecisionTimer >= 0.25 || !player.cpuCurrentTarget) {
+            player.cpuDecisionTimer = 0;
+            const currentTileX = Math.floor(player.x / 42);
+            const currentTileY = Math.floor(player.y / 42);
+            const worldItems = this.getWorldItems(player);
+
+            // Determine Target:
+            let targetTile = null;
+            if (player.energy < 50 && worldItems.fruits && worldItems.fruits.length) {
+                let minDist = Infinity;
+                worldItems.fruits.forEach(apple => {
+                    const d = Math.hypot(apple.x - currentTileX, apple.y - currentTileY);
+                    if (d < minDist) {
+                        minDist = d;
+                        targetTile = { x: apple.x, y: apple.y };
+                    }
+                });
+            }
+
+            if (
+                !targetTile &&
+                worldItems.coins &&
+                worldItems.coins.length &&
+                this.getStageCoinsCollected(player) < (player.maze.coinsRequired || 3)
+            ) {
+                let minDist = Infinity;
+                worldItems.coins.forEach(coin => {
+                    const d = Math.hypot(coin.x - currentTileX, coin.y - currentTileY);
+                    if (d < minDist) {
+                        minDist = d;
+                        targetTile = { x: coin.x, y: coin.y };
+                    }
+                });
+            }
+
+            if (!targetTile && player.maze && player.maze.goal) {
+                targetTile = { x: player.maze.goal.x, y: player.maze.goal.y };
+            }
+
+            player.cpuCurrentTarget = targetTile;
+
+            if (targetTile && player.maze) {
+                const nextStep = this.findCpuBfsStep(player.maze, currentTileX, currentTileY, targetTile.x, targetTile.y);
+                if (nextStep) {
+                    player.keys.clear();
+                    player.keys.add(nextStep);
+                }
+            }
+        }
+    },
+
+    findCpuBfsStep(maze, startX, startY, goalX, goalY) {
+        if (!maze || !maze.walkable) return null;
+        if (startX === goalX && startY === goalY) return null;
+        const size = maze.gridSize || 30;
+        const walkable = maze.walkable;
+
+        const queue = [{ x: startX, y: startY, firstStep: null }];
+        const visited = new Uint8Array(size * size);
+        visited[startY * size + startX] = 1;
+
+        const dirs = [
+            { name: "UP", dx: 0, dy: -1 },
+            { name: "DOWN", dx: 0, dy: 1 },
+            { name: "LEFT", dx: -1, dy: 0 },
+            { name: "RIGHT", dx: 1, dy: 0 },
+        ];
+
+        let head = 0;
+        const maxNodes = 600;
+
+        while (head < queue.length && head < maxNodes) {
+            const curr = queue[head++];
+            if (curr.x === goalX && curr.y === goalY) {
+                return curr.firstStep;
+            }
+
+            for (const d of dirs) {
+                const nx = curr.x + d.dx;
+                const ny = curr.y + d.dy;
+                if (nx >= 0 && nx < size && ny >= 0 && ny < size) {
+                    const idx = ny * size + nx;
+                    if (!visited[idx] && walkable[idx]) {
+                        visited[idx] = 1;
+                        queue.push({
+                            x: nx,
+                            y: ny,
+                            firstStep: curr.firstStep || d.name,
+                        });
+                    }
+                }
+            }
+        }
+        return null;
+    },
+
+    closeEndlessShop(player) {
+        if (!player) return;
+        player.isShopOpen = false;
+        player.keys.clear();
+        player.input = { x: 0, y: 0 };
+        player.touchMovePointerId = null;
+        player.lastTouchPos = null;
+        const knob = player.dock?.querySelector(".analog-stick-knob");
+        if (knob) knob.style.transform = "";
+        if (player.shopBackdrop && player.shopBackdrop.isConnected) {
+            player.shopBackdrop.remove();
+        }
+        player.shopBackdrop = null;
+    },
+
+    openEndlessShop(activePlayerId = "P1") {
+        if (this.gameMode !== "endless") {
+            if (window.App) App.showToast("Toko Rimba hanya tersedia pada Mode Endless.");
+            return;
+        }
+
+        const isTwoPlayer = this.playerCount === 2 && Boolean(this.Players.P2);
+        const resolvedId = activePlayerId === "P2" && isTwoPlayer ? "P2" : "P1";
+        const activePlayer = this.Players[resolvedId] || this.Players.P1;
+        if (!activePlayer || activePlayer.isCpu || !activePlayer.viewport) return;
+
+        this.closeBagOverlay(activePlayer);
+        activePlayer.isShopOpen = true;
+        activePlayer.keys.clear();
+        activePlayer.input = { x: 0, y: 0 };
+        activePlayer.touchMovePointerId = null;
+        activePlayer.lastTouchPos = null;
+        const knob = activePlayer.dock?.querySelector(".analog-stick-knob");
+        if (knob) knob.style.transform = "";
+
+        if (activePlayer.shopBackdrop && activePlayer.shopBackdrop.isConnected) {
+            activePlayer.shopBackdrop.remove();
+        }
+
+        const shopTitleSuffix = isTwoPlayer ? ` (${activePlayer.id})` : "";
+        const backdrop = Dom.el("div", {
+            className: `endless-shop-backdrop shop-theme-${activePlayer.color}`,
+            dataset: { owner: activePlayer.id },
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": `Toko Rimba${shopTitleSuffix}`,
+        });
+        this.bindFastTap(
+            backdrop,
+            event => {
+                if (event.target === backdrop) {
+                    this.closeEndlessShop(activePlayer);
+                }
+            },
+            { allowScroll: true, dedupeMs: 220 },
+        );
+
+        const modalBox = Dom.el("div", {
+            className: `endless-shop-modal shop-theme-${activePlayer.color}`,
+            role: "region",
+            "aria-label": `Menu Toko ${activePlayer.id}`,
+        });
+
+        const headerTitleLeft = Dom.el("div", { className: "endless-shop-header-titles" }, [
+            Sprites.merchantNpcBadge(28),
+            Dom.el("div", { className: "endless-shop-header-text" }, [
+                Dom.el("strong", { className: "endless-shop-header-name" }, `Toko Rimba${shopTitleSuffix}`),
+                Dom.el("small", { className: "endless-shop-header-sub" }, "Paman Mercenary Pedagang Rimba"),
+            ]),
+        ]);
+
+        const headerRightGroup = Dom.el("div", { className: "endless-shop-header-right" }, []);
+        if (isTwoPlayer) {
+            headerRightGroup.appendChild(
+                Dom.el("span", { className: "player-badge-pill" }, [
+                    Sprites.catKnight(activePlayer.color, "idle", 16, "down", this.getBackpackTier()),
+                    Dom.el("strong", {}, activePlayer.id),
+                ]),
+            );
+        }
+        const closeXBtn = Dom.el(
+            "button",
+            {
+                type: "button",
+                className: "endless-shop-close-x",
+                "aria-label": `Tutup Toko ${activePlayer.id}`,
+            },
+            "×",
+        );
+        this.bindFastTap(closeXBtn, () => this.closeEndlessShop(activePlayer), { dedupeMs: 220 });
+        headerRightGroup.appendChild(closeXBtn);
+
+        const shopHeader = Dom.el("div", { className: "endless-shop-header" }, [
+            headerTitleLeft,
+            headerRightGroup,
+        ]);
+
+        const scrollBody = Dom.el("div", { className: "endless-shop-scroll-body" });
+
+        const closeShopBtn = Dom.el(
+            "button",
+            {
+                type: "button",
+                className: "btn btn-primary endless-shop-close-btn",
+            },
+            "Tutup Toko",
+        );
+        this.bindFastTap(closeShopBtn, () => this.closeEndlessShop(activePlayer), { dedupeMs: 220 });
+        const shopFooter = Dom.el("div", { className: "endless-shop-footer" }, [closeShopBtn]);
+
+        const rebuildShopBody = (preserveScroll = false) => {
+            const prevScroll = preserveScroll ? scrollBody.scrollTop : 0;
+            Dom.clear(scrollBody);
+
+            const currentCoins = activePlayer.sessionCoins || 0;
+            const historyList = Array.isArray(activePlayer.upgradeHistory) ? activePlayer.upgradeHistory : [];
+
+            const walletBar = Dom.el("div", { className: "endless-shop-wallet-bar" }, [
+                Dom.el("div", { style: "display: flex; align-items: center; gap: 8px;" }, [
+                    Sprites.icon("coin", 20, "#fde047"),
+                    Dom.el("span", {}, `Koin ${activePlayer.id}: `),
+                    Dom.el("strong", { style: "color: #fde047; font-size: 1.05rem;" }, `${currentCoins} Koin`),
+                ]),
+                Dom.el("small", { style: "color: #cbd5e1;" }, "Khusus koin stage milikmu"),
+            ]);
+
+            const cards = GameData.ENDLESS_SHOP_CATALOG.map(item => {
+                const currentLvl = (activePlayer.shopUpgrades && activePlayer.shopUpgrades[item.id]) || 0;
+                const isMax = currentLvl >= item.maxLevel;
+                const cost = isMax ? 0 : item.calcCost(currentLvl);
+                const canAfford = !isMax && currentCoins >= cost;
+
+                let actionNode;
+                if (isMax) {
+                    actionNode = Dom.el(
+                        "span",
+                        {
+                            className: "stall-stamp-owned",
+                            style: "display: inline-flex; align-items: center; gap: 4px; color: #34d399; font-weight: bold;",
+                        },
+                        [Sprites.icon("check", 16, "#34d399"), Dom.el("span", {}, "Maksimal")],
+                    );
+                } else {
+                    const buyBtn = Dom.el(
+                        "button",
+                        {
+                            type: "button",
+                            className: `btn ${canAfford ? "btn-primary" : "btn-outline"}`,
+                            disabled: !canAfford,
+                            style: "width: 100%; min-height: 44px;",
+                        },
+                        [Sprites.icon("coin", 14, "#fde047"), Dom.el("span", {}, `${cost} Koin`)],
+                    );
+                    if (canAfford) {
+                        this.bindFastTap(
+                            buyBtn,
+                            () => {
+                                const liveCoins = activePlayer.sessionCoins || 0;
+                                if (liveCoins < cost) return;
+                                activePlayer.sessionCoins = Math.max(0, liveCoins - cost);
+
+                                activePlayer.shopUpgrades = activePlayer.shopUpgrades || {};
+                                activePlayer.shopUpgrades[item.id] = (activePlayer.shopUpgrades[item.id] || 0) + 1;
+
+                                if (item.id === "appleBasket") {
+                                    activePlayer.maxFruit =
+                                        this.getUpgradeBonuses().maxFruit + activePlayer.shopUpgrades.appleBasket * 2;
+                                } else if (item.id === "bagCapacity") {
+                                    activePlayer.bagCapacityBonus = activePlayer.shopUpgrades.bagCapacity * 2;
+                                } else if (item.id === "statHp") {
+                                    activePlayer.bonusStats.hp = (activePlayer.bonusStats.hp || 0) + 20;
+                                    this.recalculatePlayerStats(activePlayer);
+                                    activePlayer.hp = Math.min(activePlayer.maxHp, activePlayer.hp + 20);
+                                } else if (item.id === "statEnergy") {
+                                    activePlayer.bonusStats.energy = (activePlayer.bonusStats.energy || 0) + 15;
+                                    this.recalculatePlayerStats(activePlayer);
+                                    activePlayer.energy = Math.min(
+                                        activePlayer.maxEnergy,
+                                        activePlayer.energy + 15,
+                                    );
+                                } else if (item.id === "statAtk") {
+                                    activePlayer.bonusStats.atk = (activePlayer.bonusStats.atk || 0) + 4;
+                                    this.recalculatePlayerStats(activePlayer);
+                                } else if (item.id === "statDef") {
+                                    activePlayer.bonusStats.def = (activePlayer.bonusStats.def || 0) + 3;
+                                    this.recalculatePlayerStats(activePlayer);
+                                }
+
+                                activePlayer.upgradeHistory = activePlayer.upgradeHistory || [];
+                                activePlayer.upgradeHistory.unshift({
+                                    id: item.id,
+                                    name: item.name,
+                                    icon: item.icon,
+                                    level: activePlayer.shopUpgrades[item.id],
+                                    cost,
+                                    stage: activePlayer.level || 1,
+                                    atLabel: new Date().toLocaleTimeString([], {
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                    }),
+                                });
+                                if (activePlayer.upgradeHistory.length > 30) {
+                                    activePlayer.upgradeHistory.length = 30;
+                                }
+
+                                AudioManager.playSuccess();
+                                this.saveCurrentEndlessSession();
+                                this.updateStats();
+                                if (window.App) {
+                                    App.showToast(
+                                        `${activePlayer.id} meningkatkan ${item.name} ke Lv.${activePlayer.shopUpgrades[item.id]}!`,
+                                    );
+                                }
+                                rebuildShopBody(true);
+                            },
+                            { allowScroll: true, dedupeMs: 240 },
+                        );
+                    }
+                    actionNode = buyBtn;
+                }
+
+                return Dom.el("div", { className: `endless-shop-card ${isMax ? "is-max" : ""}` }, [
+                    Dom.el("div", { className: "endless-shop-card-header" }, [
+                        Sprites.icon(item.icon, 22, isMax ? "#10b981" : "#f59e0b"),
+                        Dom.el("div", { style: "flex: 1; min-width: 0;" }, [
+                            Dom.el("strong", { className: "endless-shop-card-title" }, item.name),
+                            Dom.el(
+                                "span",
+                                { className: "shop-lvl-badge" },
+                                isMax ? `Level Maks (${item.maxLevel}/${item.maxLevel})` : `Level ${currentLvl} / ${item.maxLevel}`,
+                            ),
+                        ]),
+                    ]),
+                    Dom.el(
+                        "p",
+                        { className: "endless-shop-card-desc" },
+                        isMax ? "Upgrade telah mencapai tingkat maksimal!" : item.getDesc(currentLvl),
+                    ),
+                    Dom.el("div", { className: "endless-shop-card-action" }, [actionNode]),
+                ]);
+            });
+
+            const historySection = Dom.el("div", { className: "endless-shop-history" }, [
+                Dom.el("div", { className: "endless-shop-history-header" }, [
+                    Dom.el("span", {}, `Riwayat Upgrade ${activePlayer.id}`),
+                    Dom.el("small", {}, `${historyList.length} transaksi`),
+                ]),
+                historyList.length === 0
+                    ? Dom.el(
+                          "p",
+                          { className: "endless-shop-history-empty" },
+                          `Belum ada upgrade yang dibeli untuk ${activePlayer.id}.`,
+                      )
+                    : Dom.el(
+                          "div",
+                          { className: "endless-shop-history-list" },
+                          historyList.map(entry =>
+                              Dom.el("div", { className: "endless-shop-history-item" }, [
+                                  Dom.el("strong", {}, `Lv.${entry.level} ${entry.name}`),
+                                  Dom.el(
+                                      "span",
+                                      { className: "endless-shop-history-meta" },
+                                      `Stage ${entry.stage} | -${entry.cost} Koin | ${entry.atLabel}`,
+                                  ),
+                              ]),
+                          ),
+                      ),
+            ]);
+
+            scrollBody.append(
+                walletBar,
+                Dom.el("div", { className: "endless-shop-grid" }, cards),
+                historySection,
+            );
+            if (preserveScroll) {
+                scrollBody.scrollTop = prevScroll;
+            }
+        };
+
+        rebuildShopBody(false);
+        modalBox.append(shopHeader, scrollBody, shopFooter);
+        backdrop.appendChild(modalBox);
+        activePlayer.shopBackdrop = backdrop;
+        activePlayer.viewport.appendChild(backdrop);
+    },
+
+    showGameOverStatsScreen(options = {}) {
+        const finalTimerSeconds = this.timerSeconds || 0;
+        const durationLabel = this.formatTime(finalTimerSeconds);
+        this.isPlaying = false;
+        this.stopTimer();
+
+        const isVictory = options.result === "victory";
+        const isTimeUp = options.result === "timeup";
+        if (isVictory) {
+            AudioManager.playVictoryFanfare();
+        } else {
+            AudioManager.playLoseFanfare();
+        }
+
+        const isTwoPlayer = this.playerCount === 2;
+        const isCoop = this.coopMode;
+
+        let p1Won = false;
+        let p2Won = false;
+        let isTie = false;
+        if (isTwoPlayer && !isCoop) {
+            const p1 = this.Players.P1;
+            const p2 = this.Players.P2;
+            if (p1 && p2) {
+                const p1Alive = !p1.depleted && (p1.hp || 0) > 0;
+                const p2Alive = !p2.depleted && (p2.hp || 0) > 0;
+                if (p1Alive !== p2Alive) {
+                    p1Won = p1Alive;
+                    p2Won = p2Alive;
+                } else if (p1.level !== p2.level) {
+                    p1Won = p1.level > p2.level;
+                    p2Won = p2.level > p1.level;
+                } else {
+                    const p1Coins = p1.totalCoinsEarned ?? p1.coins ?? 0;
+                    const p2Coins = p2.totalCoinsEarned ?? p2.coins ?? 0;
+                    if (p1Coins !== p2Coins) {
+                        p1Won = p1Coins > p2Coins;
+                        p2Won = p2Coins > p1Coins;
+                    } else {
+                        const p1Hp = Math.round(p1.hp || 0);
+                        const p2Hp = Math.round(p2.hp || 0);
+                        if (p1Hp !== p2Hp) {
+                            p1Won = p1Hp > p2Hp;
+                            p2Won = p2Hp > p1Hp;
+                        } else {
+                            isTie = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        const renderPlayerStatsCard = (p, versusStatus) => {
+            const evoName = p.weaponClass && GameData.PLAYER_EVOLUTIONS[p.weaponClass]
+                ? GameData.PLAYER_EVOLUTIONS[p.weaponClass].name
+                : "Ksatria Biasa";
+            const totalCoins = p.totalCoinsEarned ?? p.coins ?? 0;
+            const isWinner = versusStatus === "win";
+            const isTied = versusStatus === "tie";
+            const badgeClass = isWinner ? "gold" : isTied ? "tie" : "silver";
+            const badgeLabel = isWinner ? "Pemenang!" : isTied ? "Seri!" : "Peringkat 2";
+
+            return Dom.el(
+                "div",
+                {
+                    className: `game-over-player-card card-${p.id.toLowerCase()} ${isWinner ? "is-winner" : ""}`,
+                },
+                [
+                    Dom.el("div", { className: "go-card-header" }, [
+                        Dom.el("div", { className: "go-card-title" }, [
+                            Sprites.catKnight(p.color, "idle", 28, "down", this.getBackpackTier(), 0, p.weaponClass),
+                            Dom.el("strong", {}, `${p.id} ${p.isCpu ? "(CPU/AI)" : ""}`),
+                        ]),
+                        isTwoPlayer && !isCoop
+                            ? Dom.el("span", { className: `go-winner-badge ${badgeClass}` }, badgeLabel)
+                            : null,
+                    ]),
+                    Dom.el("div", { className: "go-stat-rows" }, [
+                        Dom.el("div", { className: "go-stat-row" }, [
+                            Dom.el("span", { className: "label" }, "Stage Dicapai"),
+                            Dom.el("strong", { className: "val" }, `Stage ${p.level}`),
+                        ]),
+                        Dom.el("div", { className: "go-stat-row" }, [
+                            Dom.el("span", { className: "label" }, "Level & Bentuk"),
+                            Dom.el("strong", { className: "val" }, `Lv.${p.charLevel || 1} • ${evoName}`),
+                        ]),
+                        Dom.el("div", { className: "go-stat-row" }, [
+                            Dom.el("span", { className: "label" }, "Musuh Ditaklukkan"),
+                            Dom.el("strong", { className: "val" }, `${p.enemiesDefeatedCount || 0} Monster`),
+                        ]),
+                        Dom.el("div", { className: "go-stat-row" }, [
+                            Dom.el("span", { className: "label" }, "Total Koin Diperoleh"),
+                            Dom.el("strong", { className: "val" }, `${totalCoins} Koin`),
+                        ]),
+                        Dom.el("div", { className: "go-stat-row" }, [
+                            Dom.el("span", { className: "label" }, "Sisa HP & Energi"),
+                            Dom.el("strong", { className: "val" }, `${Math.max(0, Math.round(p.hp))}/${p.maxHp} HP • ${Math.round(p.energy)} E`),
+                        ]),
+                    ]),
+                ],
+            );
+        };
+
+        const playerCards = Object.values(this.Players).map(p => {
+            if (!isTwoPlayer || isCoop) return renderPlayerStatsCard(p, null);
+            const versusStatus = isTie ? "tie" : (p.id === "P1" ? p1Won : p2Won) ? "win" : "lose";
+            return renderPlayerStatsCard(p, versusStatus);
+        });
+
+        const bannerIcon = isVictory ? "star" : isTimeUp ? "timer" : "flag";
+        const bannerColor = isVictory ? "#10b981" : isTimeUp ? "#f59e0b" : "#ef4444";
+        const bannerClass = isVictory ? "banner-win" : isTimeUp ? "banner-timeup" : "banner-lose";
+        const defaultTitle = isVictory
+            ? "Kemenangan Ksatria!"
+            : isTwoPlayer && !isCoop && isTie
+              ? "Hasil Pertarungan Seri!"
+              : "Petualangan Selesai";
+
+        const playAgainBtn = Dom.el(
+            "button",
+            {
+                type: "button",
+                className: "btn btn-primary",
+                style: "min-height: 44px; padding: 10px 24px; font-size: 0.95rem;",
+            },
+            [Sprites.icon("play", 18, "#ffffff"), Dom.el("span", {}, "Main Lagi")],
+        );
+        this.bindFastTap(
+            playAgainBtn,
+            () => {
+                if (window.App) App.hideModal();
+                this.init({
+                    playerCount: this.playerCount,
+                    mode: this.gameMode,
+                    coop: this.coopMode,
+                    p2Type: this.p2Type,
+                    timerMinutes: this.timerLimitMinutes,
+                    targetStages: this.targetStages,
+                    difficultyStars: this.difficultyStars,
+                    endlessCategory: this.endlessCategory,
+                    endlessSlotIndex: this.endlessSlotIndex,
+                    endlessSavedData: null,
+                });
+            },
+            { dedupeMs: 350 },
+        );
+
+        const mainMenuBtn = Dom.el(
+            "button",
+            {
+                type: "button",
+                className: "btn btn-outline",
+                style: "min-height: 44px; padding: 10px 24px; font-size: 0.95rem;",
+            },
+            [Sprites.icon("compass", 18), Dom.el("span", {}, "Menu Utama")],
+        );
+        this.bindFastTap(
+            mainMenuBtn,
+            () => {
+                if (window.App) App.goToMainMenu();
+            },
+            { dedupeMs: 350 },
+        );
+
+        const content = Dom.el("div", { className: "game-over-stats-modal" }, [
+            Dom.el("div", { className: `game-over-banner ${bannerClass}` }, [
+                Sprites.icon(bannerIcon, 36, bannerColor),
+                Dom.el("div", { className: "game-over-banner-text" }, [
+                    Dom.el("h2", { className: "game-over-banner-title go-title" }, options.title || defaultTitle),
+                    Dom.el(
+                        "p",
+                        { className: "game-over-banner-sub go-subtitle" },
+                        options.subtitle || `Total Waktu: ${durationLabel} • Tingkat ${this.difficultyStars} Bintang`,
+                    ),
+                ]),
+            ]),
+            Dom.el("div", { className: `game-over-stats-grid ${isTwoPlayer ? "grid-2p" : "grid-1p"}` }, playerCards),
+            Dom.el("div", { className: "game-over-actions-row" }, [playAgainBtn, mainMenuBtn]),
+        ]);
+
+        if (window.App) {
+            App.showModal(
+                options.title || "Statistik Permainan",
+                content,
+                null,
+                null,
+                null,
+                null,
+                "gameover",
+                { lockDismissal: true },
+            );
+        }
+    },
+
+    canOccupy(maze, x, y) {
+        if (!maze || !maze.walkable) return false;
+        const radius = 11;
+        const tile = 42;
+        const size = maze.gridSize;
+        const walkable = maze.walkable;
+
+        // Zero-allocation scalar collision detection for 60 FPS performance on resource-constrained devices
+        const left = Math.floor((x - radius) / tile);
+        const right = Math.floor((x + radius) / tile);
+        const top = Math.floor((y - radius) / tile);
+        const bottom = Math.floor((y + radius) / tile);
+
+        if (left < 0 || right >= size || top < 0 || bottom >= size) return false;
+
+        return Boolean(
+            walkable[top * size + left] &&
+            walkable[top * size + right] &&
+            walkable[bottom * size + left] &&
+            walkable[bottom * size + right],
+        );
+    },
+
+    collectItems(player) {
+        const worldItems = this.getWorldItems(player);
+        const withinReach = (item, radius = 17) =>
+            Math.hypot(
+                player.x - ((item.x + 0.5) * 42 + (item.offsetX || 0)),
+                player.y - ((item.y + 0.5) * 42 + (item.offsetY || 0)),
+            ) < radius;
+
+        const coinIndex = worldItems.coins.findIndex(item => withinReach(item, 18));
+        if (coinIndex >= 0) {
+            worldItems.coins.splice(coinIndex, 1);
+            player.coins += 1;
+            player.totalCoinsEarned = (player.totalCoinsEarned || 0) + 1;
+            AudioManager.playCoinPickup();
+            this.updateStats();
+        }
+
+        const fruitIndex = worldItems.fruits.findIndex(item => withinReach(item, 17));
+        if (fruitIndex >= 0) {
+            if (player.fruit < player.maxFruit) {
+                worldItems.fruits.splice(fruitIndex, 1);
+                player.fruit += 1;
+                AudioManager.playAppleEat();
+                this.scheduleFruitRespawn(player);
+                this.showPlayerNotice(player, `Petik apel segar! (+1 Apel: ${player.fruit}/${player.maxFruit})`);
+            } else {
+                this.showPlayerNotice(player, "Kantung buah penuh! Tekan Makan untuk isi energi.");
+            }
+            this.updateStats();
+        }
+
+        const dropsList = worldItems.drops || [];
+        const dropIndex = dropsList.findIndex(item => withinReach(item, 20));
+        if (dropIndex >= 0) {
+            const drop = dropsList[dropIndex];
+            const bag = this.coopMode ? this.sharedBag : player.bag;
+            const spec = GameData.ITEM_CATALOG[drop.itemId];
+            if (bag && spec) {
+                const totalBagItems = Object.entries(bag)
+                    .filter(([k]) => k !== "buah-apel")
+                    .reduce((sum, [, count]) => sum + count, 0);
+                if (totalBagItems >= this.getBagCapacity(player)) {
+                    const now = performance.now();
+                    if (now - (player.lastFullBagNoticeAt || 0) >= 1800) {
+                        player.lastFullBagNoticeAt = now;
+                        this.showPlayerNotice(player, `Tas penuh! ${spec.name} tetap di arena.`);
+                    }
+                } else {
+                    dropsList.splice(dropIndex, 1);
+                    bag[drop.itemId] = (bag[drop.itemId] || 0) + 1;
+                    AudioManager.playBuffApply();
+                    this.showPlayerNotice(player, `Dapat ${spec.name}!`);
+                    this.updateStats();
+                    this.saveCurrentEndlessSession();
+                }
+            }
+        }
+    },
+
+    eatFruit(owner) {
+        const player = this.Players[owner];
+        if (!player || !this.isPlaying || player.depleted || player.isDowned || player.isShopOpen) return;
+        if (player.fruit <= 0) {
+            this.showPlayerNotice(player, "Apel habis! Ayo cari apel di labirin.");
+            return;
+        }
+        if (player.energy >= player.maxEnergy && (!player.hp || player.hp >= player.maxHp)) {
+            this.showPlayerNotice(player, "Energi dan HP masih penuh!");
+            return;
+        }
+        player.fruit -= 1;
+        const energyBefore = player.energy;
+        const hpBefore = player.hp || 100;
+        player.energy = Math.min(player.maxEnergy, player.energy + this.getUpgradeBonuses().fruitEnergy);
+        player.hp = Math.min(player.maxHp, (player.hp || 100) + 15);
+        this.addCombatPopup(player.x, player.y, "energy", player.energy - energyBefore, player.id);
+        this.addCombatPopup(player.x, player.y, "hp", player.hp - hpBefore, player.id);
+        AudioManager.playAppleEat();
+        this.showPlayerNotice(player, "Nyam! Makan apel segar!");
+        this.updateStats();
+    },
+
+    scheduleFruitRespawn(player) {
+        const timer = window.setTimeout(() => {
+            if (!this.isPlaying || !player.canvas?.isConnected || !player.maze) return;
+            const worldItems = this.getWorldItems(player);
+            const occupied = new Set([
+                `${Math.floor(player.x / 42)},${Math.floor(player.y / 42)}`,
+                `${player.maze.start.x},${player.maze.start.y}`,
+                `${player.maze.goal.x},${player.maze.goal.y}`,
+                ...worldItems.fruits.map(item => `${item.x},${item.y}`),
+                ...worldItems.coins.map(item => `${item.x},${item.y}`),
+                ...(worldItems.drops || []).map(item => `${item.x},${item.y}`),
+            ]);
+            const cells = [];
+            for (let i = 0; i < player.maze.walkable.length; i += 1) {
+                if (
+                    player.maze.walkable[i] &&
+                    !occupied.has(`${i % player.maze.gridSize},${Math.floor(i / player.maze.gridSize)}`)
+                ) {
+                    cells.push(i);
+                }
+            }
+            if (!cells.length) return;
+            const index = cells[Math.floor(Math.random() * cells.length)];
+            worldItems.fruits.push({
+                x: index % player.maze.gridSize,
+                y: Math.floor(index / player.maze.gridSize),
+                bornAt: performance.now(),
+            });
+        }, 9000);
+        player.respawnTimers.push(timer);
+    },
+
+    drawParallax(context, width, height, offsetX, offsetY) {
+        const gradient = context.createLinearGradient(0, 0, width, height);
+        gradient.addColorStop(0, "#142f25");
+        gradient.addColorStop(1, "#1f392b");
+        context.fillStyle = gradient;
+        context.fillRect(0, 0, width, height);
+        for (let layer = 0; layer < 3; layer += 1) {
+            const factor = 0.12 + layer * 0.1;
+            const spacing = 170 - layer * 28;
+            const driftX = -((offsetX * factor) % spacing);
+            const driftY = -((offsetY * factor) % spacing);
+            context.fillStyle = ["rgba(92,132,88,.10)", "rgba(125,154,96,.09)", "rgba(192,174,113,.07)"][layer];
+            context.beginPath();
+            for (let x = driftX - spacing; x < width + spacing; x += spacing) {
+                for (let y = driftY - spacing; y < height + spacing; y += spacing) {
+                    context.ellipse(
+                        x + spacing / 2,
+                        y + spacing / 2,
+                        spacing * 0.38,
+                        spacing * 0.22,
+                        0,
+                        0,
+                        Math.PI * 2,
+                    );
+                }
+            }
+            context.fill();
+        }
+    },
+
+    drawWorldTiles(context, player, offsetX, offsetY, width, height) {
+        const maze = player.maze;
+        if (!maze) return;
+        // Offscreen Canvas Caching: renders entire static tilemap in 1 single hardware-accelerated drawImage call
+        if (!maze.cachedCanvas && typeof document !== "undefined" && GameData.createOffscreenMazeCanvas) {
+            maze.cachedCanvas = GameData.createOffscreenMazeCanvas(maze);
+        }
+        if (maze.cachedCanvas) {
+            context.drawImage(maze.cachedCanvas, 0, 0);
+            return;
+        }
+
+        const size = maze.gridSize;
+        const tile = 42;
+        const startX = Math.max(0, Math.floor(offsetX / tile) - 1);
+        const startY = Math.max(0, Math.floor(offsetY / tile) - 1);
+        const endX = Math.min(size, Math.ceil((offsetX + width) / tile) + 1);
+        const endY = Math.min(size, Math.ceil((offsetY + height) / tile) + 1);
+        const hash = (x, y) => (Math.imul(x + player.level * 17, 374761393) + Math.imul(y + 23, 668265263)) >>> 0;
+
+        for (let y = startY; y < endY; y += 1) {
+            for (let x = startX; x < endX; x += 1) {
+                const index = y * size + x;
+                const worldX = x * tile;
+                const worldY = y * tile;
+                const random = hash(x, y);
+                const tileSpec = (maze.tiles && maze.tiles[index]) || null;
+
+                // Bridge Tile (Category h)
+                if (tileSpec && tileSpec.type === "bridge") {
+                    context.fillStyle = maze.theme.water || "#1d4ed8";
+                    context.fillRect(worldX, worldY, tile + 1, tile + 1);
+                    context.fillStyle = maze.theme.bridgeWood || "#78350f";
+                    const isV =
+                        tileSpec.kind.includes("v") || tileSpec.kind.includes("n") || tileSpec.kind.includes("s");
+                    if (isV) {
+                        context.fillRect(worldX + 7, worldY, tile - 14, tile);
+                        context.fillStyle = maze.theme.bridgeRailing || "#a16207";
+                        context.fillRect(worldX + 5, worldY, 3, tile);
+                        context.fillRect(worldX + tile - 8, worldY, 3, tile);
+                        context.fillStyle = "rgba(0,0,0,0.35)";
+                        context.fillRect(worldX + 7, worldY + 10, tile - 14, 1.5);
+                        context.fillRect(worldX + 7, worldY + 22, tile - 14, 1.5);
+                        context.fillRect(worldX + 7, worldY + 34, tile - 14, 1.5);
+                    } else {
+                        context.fillRect(worldX, worldY + 7, tile, tile - 14);
+                        context.fillStyle = maze.theme.bridgeRailing || "#a16207";
+                        context.fillRect(worldX, worldY + 5, tile, 3);
+                        context.fillRect(worldX, worldY + tile - 8, tile, 3);
+                        context.fillStyle = "rgba(0,0,0,0.35)";
+                        context.fillRect(worldX + 10, worldY + 7, 1.5, tile - 14);
+                        context.fillRect(worldX + 22, worldY + 7, 1.5, tile - 14);
+                        context.fillRect(worldX + 34, worldY + 7, 1.5, tile - 14);
+                    }
+                }
+                // River & Branch Tiles (Categories f, g)
+                else if (tileSpec && (tileSpec.type === "river" || tileSpec.type === "river-branch")) {
+                    context.fillStyle = maze.theme.water || "#1d4ed8";
+                    context.fillRect(worldX, worldY, tile + 1, tile + 1);
+                    const isDeep = tileSpec.kind.includes("deep") || tileSpec.type === "river-branch";
+                    if (isDeep) {
+                        context.fillStyle = maze.theme.waterDeep || "#1e3a8a";
+                        context.beginPath();
+                        context.arc(worldX + 21, worldY + 21, 15, 0, Math.PI * 2);
+                        context.fill();
+                    }
+                    context.strokeStyle = maze.theme.waterFoam || "#93c5fd";
+                    context.lineWidth = 1.5;
+                    context.beginPath();
+                    context.arc(worldX + 21, worldY + 21, 8, 0, Math.PI * 1.5);
+                    context.stroke();
+                }
+                // Walkable Ground Tile (Categories a, b, c, d, e)
+                else if (maze.walkable[index]) {
+                    context.fillStyle = maze.theme.ground;
+                    context.fillRect(worldX, worldY, tile + 1, tile + 1);
+                    if (random % 5 === 0) {
+                        context.fillStyle = "rgba(215,194,133,.18)";
+                        context.beginPath();
+                        context.ellipse(
+                            worldX + 10 + (random % 17),
+                            worldY + 12 + (random % 13),
+                            3,
+                            1.5,
+                            0.7,
+                            0,
+                            Math.PI * 2,
+                        );
+                        context.fill();
+                    }
+                    // Natural Objects (Category e)
+                    if (tileSpec && tileSpec.object) {
+                        const obj = tileSpec.object;
+                        if (obj === "pohon") {
+                            context.fillStyle = "#78350f";
+                            context.fillRect(worldX + 18, worldY + 26, 6, 12);
+                            context.fillStyle = "#14532d";
+                            context.beginPath();
+                            context.arc(worldX + 21, worldY + 17, 14, 0, Math.PI * 2);
+                            context.fill();
+                            context.fillStyle = "#16a34a";
+                            context.beginPath();
+                            context.arc(worldX + 21, worldY + 15, 9, 0, Math.PI * 2);
+                            context.fill();
+                        } else if (obj === "batu") {
+                            context.fillStyle = "#475569";
+                            context.beginPath();
+                            context.ellipse(worldX + 21, worldY + 24, 12, 9, 0, 0, Math.PI * 2);
+                            context.fill();
+                            context.fillStyle = "#86efac";
+                            context.beginPath();
+                            context.ellipse(worldX + 18, worldY + 21, 6, 3, 0.3, 0, Math.PI * 2);
+                            context.fill();
+                        } else if (obj === "lubang") {
+                            context.fillStyle = "#0f172a";
+                            context.beginPath();
+                            context.ellipse(worldX + 21, worldY + 21, 13, 9, 0, 0, Math.PI * 2);
+                            context.fill();
+                            context.fillStyle = "#020617";
+                            context.beginPath();
+                            context.ellipse(worldX + 21, worldY + 21, 9, 6, 0, 0, Math.PI * 2);
+                            context.fill();
+                        } else if (obj === "akar") {
+                            context.strokeStyle = "#78350f";
+                            context.lineWidth = 3.5;
+                            context.beginPath();
+                            context.moveTo(worldX + 6, worldY + 22);
+                            context.quadraticCurveTo(worldX + 18, worldY + 32, worldX + 36, worldY + 20);
+                            context.stroke();
+                        } else if (obj === "tanaman-merambat") {
+                            context.strokeStyle = "#15803d";
+                            context.lineWidth = 3;
+                            context.beginPath();
+                            context.moveTo(worldX + 6, worldY + 10);
+                            context.bezierCurveTo(
+                                worldX + 24,
+                                worldY + 22,
+                                worldX + 14,
+                                worldY + 34,
+                                worldX + 36,
+                                worldY + 36,
+                            );
+                            context.stroke();
+                            context.fillStyle = "#4ade80";
+                            context.beginPath();
+                            context.arc(worldX + 16, worldY + 18, 3, 0, Math.PI * 2);
+                            context.arc(worldX + 26, worldY + 28, 3, 0, Math.PI * 2);
+                            context.fill();
+                        }
+                    }
+                }
+                // Forest Wall Block
+                else {
+                    context.fillStyle = maze.theme.wall;
+                    context.beginPath();
+                    context.arc(worldX + 21, worldY + 21, 21, 0, Math.PI * 2);
+                    context.fill();
+                    context.fillStyle = "rgba(10,31,21,.24)";
+                    context.beginPath();
+                    context.arc(worldX + 22, worldY + 25, 16, 0, Math.PI * 2);
+                    context.fill();
+                }
+            }
+        }
+        context.lineCap = "round";
+        context.lineWidth = 9;
+        context.strokeStyle = maze.theme.trim;
+        context.beginPath();
+        for (let y = startY; y < endY; y += 1) {
+            for (let x = startX; x < endX; x += 1) {
+                const index = y * size + x;
+                if (!maze.walkable[index]) continue;
+                const px = x * tile;
+                const py = y * tile;
+                if (x === 0 || !maze.walkable[index - 1]) {
+                    context.moveTo(px, py + 4);
+                    context.lineTo(px, py + tile - 4);
+                }
+                if (x === size - 1 || !maze.walkable[index + 1]) {
+                    context.moveTo(px + tile, py + 4);
+                    context.lineTo(px + tile, py + tile - 4);
+                }
+                if (y === 0 || !maze.walkable[index - size]) {
+                    context.moveTo(px + 4, py);
+                    context.lineTo(px + tile - 4, py);
+                }
+                if (y === size - 1 || !maze.walkable[index + size]) {
+                    context.moveTo(px + 4, py + tile);
+                    context.lineTo(px + tile - 4, py + tile);
+                }
+            }
+        }
+        context.stroke();
+    },
+
+    drawWorldItems(context, player) {
+        const worldItems = this.getWorldItems(player);
+        const now = performance.now();
+        const dropGlowColors = {
+            food: "rgba(251, 191, 36, 0.52)",
+            buff: "rgba(249, 115, 22, 0.56)",
+            debuff: "rgba(192, 132, 252, 0.56)",
+            revive: "rgba(52, 211, 153, 0.6)",
+            permanent: "rgba(56, 189, 248, 0.58)",
+        };
+        const dropRingColors = {
+            food: "#fbbf24",
+            buff: "#fb923c",
+            debuff: "#c084fc",
+            revive: "#34d399",
+            permanent: "#38bdf8",
+        };
+
+        const drawItem = (item, type) => {
+            const age = item.bornAt ? Math.min(1, (now - item.bornAt) / 360) : 1;
+            const x = (item.x + 0.5) * 42 + (item.offsetX || 0);
+            const y = (item.y + 0.5) * 42 + (item.offsetY || 0);
+            context.save();
+            context.globalAlpha = age;
+            context.translate(x, y);
+            context.scale(0.7 + age * 0.3, 0.7 + age * 0.3);
+            if (type === "fruit") {
+                context.fillStyle = "#e64f42";
+                context.beginPath();
+                context.arc(0, 0, 11, 0, Math.PI * 2);
+                context.fill();
+                context.fillStyle = "#91b85f";
+                context.beginPath();
+                context.ellipse(5, -7, 5, 2.5, -0.6, 0, Math.PI * 2);
+                context.fill();
+            } else {
+                context.fillStyle = "#f3c95d";
+                context.strokeStyle = "#fff0a8";
+                context.lineWidth = 2;
+                context.beginPath();
+                context.arc(0, 0, 9, 0, Math.PI * 2);
+                context.fill();
+                context.stroke();
+            }
+            context.restore();
+        };
+
+        const drawArenaDrop = drop => {
+            const age = drop.bornAt ? Math.min(1, (now - drop.bornAt) / 320) : 1;
+            const popScale = age < 1 ? 0.55 + Math.sin(age * Math.PI * 0.7) * 0.55 : 1;
+            const bobY = Math.sin(now / 260 + drop.x * 1.3 + drop.y * 0.7) * 2.5;
+            const wx = (drop.x + 0.5) * 42 + (drop.offsetX || 0);
+            const wy = (drop.y + 0.5) * 42 + (drop.offsetY || 0);
+            const spec =
+                (typeof GameData !== "undefined" && GameData.ITEM_CATALOG && GameData.ITEM_CATALOG[drop.itemId]) || null;
+            const category = (spec && spec.type) || "buff";
+            const glowColor = dropGlowColors[category] || dropGlowColors.buff;
+            const ringColor = dropRingColors[category] || "#facc15";
+
+            context.save();
+            context.globalAlpha = age;
+
+            // Ground shadow so item visually rests on the tile
+            context.fillStyle = "rgba(0, 0, 0, 0.34)";
+            context.beginPath();
+            context.ellipse(wx, wy + 12, 11 * popScale, 4 * popScale, 0, 0, Math.PI * 2);
+            context.fill();
+
+            context.translate(wx, wy + bobY);
+            context.scale(popScale, popScale);
+
+            const grad = context.createRadialGradient(0, 0, 2, 0, 0, 18);
+            grad.addColorStop(0, glowColor);
+            grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+            context.fillStyle = grad;
+            context.beginPath();
+            context.arc(0, 0, 18, 0, Math.PI * 2);
+            context.fill();
+
+            context.fillStyle = "rgba(8, 24, 16, 0.78)";
+            context.strokeStyle = ringColor;
+            context.lineWidth = 1.6;
+            context.beginPath();
+            context.arc(0, 0, 13, 0, Math.PI * 2);
+            context.fill();
+            context.stroke();
+
+            const img = this.getItemSpriteImage(drop.itemId);
+            if (img && img.complete && img.naturalWidth > 0) {
+                context.drawImage(img, -12, -12, 24, 24);
+            } else {
+                context.fillStyle = ringColor;
+                context.beginPath();
+                context.moveTo(0, -7);
+                context.lineTo(6, 0);
+                context.lineTo(0, 7);
+                context.lineTo(-6, 0);
+                context.closePath();
+                context.fill();
+            }
+
+            context.restore();
+        };
+
+        worldItems.fruits.forEach(item => drawItem(item, "fruit"));
+        worldItems.coins.forEach(item => drawItem(item, "coin"));
+        (worldItems.drops || []).forEach(drop => drawArenaDrop(drop));
+    },
+
+    drawPortal(context, player) {
+        const x = (player.maze.goal.x + 0.5) * 42;
+        const y = (player.maze.goal.y + 0.5) * 42;
+        const stageCoins = this.getStageCoinsCollected(player);
+        const open = this.coopMode
+            ? stageCoins >= player.maze.coinsRequired
+            : player.coins >= player.maze.coinsRequired;
+        context.save();
+        context.translate(x, y);
+        context.shadowColor = open ? "#9df5b2" : "#f5bc57";
+        context.shadowBlur = open ? 22 : 10;
+        context.strokeStyle = open ? "#a7f3b4" : "#e5b253";
+        context.lineWidth = 5;
+        context.beginPath();
+        context.ellipse(0, 0, 12, 17, 0, Math.PI, 0);
+        context.lineTo(12, 8);
+        context.quadraticCurveTo(0, 20, -12, 8);
+        context.closePath();
+        context.stroke();
+        context.fillStyle = open ? "rgba(94,234,130,.42)" : "rgba(243,185,76,.28)";
+        context.fill();
+        context.restore();
+    },
+
+    checkPortal(player) {
+        const portalX = (player.maze.goal.x + 0.5) * 42;
+        const portalY = (player.maze.goal.y + 0.5) * 42;
+        if (Math.hypot(player.x - portalX, player.y - portalY) > 20 || player.transitioning) return;
+        const stageCoins = this.getStageCoinsCollected(player);
+        const hasEnoughCoins = this.coopMode
+            ? stageCoins >= player.maze.coinsRequired
+            : player.coins >= player.maze.coinsRequired;
+        if (hasEnoughCoins) {
+            this.advanceLevel(player);
+        } else if (performance.now() - player.lastPortalNotice > 1600) {
+            player.lastPortalNotice = performance.now();
+            const missing = Math.max(1, player.maze.coinsRequired - stageCoins);
+            this.showPlayerNotice(
+                player,
+                `Kurang ${missing} koin lagi untuk buka pintu!`,
+            );
+            AudioManager.playBump();
+        }
+    },
+
+    showPlayerNotice(player, message) {
+        player.notice = message;
+        player.noticeUntil = performance.now() + 2200;
+    },
+
+    async advanceLevel(player) {
+        if (!player || player.transitioning || !this.isPlaying) return;
+        const token = this.sessionToken;
+        if (this.coopMode) {
+            Object.values(this.Players).forEach(p => {
+                p.transitioning = true;
+                p.keys.clear();
+                p.input = { x: 0, y: 0 };
+                p.touchMovePointerId = null;
+                p.lastTouchPos = null;
+                p.nearMerchant = false;
+                p.nearSavePortal = false;
+                if (p.merchantButton) p.merchantButton.style.display = "none";
+                if (p.savePortalButton) p.savePortalButton.style.display = "none";
+                this.closeBagOverlay(p);
+                this.closeEndlessShop(p);
+                if (p.viewport) p.viewport.classList.add("level-transition");
+            });
+        } else {
+            player.transitioning = true;
+            player.keys.clear();
+            player.input = { x: 0, y: 0 };
+            player.touchMovePointerId = null;
+            player.lastTouchPos = null;
+            player.nearMerchant = false;
+            player.nearSavePortal = false;
+            if (player.merchantButton) player.merchantButton.style.display = "none";
+            if (player.savePortalButton) player.savePortalButton.style.display = "none";
+            this.closeBagOverlay(player);
+            this.closeEndlessShop(player);
+            if (player.viewport) player.viewport.classList.add("level-transition");
+        }
+        AudioManager.playVictoryFanfare();
+        await new Promise(resolve => window.setTimeout(resolve, 360));
+        if (!this.isPlaying || this.sessionToken !== token) return;
+
+        // Award Stage Coins to each player's independent In-Session Shop Wallet & persistent totals
+        if (this.coopMode) {
+            let totalAwardedCoins = 0;
+            Object.values(this.Players).forEach(p => {
+                const earned = p.coins || 0;
+                p.sessionCoins = (p.sessionCoins || 0) + earned;
+                totalAwardedCoins += earned;
+            });
+            if (window.App && App.progress) {
+                App.progress.coins = (App.progress.coins || 0) + totalAwardedCoins;
+                App.saveProgress();
+            }
+        } else {
+            const stageCoins = player.coins || 0;
+            player.sessionCoins = (player.sessionCoins || 0) + stageCoins;
+            if (window.App && App.progress) {
+                App.progress.coins = (App.progress.coins || 0) + stageCoins;
+                App.saveProgress();
+            }
+        }
+
+        if (this.gameMode === "stage_run" && player.level >= this.targetStages) {
+            this.finishStageRun(player);
+            return;
+        }
+
+        player.level += 1;
+        const mazeOpts = {
+            coopMode: this.coopMode,
+            gameMode: this.gameMode,
+            difficultyStars: this.difficultyStars,
+        };
+        const nextMaze = GameData.generateThemedMaze(
+            player.level,
+            Math.floor(Math.random() * 0xffffffff),
+            30,
+            mazeOpts,
+        );
+
+        if (this.coopMode) {
+            this.sharedMaze = nextMaze;
+            this.sharedItems = this.createWorldItemsFromMaze(this.sharedMaze);
+            this.spawnEnemiesForStage(player.level, this.sharedMaze, this.Players.P1);
+            Object.values(this.Players).forEach(p => {
+                p.level = player.level;
+                p.maze = nextMaze;
+                this.resetPlayerAtLevel(p, false);
+                if (p.partnerMarker) p.partnerMarker.dataset.visualKey = "";
+                if (p.viewport) p.viewport.classList.remove("level-transition");
+                p.transitioning = false;
+                if (p.canvas) {
+                    p.canvas.setAttribute("aria-label", `${p.maze.theme.name}, Level ${p.level}; kamera mengikuti ${p.id}`);
+                }
+            });
+        } else {
+            player.maze = nextMaze;
+            this.spawnEnemiesForStage(player.level, player.maze, player);
+            this.resetPlayerAtLevel(player, false);
+            if (player.viewport) player.viewport.classList.remove("level-transition");
+            player.transitioning = false;
+            if (player.canvas) {
+                player.canvas.setAttribute(
+                    "aria-label",
+                    `${player.maze.theme.name}, Level ${player.level}; kamera mengikuti ${player.id}`,
+                );
+            }
+        }
+        this.updateStats();
+        if (this.gameMode === "endless") {
+            this.saveCurrentEndlessSession();
+        }
+    },
+
+    resetPlayerAtLevel(player, retry) {
+        player.respawnTimers.forEach(timer => window.clearTimeout(timer));
+        player.respawnTimers = [];
+        if (this.coopMode && player.id === "P2") {
+            const safeSpawn = this.findSafeAdjacentSpawn(player.maze, player.maze.start.x, player.maze.start.y);
+            player.x = (safeSpawn.x + 0.5) * 42;
+            player.y = (safeSpawn.y + 0.5) * 42;
+        } else {
+            player.x = (player.maze.start.x + 0.5) * 42;
+            player.y = (player.maze.start.y + 0.5) * 42;
+        }
+        player.camera = { x: player.x, y: player.y };
+        player.coins = 0;
+        // PENTING: Saat berpindah stage (retry === false), isi tas & buah tetap tersimpan!
+        if (retry) {
+            player.fruit = 0;
+            player.bag = Game.createEmptyBag();
+            if (this.coopMode) {
+                this.sharedBag = Game.createEmptyBag();
+            }
+        }
+        if (this.coopMode) {
+            if (!this.sharedItems) {
+                this.sharedItems = this.createWorldItemsFromMaze(player.maze);
+            }
+            player.items = this.sharedItems;
+        } else {
+            player.items = this.createWorldItemsFromMaze(player.maze);
+        }
+        player.energy = retry ? player.maxEnergy : Math.min(player.maxEnergy, Math.max(1, player.energy));
+        player.hp = retry ? player.maxHp : Math.min(player.maxHp, Math.max(1, player.hp || 100));
+        player.keys.clear();
+        player.input = { x: 0, y: 0 };
+        player.touchMovePointerId = null;
+        player.lastTouchPos = null;
+        player.depleted = false;
+        player.isDowned = false;
+        player.nearMerchant = false;
+        player.nearSavePortal = false;
+        if (player.merchantButton) player.merchantButton.style.display = "none";
+        if (player.savePortalButton) player.savePortalButton.style.display = "none";
+        if (player.partnerMarker) player.partnerMarker.dataset.visualKey = "";
+        this.closeBagOverlay(player);
+        this.closeEndlessShop(player);
+        player.notice = "";
+        player.lastFrame = 0;
+        player.stageTime = 0;
+        player.lastHintMinute = 0;
+        player.hintArrowActive = false;
+        if (player.retryOverlay) {
+            player.retryOverlay.remove();
+            player.retryOverlay = null;
+        }
+    },
+
+    depletePlayer(player) {
+        if (player.depleted) return;
+        player.depleted = true;
+        player.nearMerchant = false;
+        player.nearSavePortal = false;
+        player.touchMovePointerId = null;
+        player.lastTouchPos = null;
+        if (player.merchantButton) player.merchantButton.style.display = "none";
+        if (player.savePortalButton) player.savePortalButton.style.display = "none";
+        this.closeBagOverlay(player);
+        this.closeEndlessShop(player);
+        player.keys.clear();
+        player.input = { x: 0, y: 0 };
+        AudioManager.playError();
+
+        // Di Endless Mode, tidak ada mekanisme untuk restart atau coba lagi
+        if (this.gameMode === "endless") {
+            this.handlePlayerDefeated(player);
+            return;
+        }
+
+        const allDepleted = Object.values(this.Players).every(p => p.depleted);
+        const isSingleHuman = this.playerCount === 1 || (this.playerCount === 2 && !player.isCpu && this.Players.P2.isCpu);
+
+        if (allDepleted || isSingleHuman) {
+            this.showGameOverStatsScreen({
+                result: "defeat",
+                title: "Energi Ksatria Habis!",
+                subtitle: `Ksatria ${player.id} kehabisan bekal energi di Level ${player.level}.`,
+                reason: "Kehabisan Energi",
+            });
+            return;
+        }
+
+        if (player.isCpu) {
+            if (this.coopMode) {
+                this.showPlayerNotice(player, `Energi ${player.id} (CPU) habis!`);
+                return;
+            }
+            const token = this.sessionToken;
+            this.showPlayerNotice(player, `Energi ${player.id} (CPU) habis, mengulang stage...`);
+            const timer = window.setTimeout(() => {
+                if (this.isPlaying && this.sessionToken === token && player.depleted) {
+                    this.retryPlayer(player.id);
+                }
+            }, 1200);
+            player.respawnTimers.push(timer);
+            return;
+        }
+
+        const retryBtn = Dom.el(
+            "button",
+            {
+                className: "btn btn-primary",
+                type: "button",
+            },
+            "Ulangi level",
+        );
+        this.bindFastTap(retryBtn, () => this.retryPlayer(player.id), { dedupeMs: 320 });
+
+        const statsBtn = Dom.el(
+            "button",
+            {
+                className: "btn btn-outline",
+                type: "button",
+            },
+            "Lihat Statistik",
+        );
+        this.bindFastTap(
+            statsBtn,
+            () => {
+                this.showGameOverStatsScreen({
+                    result: "defeat",
+                    title: "Sesi Permainan Selesai",
+                    subtitle: `Ksatria ${player.id} memilih mengakhiri petualangan di Level ${player.level}.`,
+                    reason: "Sesi Diakhiri",
+                });
+            },
+            { dedupeMs: 320 },
+        );
+
+        player.retryOverlay = Dom.el("div", { className: "player-retry-overlay" }, [
+            Sprites.catKnight(player.color, "tired", 64),
+            Dom.el("strong", {}, `Energi ${player.id} habis`),
+            Dom.el("div", { style: "display: flex; gap: 8px; margin-top: 10px;" }, [retryBtn, statsBtn]),
+        ]);
+        player.viewport.appendChild(player.retryOverlay);
+    },
+
+    retryPlayer(owner) {
+        const player = this.Players[owner];
+        if (!player || !this.isPlaying || this.gameMode === "endless") return;
+        const mazeOpts = {
+            coopMode: this.coopMode,
+            gameMode: this.gameMode,
+            difficultyStars: this.difficultyStars,
+        };
+        if (this.coopMode) {
+            const retryLevel = player.level;
+            const nextMaze = GameData.generateThemedMaze(retryLevel, Math.floor(Math.random() * 0xffffffff), 30, mazeOpts);
+            this.sharedMaze = nextMaze;
+            this.sharedBag = this.createEmptyBag();
+            this.sharedBagCapacityBonus = 0;
+            this.sharedItems = this.createWorldItemsFromMaze(this.sharedMaze);
+            this.spawnEnemiesForStage(retryLevel, this.sharedMaze, this.Players.P1);
+            Object.values(this.Players).forEach(p => {
+                p.level = retryLevel;
+                p.maze = this.sharedMaze;
+                if (p.retryOverlay) {
+                    p.retryOverlay.remove();
+                    p.retryOverlay = null;
+                }
+                this.resetPlayerAtLevel(p, true);
+                if (p.partnerMarker) p.partnerMarker.dataset.visualKey = "";
+                p.transitioning = false;
+                if (p.viewport) p.viewport.classList.remove("level-transition");
+                if (p.canvas) {
+                    p.canvas.setAttribute(
+                        "aria-label",
+                        `${p.maze.theme.name}, Level ${p.level}; kamera mengikuti ${p.id}`,
+                    );
+                }
+            });
+        } else {
+            player.maze = GameData.generateThemedMaze(player.level, Math.floor(Math.random() * 0xffffffff), 30, mazeOpts);
+            this.spawnEnemiesForStage(player.level, player.maze, player);
+            this.resetPlayerAtLevel(player, true);
+            if (player.canvas) {
+                player.canvas.setAttribute(
+                    "aria-label",
+                    `${player.maze.theme.name}, Level ${player.level}; kamera mengikuti ${player.id}`,
+                );
+            }
+        }
+        this.updateStats();
+    },
+
+    stopTimer() {
+        this.sessionToken = (this.sessionToken || 0) + 1;
+        this.isPlaying = false;
+        if (this.timerInterval) {
+            window.clearInterval(this.timerInterval);
+            this.timerInterval = null;
+        }
+        Object.values(this.Players).forEach(player => {
+            if (player.frameId) cancelAnimationFrame(player.frameId);
+            player.frameId = null;
+            player.respawnTimers.forEach(timer => window.clearTimeout(timer));
+            player.respawnTimers = [];
+            player.keys.clear();
+            player.input = { x: 0, y: 0 };
+            player.touchMovePointerId = null;
+            player.lastTouchPos = null;
+            player.nearMerchant = false;
+            player.nearSavePortal = false;
+            if (player.merchantButton) player.merchantButton.style.display = "none";
+            if (player.savePortalButton) player.savePortalButton.style.display = "none";
+            if (player.retryOverlay) {
+                player.retryOverlay.remove();
+                player.retryOverlay = null;
+            }
+            this.closeBagOverlay(player);
+            this.closeEndlessShop(player);
+        });
+    },
 };
+
+if (typeof window !== "undefined") {
+    window.Game = Game;
+}
