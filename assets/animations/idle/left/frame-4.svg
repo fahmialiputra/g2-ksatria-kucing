@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Ksatria Kucing - idle left Frame 4">
+  <ellipse cx="32" cy="59" rx="18" ry="4.5" fill="rgba(0,0,0,0.38)"/>
+  <g transform="translate(64, 0) scale(-1, 1)">
+  <path d="M20 44 C8 42 6 26 14 20 C18 26 17 38 24 48 Z" fill="#f59e0b" stroke="#fef08a" stroke-width="1.8"/>
+  <path d="M10 26 C8 23 10 20 14 20 C14 24 12 26 10 26 Z" fill="#ffffff"/>
+  <rect x="15" y="33" width="11" height="13" rx="3" fill="#78350f" stroke="#451a03" stroke-width="1.5"/>
+  <path d="M15 33 L26 33 L24 38 L15 38 Z" fill="#92400e"/>
+  <rect x="19" y="37" width="3" height="3" rx="1" fill="#fde047"/>
+  <rect x="23" y="49" width="8" height="9" rx="2.5" fill="#1e293b" stroke="#14532d" stroke-width="1"/>
+  <path d="M21 55 L31 55 L32 60 L20 60 Z" fill="#dc2626" stroke="#fde047" stroke-width="1.2"/>
+  <rect x="33" y="49" width="8" height="9" rx="2.5" fill="#1e293b" stroke="#4ade80" stroke-width="1"/>
+  <path d="M31 55 L42 55 L43 60 L30 60 Z" fill="#dc2626" stroke="#fde047" stroke-width="1.2"/>
+  <circle cx="37" cy="58" r="1.5" fill="#fde047"/>
+  <rect x="22" y="31" width="20" height="15" rx="4" fill="#15803d" stroke="#14532d" stroke-width="1.8"/>
+  <line x1="22" y1="43.5" x2="42" y2="43.5" stroke="#78350f" stroke-width="3"/>
+  <rect x="30" y="42" width="4" height="3" rx="1" fill="#fde047"/>
+  <path d="M22 31 L16 46 L34 42 Z" fill="#dc2626" stroke="#fca5a5" stroke-width="1.5"/>
+  <ellipse cx="27" cy="38" rx="4.5" ry="7.5" fill="#15803d" stroke="#fde047" stroke-width="1.8"/>
+  <ellipse cx="27" cy="38" rx="2" ry="3.5" fill="#86efac"/>
+  <rect x="34" y="33" width="8" height="10" rx="3" fill="#15803d" stroke="#fca5a5" stroke-width="1.5"/>
+  <circle cx="38" cy="42" r="3" fill="#f59e0b"/>
+  <line x1="38" y1="42" x2="56" y2="34" stroke="#10b981" stroke-width="4.5" stroke-linecap="round"/>
+  <line x1="38" y1="42" x2="55" y2="35" stroke="#a7f3d0" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="38" cy="42" r="2.5" fill="#fde047"/>
+  <path d="M24 23 L30 10 L38 18 L46 22 C52 26 50 36 42 39 C34 40 26 36 24 23 Z" fill="#f59e0b" stroke="#fef08a" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="30,14 33,20 37,18" fill="#fb7185"/>
+  <path d="M23 21 L43 21 L41 15 L25 15 Z" fill="#14532d" stroke="#4ade80" stroke-width="1.5"/>
+  <path d="M27 17 Q17 9 13 11 Q19 15 25 18 Z" fill="#facc15" stroke="#fef08a" stroke-width="1.2"/>
+  <polygon points="33,14 36,18 33,22 30,18" fill="#10b981" stroke="#ffffff" stroke-width="1"/>
+  <circle cx="41" cy="28" r="3" fill="#0f172a"/><circle cx="42" cy="27" r="1.2" fill="#ffffff"/>
+  <polygon points="47,31 45,34 49,34" fill="#e11d48"/>
+  <line x1="43" y1="33" x2="51" y2="32" stroke="#fef08a" stroke-width="1.5"/>
+  <line x1="43" y1="36" x2="51" y2="37" stroke="#fef08a" stroke-width="1.5"/>
+  </g>
+</svg>
