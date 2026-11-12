@@ -5003,7 +5003,7 @@ select {
 }
 
 /* =========================================================================
-   ERGONOMIC VIRTUAL GAMEPAD DOCK REDESIGN
+   ERGONOMIC VIRTUAL GAMEPAD DOCK REDESIGN (CORNER-SPLIT RAIL)
    ========================================================================= */
 .dock-move-cluster {
   display: flex;
@@ -5015,7 +5015,7 @@ select {
 .dock-actions-group {
   display: flex;
   align-items: center;
-  gap: clamp(8px, 2vw, 14px);
+  gap: clamp(8px, 1.8vw, 14px);
   flex-shrink: 0;
 }
 
@@ -5023,14 +5023,58 @@ select {
   gap: 8px;
 }
 
-.control-dock.dock-gamepad-mode {
+/* Corner-split layout: analog stick bottom-left, action cluster bottom-right */
+.control-dock.dock-gamepad-mode:not(.dock-moved) {
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  width: calc(100% - 20px);
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  transform: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: clamp(48px, 14vw, 180px);
+  pointer-events: none;
+}
+
+.control-dock.dock-gamepad-mode:not(.dock-moved) .dock-move-cluster,
+.control-dock.dock-gamepad-mode:not(.dock-moved) .dock-actions-group {
+  pointer-events: auto;
+  padding: 8px 10px;
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  border-radius: 22px;
+  background: rgba(8, 22, 15, 0.9);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+}
+
+.control-dock.dock-gamepad-mode.dock-moved {
+  left: 8px;
+  right: auto;
+  bottom: auto;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  border-radius: 20px;
+  background: rgba(8, 22, 15, 0.92);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(12px);
+  transform: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: clamp(22px, 6vw, 68px);
-  padding: 8px 12px;
-  border-radius: 20px;
-  max-width: calc(100% - 14px);
+  gap: 18px;
+  pointer-events: auto;
 }
 
 .control-dock.dock-gamepad-mode .dock-handle {
@@ -5039,26 +5083,26 @@ select {
 }
 
 .control-dock.dock-gamepad-mode .analog-stick {
-  width: clamp(74px, 17vw, 90px);
-  height: clamp(74px, 17vw, 90px);
-  flex: 0 0 clamp(74px, 17vw, 90px);
+  width: clamp(78px, 12vw, 94px);
+  height: clamp(78px, 12vw, 94px);
+  flex: 0 0 clamp(78px, 12vw, 94px);
   border-width: 2px;
 }
 
 .control-dock.dock-gamepad-mode .analog-stick-knob {
-  width: clamp(32px, 7.5vw, 40px);
-  height: clamp(32px, 7.5vw, 40px);
+  width: clamp(34px, 5vw, 42px);
+  height: clamp(34px, 5vw, 42px);
 }
 
 .control-dock.dock-gamepad-mode .action-attack-btn,
 .control-dock.dock-gamepad-mode .action-eat-btn,
 .control-dock.dock-gamepad-mode .action-bag-btn {
-  min-width: clamp(58px, 12vw, 94px);
+  min-width: clamp(64px, 9vw, 96px);
   min-height: 50px;
-  padding: 8px 12px;
+  padding: 8px 13px;
   border-radius: 14px;
-  font-size: clamp(0.78rem, 1.7vw, 0.9rem);
-  gap: 5px;
+  font-size: clamp(0.8rem, 1.4vw, 0.92rem);
+  gap: 6px;
 }
 
 .control-dock.dock-gamepad-mode .action-attack-btn svg,
@@ -5069,9 +5113,27 @@ select {
   flex-shrink: 0;
 }
 
-.layout-2p-side-by-side .control-dock.dock-gamepad-mode {
-  gap: clamp(16px, 2.2vw, 44px);
-  padding: 6px 10px;
+/* Stacked-mirror (P1 180deg top, P2 0deg bottom): generous side separation */
+.layout-2p-stacked-mirror .control-dock.dock-gamepad-mode:not(.dock-moved) {
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: calc(100% - 16px);
+}
+
+.layout-2p-stacked-mirror .control-dock.dock-gamepad-mode .analog-stick {
+  width: clamp(74px, 16vw, 88px);
+  height: clamp(74px, 16vw, 88px);
+  flex-basis: clamp(74px, 16vw, 88px);
+}
+
+/* 2P Side-by-side split viewports */
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode:not(.dock-moved) {
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: calc(100% - 16px);
+  gap: clamp(24px, 4vw, 72px);
 }
 
 .layout-2p-side-by-side .control-dock.dock-gamepad-mode .dock-move-cluster {
@@ -5079,86 +5141,128 @@ select {
 }
 
 .layout-2p-side-by-side .control-dock.dock-gamepad-mode .dock-actions-group {
-  gap: clamp(5px, 0.8vw, 10px);
+  gap: 7px;
 }
 
 .layout-2p-side-by-side .control-dock.dock-gamepad-mode .analog-stick {
-  width: clamp(66px, 7.2vw, 84px);
-  height: clamp(66px, 7.2vw, 84px);
-  flex-basis: clamp(66px, 7.2vw, 84px);
+  width: clamp(72px, 7.5vw, 86px);
+  height: clamp(72px, 7.5vw, 86px);
+  flex-basis: clamp(72px, 7.5vw, 86px);
 }
 
 .layout-2p-side-by-side .control-dock.dock-gamepad-mode .analog-stick-knob {
-  width: clamp(28px, 3.2vw, 38px);
-  height: clamp(28px, 3.2vw, 38px);
+  width: clamp(30px, 3.4vw, 38px);
+  height: clamp(30px, 3.4vw, 38px);
 }
 
 .layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-attack-btn,
 .layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-eat-btn,
 .layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-bag-btn {
-  min-width: clamp(50px, 6.2vw, 86px);
+  min-width: clamp(56px, 6.4vw, 86px);
   min-height: 48px;
-  padding: 6px 9px;
-  font-size: clamp(0.72rem, 1.05vw, 0.86rem);
+  padding: 6px 10px;
+  font-size: clamp(0.76rem, 1.05vw, 0.86rem);
   gap: 4px;
 }
 
+/* Narrow side-by-side viewports (tablets / small laptops): compact 2-row action grid keeps center open */
 @media (max-width: 1120px) {
   .layout-2p-side-by-side .control-dock.dock-gamepad-mode .dock-player-label {
     display: none;
   }
-}
 
-@media (max-width: 960px) {
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode:not(.dock-moved) .dock-move-cluster {
+    padding: 6px 8px;
+    border-radius: 20px;
+  }
+
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode:not(.dock-moved) .dock-actions-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(56px, auto));
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 20px;
+  }
+
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode:not(.dock-moved) .action-attack-btn,
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode:not(.dock-moved) .action-eat-btn:last-child {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
   .layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-eat-btn span,
   .layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-bag-btn span {
     display: none;
   }
 }
 
-.layout-2p-stacked-mirror .control-dock.dock-gamepad-mode .analog-stick {
-  width: clamp(72px, 16vw, 84px);
-  height: clamp(72px, 16vw, 84px);
-  flex-basis: clamp(72px, 16vw, 84px);
-}
+/* Smartphones & compact portrait splits: pyramid 2-row action pod + larger left stick with wide gap */
+@media (max-width: 600px) {
+  .control-dock.dock-gamepad-mode:not(.dock-moved),
+  .layout-2p-stacked-mirror .control-dock.dock-gamepad-mode:not(.dock-moved) {
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    width: calc(100% - 12px);
+    gap: clamp(32px, 12vw, 96px);
+  }
 
-@media (max-width: 480px) {
-  .control-dock.dock-gamepad-mode {
-    gap: clamp(18px, 5vw, 32px);
-    padding: 6px 9px;
+  .control-dock.dock-gamepad-mode:not(.dock-moved) .dock-move-cluster,
+  .control-dock.dock-gamepad-mode:not(.dock-moved) .dock-actions-group {
+    padding: 6px 8px;
+    border-radius: 18px;
   }
 
   .control-dock.dock-gamepad-mode .dock-move-cluster {
-    gap: 6px;
+    gap: 5px;
+  }
+
+  .control-dock.dock-gamepad-mode .dock-player-label {
+    display: none;
   }
 
   .control-dock.dock-gamepad-mode .dock-handle {
-    min-width: 30px;
+    min-width: 28px;
     min-height: 46px;
   }
 
-  .control-dock.dock-gamepad-mode .dock-actions-group {
-    gap: 7px;
-  }
-
-  .control-dock.dock-gamepad-mode .analog-stick {
-    width: clamp(68px, 18.5vw, 82px);
-    height: clamp(68px, 18.5vw, 82px);
-    flex-basis: clamp(68px, 18.5vw, 82px);
+  .control-dock.dock-gamepad-mode .analog-stick,
+  .layout-2p-stacked-mirror .control-dock.dock-gamepad-mode .analog-stick {
+    width: clamp(72px, 19.5vw, 84px);
+    height: clamp(72px, 19.5vw, 84px);
+    flex-basis: clamp(72px, 19.5vw, 84px);
   }
 
   .control-dock.dock-gamepad-mode .analog-stick-knob {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
+  }
+
+  .control-dock.dock-gamepad-mode:not(.dock-moved) .dock-actions-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(54px, auto));
+    gap: 6px;
+  }
+
+  .control-dock.dock-gamepad-mode:not(.dock-moved) .action-attack-btn,
+  .control-dock.dock-gamepad-mode:not(.dock-moved) .action-eat-btn:last-child {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 112px;
   }
 
   .control-dock.dock-gamepad-mode .action-attack-btn,
   .control-dock.dock-gamepad-mode .action-eat-btn,
   .control-dock.dock-gamepad-mode .action-bag-btn {
-    min-width: 52px;
-    min-height: 48px;
-    padding: 6px 9px;
-    font-size: 0.76rem;
+    min-width: 54px;
+    min-height: 46px;
+    padding: 5px 8px;
+    font-size: 0.78rem;
+  }
+
+  .control-dock.dock-gamepad-mode .action-eat-btn span,
+  .control-dock.dock-gamepad-mode .action-bag-btn span {
+    display: none;
   }
 
   .control-dock.dock-gamepad-mode .action-attack-btn svg,
@@ -5169,25 +5273,36 @@ select {
   }
 }
 
-@media (max-width: 380px) {
-  .control-dock.dock-gamepad-mode,
-  .layout-2p-stacked-mirror .control-dock.dock-gamepad-mode {
-    gap: clamp(12px, 3.8vw, 18px);
-    padding: 6px 7px;
+/* Landscape mobile phones (short viewport height) */
+@media (max-height: 460px) {
+  .control-dock.dock-gamepad-mode:not(.dock-moved) {
+    left: 10px;
+    right: 10px;
+    bottom: 6px;
+    width: calc(100% - 20px);
   }
 
-  .control-dock.dock-gamepad-mode .analog-stick,
-  .layout-2p-stacked-mirror .control-dock.dock-gamepad-mode .analog-stick {
-    width: clamp(66px, 18vw, 72px);
-    height: clamp(66px, 18vw, 72px);
-    flex-basis: clamp(66px, 18vw, 72px);
+  .control-dock.dock-gamepad-mode:not(.dock-moved) .dock-move-cluster,
+  .control-dock.dock-gamepad-mode:not(.dock-moved) .dock-actions-group {
+    padding: 6px 8px;
+  }
+
+  .control-dock.dock-gamepad-mode .analog-stick {
+    width: 72px;
+    height: 72px;
+    flex-basis: 72px;
+  }
+
+  .control-dock.dock-gamepad-mode .analog-stick-knob {
+    width: 32px;
+    height: 32px;
   }
 
   .control-dock.dock-gamepad-mode .action-attack-btn,
   .control-dock.dock-gamepad-mode .action-eat-btn,
   .control-dock.dock-gamepad-mode .action-bag-btn {
-    min-width: 48px;
-    padding: 6px 8px;
+    min-height: 46px;
+    padding: 5px 10px;
   }
 }
 

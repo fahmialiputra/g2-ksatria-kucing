@@ -2451,6 +2451,39 @@ const Sprites = {
       ]);
     }
 
+    if (weaponClass === 'archer') {
+      const rotationMap = { down: 90, up: -90, right: 0, left: 180 };
+      const dist = Math.max(14, Math.min(26, Number(distance) || 22));
+      const offsetMap = { down: [0, dist], up: [0, -dist], right: [dist, 0], left: [-dist, 0] };
+      const angle = rotationMap[direction] ?? 0;
+      const [offsetX, offsetY] = offsetMap[direction] || offsetMap.down;
+      return Dom.svgEl('svg', {
+        viewBox: '0 0 60 60',
+        width: size * 1.15,
+        height: size * 1.15,
+        className: `sword-slash-svg slash-archer slash-${direction}`,
+        style: `transform: translate(calc(-50% + ${offsetX}px), calc(-50% + ${offsetY}px)) rotate(${angle}deg);`,
+        role: 'presentation'
+      }, [
+        Dom.svgEl('path', {
+          d: 'M 22 10 Q 42 30 22 50',
+          fill: 'none',
+          stroke: '#fde047',
+          'stroke-width': 3.5,
+          'stroke-linecap': 'round',
+          opacity: 0.9
+        }),
+        Dom.svgEl('path', {
+          d: 'M 30 18 Q 48 30 30 42',
+          fill: 'none',
+          stroke: '#22c55e',
+          'stroke-width': 3,
+          'stroke-linecap': 'round',
+          opacity: 0.95
+        })
+      ]);
+    }
+
     // Default sword slash
     return Sprites.swordSlashVfx(direction, size, distance);
   },

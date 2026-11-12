@@ -120,6 +120,7 @@ class PlayerState {
         this.lastSavePortalTrigger = 0;
         this.cpuDecisionTimer = 0;
         this.cpuCurrentTarget = null;
+        this.projectiles = [];
     }
 }
 
@@ -143,6 +144,7 @@ const Game = {
     difficultyStars: 1,
     enemies: [],
     sharedEnemies: [],
+    sharedProjectiles: [],
     combatPopups: [],
     _fastTapStates: new WeakMap(),
     sharedBag: {
@@ -177,6 +179,48 @@ const Game = {
             return player.enemies;
         }
         return Array.isArray(this.enemies) ? this.enemies : [];
+    },
+
+    getProjectiles(player) {
+        if (this.coopMode) {
+            if (!Array.isArray(this.sharedProjectiles)) this.sharedProjectiles = [];
+            return this.sharedProjectiles;
+        }
+        if (player) {
+            if (!Array.isArray(player.projectiles)) player.projectiles = [];
+            return player.projectiles;
+        }
+        return Array.isArray(this.sharedProjectiles) ? this.sharedProjectiles : [];
+    },
+
+    clearProjectiles(targetPlayer = null) {
+        if (targetPlayer && !this.coopMode) {
+            targetPlayer.projectiles = [];
+            return;
+        }
+        this.sharedProjectiles = [];
+        Object.values(this.Players).forEach(p => {
+            if (p) p.projectiles = [];
+        });
+    },
+
+    isProjectileTilePassable(maze, x, y) {
+        if (!maze || !maze.walkable) return true;
+        const tileSize = 42;
+        const size = maze.gridSize;
+        const tx = Math.floor(x / tileSize);
+        const ty = Math.floor(y / tileSize);
+        if (tx < 0 || tx >= size || ty < 0 || ty >= size) return false;
+        const idx = ty * size + tx;
+        if (maze.walkable[idx]) return true;
+        const tile = maze.tiles ? maze.tiles[idx] : null;
+        if (!tile) return false;
+        return (
+            tile.type === "river" ||
+            tile.type === "river-branch" ||
+            tile.type === "bridge" ||
+            tile.object === "lubang"
+        );
     },
 
     bindFastTap(element, handler, { allowScroll = false, stopPropagation = true, dedupeMs = 260 } = {}) {
@@ -293,6 +337,8 @@ const Game = {
         if (typeof Image === "undefined" || typeof GameData === "undefined" || !GameData.ITEM_CATALOG) return;
         Object.keys(GameData.ITEM_CATALOG).forEach(id => this.getItemSpriteImage(id));
         this.getItemSpriteImage("koin-emas");
+        this.getItemSpriteImage("panah-ksatria");
+        this.getItemSpriteImage("batu-goblin");
     },
 
     createEmptyBag() {
@@ -410,6 +456,14 @@ const Game = {
         player.energy = Math.min(saved.energy ?? player.maxEnergy, player.maxEnergy);
         player.parryChance = saved.parryChance || 0;
         player.statusImmune = Boolean(saved.statusImmune);
+        const savedEvo = player.weaponClass && GameData.PLAYER_EVOLUTIONS ? GameData.PLAYER_EVOLUTIONS[player.weaponClass] : null;
+        if (savedEvo) {
+            player.attackCooldown = savedEvo.attackCooldown || 320;
+            player.attackRange = savedEvo.attackRange || 1;
+            player.attackArea = savedEvo.attackArea || "single_front";
+            player.aggroOnHit = Boolean(savedEvo.aggroOnHit);
+        }
+        player.energyEfficiency = this.getExpectedEnergyEfficiency(player.charLevel, player.evolved);
         player.upgradeHistory = Array.isArray(saved.upgradeHistory) ? structuredClone(saved.upgradeHistory) : [];
         player.totalCoinsEarned = saved.totalCoinsEarned ?? saved.sessionCoins ?? player.totalCoinsEarned ?? 0;
         player.enemiesDefeatedCount = saved.enemiesDefeatedCount ?? player.enemiesDefeatedCount ?? 0;
@@ -469,6 +523,7 @@ const Game = {
         this.isPlaying = true;
         this.enemies = [];
         this.sharedEnemies = [];
+        this.sharedProjectiles = [];
         this.combatPopups = [];
         this.sharedItems = null;
         this.preloadItemSprites();
@@ -1547,10 +1602,10 @@ const Game = {
             const cTop = viewport.clientTop || 0;
             const rawLeft = mirrored ? bounds.right - cLeft - rect.right : rect.left - bounds.left - cLeft;
             const rawTop = mirrored ? bounds.bottom - cTop - rect.bottom : rect.top - bounds.top - cTop;
+            dock.classList.add("is-dragging", "dock-moved");
             const initial = clampPosition(rawLeft, rawTop);
             dock.style.left = `${initial.left}px`;
             dock.style.top = `${initial.top}px`;
-            dock.classList.add("is-dragging", "dock-moved");
             pointer = {
                 id: event.pointerId,
                 mirrored,
@@ -1722,6 +1777,7 @@ const Game = {
         this.drawSavePortal(context, player);
         this.drawPortal(context, player);
         this.drawEnemies(context, player);
+        this.drawProjectiles(context, player);
         this.drawCombatPopups(context, player);
         context.restore();
         if (this.coopMode) {
@@ -2058,10 +2114,12 @@ const Game = {
         }
 
         const strikeSpec = this.getWeaponStrikeSpec(player.weaponClass);
+        const isArcher = player.weaponClass === "archer";
         const autoAimTarget = this.findAutoAimTarget(
             player,
             strikeSpec.maxForward,
             Math.max(0, strikeSpec.minForward),
+            isArcher,
         );
         if (autoAimTarget) {
             this.orientPlayerToward(player, autoAimTarget.x, autoAimTarget.y);
@@ -2086,7 +2144,7 @@ const Game = {
         if (player.weaponClass === "dual-sword") attackDuration = 190;
         else if (player.weaponClass === "great-sword") attackDuration = 440;
         else if (player.weaponClass === "spear-sword") attackDuration = 410;
-        else if (player.weaponClass === "archer") attackDuration = 320;
+        else if (isArcher) attackDuration = 320;
 
         if (player.slowAttackUntil > now) {
             attackDuration = Math.round(attackDuration * 1.45);
@@ -2096,38 +2154,47 @@ const Game = {
         const { minForward, maxForward, maxLateral } = strikeSpec;
 
         // Wall check
-        const wallCheckDist = player.weaponClass === "archer" ? 28 : 14;
-        const immediateWall = !this.canOccupy(player.maze, px + dx * wallCheckDist, py + dy * wallCheckDist);
+        const wallCheckDist = isArcher ? 20 : 14;
+        const immediateWall = isArcher
+            ? !this.isProjectileTilePassable(player.maze, px + dx * wallCheckDist, py + dy * wallCheckDist)
+            : !this.canOccupy(player.maze, px + dx * wallCheckDist, py + dy * wallCheckDist);
 
         const hitEnemies = [];
         let closestHitDist = maxForward;
 
-        (this.getEnemies(player) || []).forEach(enemy => {
-            if (enemy.hp <= 0) return;
-            const ex = enemy.x;
-            const ey = enemy.y;
-            const relX = ex - px;
-            const relY = ey - py;
+        if (!isArcher) {
+            (this.getEnemies(player) || []).forEach(enemy => {
+                if (enemy.hp <= 0) return;
+                const ex = enemy.x;
+                const ey = enemy.y;
+                const relX = ex - px;
+                const relY = ey - py;
 
-            const forwardDist = relX * dx + relY * dy;
-            const lateralDist = Math.abs(relX * -dy + relY * dx);
+                const forwardDist = relX * dx + relY * dy;
+                const lateralDist = Math.abs(relX * -dy + relY * dx);
 
-            if (
-                (forwardDist >= -6 && forwardDist <= 42 && !player.weaponClass && lateralDist <= 22) ||
-                (forwardDist >= minForward && forwardDist <= maxForward && lateralDist <= maxLateral)
-            ) {
-                if (this.hasLineOfSight(player.maze, px, py, ex, ey)) {
-                    hitEnemies.push({ enemy, forwardDist });
-                    if (forwardDist > 0 && forwardDist < closestHitDist) {
-                        closestHitDist = forwardDist;
+                if (
+                    (forwardDist >= -6 && forwardDist <= 42 && !player.weaponClass && lateralDist <= 22) ||
+                    (forwardDist >= minForward && forwardDist <= maxForward && lateralDist <= maxLateral)
+                ) {
+                    if (this.hasLineOfSight(player.maze, px, py, ex, ey)) {
+                        hitEnemies.push({ enemy, forwardDist });
+                        if (forwardDist > 0 && forwardDist < closestHitDist) {
+                            closestHitDist = forwardDist;
+                        }
                     }
                 }
-            }
-        });
+            });
+        }
 
-        const dynamicStrikeDist =
-            hitEnemies.length > 0 ? Math.max(14, Math.min(maxForward, closestHitDist)) : immediateWall ? 14 : Math.min(38, maxForward);
-        const attackBlocked = hitEnemies.length === 0 && immediateWall && player.weaponClass !== "archer";
+        const dynamicStrikeDist = isArcher
+            ? 24
+            : hitEnemies.length > 0
+              ? Math.max(14, Math.min(maxForward, closestHitDist))
+              : immediateWall
+                ? 14
+                : Math.min(38, maxForward);
+        const attackBlocked = hitEnemies.length === 0 && immediateWall && !isArcher;
         player.attackBlocked = attackBlocked;
         player.attackAnimTimer = 0;
         player.lastRenderedAttackFrame = 0;
@@ -2162,6 +2229,36 @@ const Game = {
 
         let atk = player.atk || 14;
         atk = Math.round(atk * this.getActiveBuffMultiplier(player, "atk", now));
+
+        if (isArcher) {
+            let aimX = dx;
+            let aimY = dy;
+            if (autoAimTarget) {
+                const tx = autoAimTarget.x - px;
+                const ty = autoAimTarget.y - py;
+                const tLen = Math.hypot(tx, ty) || 1;
+                aimX = tx / tLen;
+                aimY = ty / tLen;
+            }
+            this.spawnProjectile({
+                kind: "archer-arrow",
+                assetId: "panah-ksatria",
+                faction: "player",
+                owner: player,
+                maze: player.maze,
+                x: px + aimX * 16,
+                y: py + aimY * 16,
+                dirX: aimX,
+                dirY: aimY,
+                speed: 560,
+                maxRange: 420,
+                hitRadius: 20,
+                size: 28,
+                atk,
+                aggroOnHit: Boolean(player.aggroOnHit || isArcher),
+            });
+            return;
+        }
 
         hitEnemies.forEach(({ enemy }) => {
             const damage = Math.max(1, atk - (enemy.def || 0));
@@ -2218,7 +2315,7 @@ const Game = {
         return player.facing;
     },
 
-    findAutoAimTarget(player, maxRange = 92, minRange = 0) {
+    findAutoAimTarget(player, maxRange = 92, minRange = 0, allowOverWater = false) {
         if (!player || !player.maze) return null;
         const enemyList = this.getEnemies(player);
         if (!enemyList || !enemyList.length) return null;
@@ -2230,7 +2327,7 @@ const Game = {
             if (!enemy || enemy.hp <= 0) continue;
             const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
             if (dist > maxRange) continue;
-            if (!this.hasLineOfSight(player.maze, player.x, player.y, enemy.x, enemy.y)) continue;
+            if (!this.hasLineOfSight(player.maze, player.x, player.y, enemy.x, enemy.y, allowOverWater)) continue;
             if (dist >= minRange && dist < bestInBandDist) {
                 bestInBandDist = dist;
                 bestInBand = enemy;
@@ -2253,10 +2350,19 @@ const Game = {
         this.spawnEnemyDrop(enemy.x, enemy.y, killer, dropCountOrFlag);
     },
 
+    getMaxExpForLevel(charLevel) {
+        return Math.round(100 * Math.pow(1.32, Math.max(1, Number(charLevel) || 1) - 1));
+    },
+
+    getExpectedEnergyEfficiency(charLevel, evolved = false) {
+        const levelUps = (evolved ? 14 : 0) + Math.max(0, (Number(charLevel) || 1) - 1);
+        return Math.max(0.4, Number((1.0 - levelUps * 0.06).toFixed(4)));
+    },
+
     grantExp(player, amount) {
         player.exp = (player.exp || 0) + amount;
         player.charLevel = player.charLevel || 1;
-        let maxExp = Math.round(100 * Math.pow(1.32, player.charLevel - 1));
+        let maxExp = this.getMaxExpForLevel(player.charLevel);
         while (player.exp >= maxExp) {
             player.exp -= maxExp;
             player.charLevel += 1;
@@ -2267,8 +2373,8 @@ const Game = {
             this.recalculatePlayerStats(player);
             player.hp = player.maxHp;
             this.addCombatPopup(player.x, player.y, "hp", player.hp - hpBeforeLevelUp, player.id);
-            player.energyEfficiency = Math.max(0.4, (player.energyEfficiency || 1.0) - 0.06);
-            maxExp = Math.round(100 * Math.pow(1.32, player.charLevel - 1));
+            player.energyEfficiency = this.getExpectedEnergyEfficiency(player.charLevel, player.evolved);
+            maxExp = this.getMaxExpForLevel(player.charLevel);
             AudioManager.playLevelUp();
             this.showPlayerNotice(player, `Ksatria makin kuat! Level ${player.charLevel}!`);
 
@@ -2280,6 +2386,89 @@ const Game = {
         }
         this.syncPlayerMetaBadge(player);
         this.saveCurrentEndlessSession();
+    },
+
+    applyFaintExpPenalty(player) {
+        if (!player) return { penaltyExp: 0, deEvolved: false, levelDropped: false };
+        player.charLevel = Math.max(1, Number(player.charLevel) || 1);
+        player.exp = Number(player.exp) || 0;
+        const startLevel = player.charLevel;
+        const startExp = player.exp;
+        const penaltyExp = Math.round(this.getMaxExpForLevel(player.charLevel) * 0.5);
+        player.exp -= penaltyExp;
+
+        let deEvolved = false;
+        while (player.exp < 0) {
+            if (player.charLevel > 1) {
+                player.charLevel -= 1;
+                player.baseHp = Math.max(100, (player.baseHp || 100) - (player.evolved ? 24 : 18));
+                player.baseAtk = Math.max(14, (player.baseAtk || 14) - (player.evolved ? 5 : 4));
+                player.baseDef = Math.max(4, (player.baseDef || 4) - (player.evolved ? 4 : 3));
+                player.exp += this.getMaxExpForLevel(player.charLevel);
+            } else if (player.evolved) {
+                const evoSpec =
+                    player.weaponClass && typeof GameData !== "undefined" && GameData.PLAYER_EVOLUTIONS
+                        ? GameData.PLAYER_EVOLUTIONS[player.weaponClass]
+                        : null;
+                if (player.bonusStats) {
+                    player.bonusStats.hp = Math.max(0, (player.bonusStats.hp || 0) - ((evoSpec && evoSpec.bonusHp) || 10));
+                    player.bonusStats.atk = Math.max(0, (player.bonusStats.atk || 0) - ((evoSpec && evoSpec.bonusAtk) || 5));
+                    player.bonusStats.def = Math.max(0, (player.bonusStats.def || 0) - ((evoSpec && evoSpec.bonusDef) || 2));
+                }
+                // Revert the Lv.14->Lv.15 bump applied just before evolution triggered
+                player.baseHp = Math.max(100, (player.baseHp || 100) - 18);
+                player.baseAtk = Math.max(14, (player.baseAtk || 14) - 4);
+                player.baseDef = Math.max(4, (player.baseDef || 4) - 3);
+                player.evolved = false;
+                player.weaponClass = null;
+                player.parryChance = 0;
+                player.statusImmune = false;
+                player.aggroOnHit = false;
+                player.attackCooldown = 320;
+                player.attackRange = 1;
+                player.attackArea = "single_front";
+                player.charLevel = 14;
+                player.exp += this.getMaxExpForLevel(14);
+                deEvolved = true;
+            } else {
+                player.exp = 0;
+                break;
+            }
+        }
+
+        player.energyEfficiency = this.getExpectedEnergyEfficiency(player.charLevel, player.evolved);
+        this.recalculatePlayerStats(player);
+        player.hp = player.maxHp;
+        player.energy = player.maxEnergy;
+
+        player.lastRenderedWeaponClass = player.weaponClass;
+        if (player.marker) {
+            Dom.clear(player.marker);
+            const backpack = this.getBackpackTier();
+            player.marker.appendChild(
+                Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass),
+            );
+            if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+            if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
+        }
+        this.syncPlayerMetaBadge(player);
+
+        const levelDropped = deEvolved || player.charLevel < startLevel;
+        const actualLoss = Math.max(0, startExp - player.exp);
+        if (deEvolved) {
+            this.showPlayerNotice(player, `Kembali ke kelas awal Lv.${player.charLevel}! (-${penaltyExp} EXP)`);
+        } else if (levelDropped) {
+            this.showPlayerNotice(player, `${player.id} turun ke Lv.${player.charLevel}! (-${penaltyExp} EXP)`);
+        } else if (actualLoss > 0) {
+            this.showPlayerNotice(player, `${player.id} lanjut dari awal, EXP -${actualLoss}`);
+        } else {
+            this.showPlayerNotice(player, `${player.id} kembali ke titik awal!`);
+        }
+
+        if (this.gameMode === "endless") {
+            this.saveCurrentEndlessSession();
+        }
+        return { penaltyExp, deEvolved, levelDropped };
     },
 
     triggerPlayerEvolution(player) {
@@ -2630,7 +2819,7 @@ const Game = {
         // PANEL 1: STATUS & LEVEL KSATRIA (Sebelah Kiri)
         // =========================================================================
         const backpackTier = this.getBackpackTier();
-        const maxExp = Math.round(100 * Math.pow(1.32, (player.charLevel || 1) - 1));
+        const maxExp = this.getMaxExpForLevel(player.charLevel || 1);
         const expRatio = Math.max(0, Math.min(1, (player.exp || 0) / maxExp));
         const hpRatio = Math.max(0, Math.min(1, (player.hp || 100) / (player.maxHp || 100)));
         const energyRatio = Math.max(0, Math.min(1, player.energy / player.maxEnergy));
@@ -3017,7 +3206,7 @@ const Game = {
         this.updateStats();
     },
 
-    hasLineOfSight(maze, x1, y1, x2, y2) {
+    hasLineOfSight(maze, x1, y1, x2, y2, allowOverWater = false) {
         if (!maze || !maze.walkable) return true;
         const dx = x2 - x1;
         const dy = y2 - y1;
@@ -3032,6 +3221,10 @@ const Game = {
             const t = (i * stepSize) / dist;
             const px = x1 + dx * t;
             const py = y1 + dy * t;
+            if (allowOverWater) {
+                if (!this.isProjectileTilePassable(maze, px, py)) return false;
+                continue;
+            }
             const tx = Math.floor(px / 42);
             const ty = Math.floor(py / 42);
 
@@ -3045,6 +3238,228 @@ const Game = {
             }
         }
         return true;
+    },
+
+    spawnProjectile(spec) {
+        if (!spec) return null;
+        const rawLen = Math.hypot(spec.dirX || 0, spec.dirY || 0);
+        const dirX = rawLen > 0.001 ? spec.dirX / rawLen : 0;
+        const dirY = rawLen > 0.001 ? spec.dirY / rawLen : 1;
+        const targetOwner = spec.owner || spec.targetPlayer || null;
+        const list = this.getProjectiles(targetOwner);
+        const projectile = {
+            id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            kind: spec.kind || "archer-arrow",
+            assetId: spec.assetId || "panah-ksatria",
+            faction: spec.faction || "player",
+            owner: spec.owner || null,
+            targetPlayer: spec.targetPlayer || null,
+            sourceEnemy: spec.sourceEnemy || null,
+            ability: spec.ability || null,
+            maze:
+                spec.maze ||
+                (spec.owner && spec.owner.maze) ||
+                (spec.targetPlayer && spec.targetPlayer.maze) ||
+                this.sharedMaze,
+            x: spec.x,
+            y: spec.y,
+            originX: spec.x,
+            originY: spec.y,
+            dirX,
+            dirY,
+            speed: spec.speed || 420,
+            maxRange: spec.maxRange || 360,
+            hitRadius: spec.hitRadius || 18,
+            size: spec.size || 26,
+            atk: spec.atk || 14,
+            aggroOnHit: Boolean(spec.aggroOnHit),
+            traveled: 0,
+            spinAngle: 0,
+            createdAt: performance.now(),
+        };
+        list.push(projectile);
+        if (list.length > 80) list.splice(0, list.length - 80);
+        return projectile;
+    },
+
+    updateProjectiles(delta) {
+        if (!this.isPlaying || !delta || delta <= 0) return;
+        const buckets = this.coopMode
+            ? [
+                  {
+                      list: this.getProjectiles(null),
+                      maze: this.sharedMaze,
+                      players: Object.values(this.Players).filter(Boolean),
+                      enemies: this.sharedEnemies || [],
+                  },
+              ]
+            : Object.values(this.Players)
+                  .filter(p => p && !p.depleted && !p.isDowned && !p.transitioning)
+                  .map(owner => ({
+                      list: this.getProjectiles(owner),
+                      maze: owner.maze,
+                      players: [owner],
+                      enemies: this.getEnemies(owner),
+                  }));
+
+        buckets.forEach(bucket => {
+            const { list, maze, players, enemies } = bucket;
+            if (!list || !list.length) return;
+            for (let i = list.length - 1; i >= 0; i -= 1) {
+                const proj = list[i];
+                const projMaze = proj.maze || maze;
+                const totalStep = (proj.speed || 420) * delta;
+                const steps = Math.max(1, Math.ceil(totalStep / 10));
+                const stepLen = totalStep / steps;
+                let done = false;
+
+                for (let s = 0; s < steps; s += 1) {
+                    proj.x += proj.dirX * stepLen;
+                    proj.y += proj.dirY * stepLen;
+                    proj.traveled += stepLen;
+                    if (proj.kind === "goblin-rock") {
+                        proj.spinAngle += (delta * 11) / steps;
+                    }
+
+                    if (proj.traveled >= proj.maxRange || !this.isProjectileTilePassable(projMaze, proj.x, proj.y)) {
+                        done = true;
+                        break;
+                    }
+
+                    if (proj.faction === "player") {
+                        const hitEnemy = (enemies || []).find(
+                            enemy =>
+                                enemy &&
+                                enemy.hp > 0 &&
+                                Math.hypot(enemy.x - proj.x, enemy.y - proj.y) <= (proj.hitRadius || 18) + 12,
+                        );
+                        if (hitEnemy) {
+                            const attacker = proj.owner;
+                            const damage = Math.max(1, (proj.atk || 14) - (hitEnemy.def || 0));
+                            hitEnemy.hp = Math.max(0, hitEnemy.hp - damage);
+                            this.addCombatPopup(
+                                hitEnemy.x,
+                                hitEnemy.y,
+                                "enemyDamage",
+                                damage,
+                                attacker ? attacker.id : null,
+                            );
+                            AudioManager.playEnemyHit();
+                            if (proj.aggroOnHit && attacker) {
+                                hitEnemy.aggroTarget = attacker;
+                            }
+                            const kbX = hitEnemy.x + proj.dirX * 18;
+                            const kbY = hitEnemy.y + proj.dirY * 18;
+                            if (this.canOccupy(projMaze, kbX, hitEnemy.y)) hitEnemy.x = kbX;
+                            if (this.canOccupy(projMaze, hitEnemy.x, kbY)) hitEnemy.y = kbY;
+                            if (hitEnemy.hp === 0) {
+                                this.defeatEnemy(hitEnemy, attacker);
+                            }
+                            done = true;
+                            break;
+                        }
+                    } else if (proj.faction === "enemy") {
+                        const hitPlayer = (players || []).find(
+                            p =>
+                                p &&
+                                !p.depleted &&
+                                !p.isDowned &&
+                                !p.transitioning &&
+                                Math.hypot(p.x - proj.x, p.y - proj.y) <= (proj.hitRadius || 16) + 14,
+                        );
+                        if (hitPlayer) {
+                            this.executeEnemyAbility(
+                                proj.sourceEnemy || { atk: proj.atk || 16 },
+                                hitPlayer,
+                                proj.ability || {},
+                            );
+                            done = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (done) {
+                    list.splice(i, 1);
+                }
+            }
+        });
+    },
+
+    drawProjectiles(context, viewer) {
+        const list = this.getProjectiles(viewer);
+        if (!list || !list.length) return;
+        list.forEach(proj => {
+            const angle = Math.atan2(proj.dirY || 0, proj.dirX || 1);
+            const size = proj.size || 26;
+
+            if (proj.kind === "root-net") {
+                context.save();
+                context.strokeStyle = "#15803d";
+                context.lineWidth = 4;
+                context.lineCap = "round";
+                context.beginPath();
+                context.moveTo(proj.originX, proj.originY);
+                context.lineTo(proj.x, proj.y);
+                context.stroke();
+                context.strokeStyle = "#86efac";
+                context.lineWidth = 1.6;
+                context.setLineDash([5, 5]);
+                context.beginPath();
+                context.moveTo(proj.originX, proj.originY);
+                context.lineTo(proj.x, proj.y);
+                context.stroke();
+                context.setLineDash([]);
+                context.restore();
+            }
+
+            context.save();
+            context.translate(proj.x, proj.y);
+
+            if (proj.kind === "goblin-rock") {
+                context.fillStyle = "rgba(0, 0, 0, 0.35)";
+                context.beginPath();
+                context.ellipse(0, 10, size * 0.38, size * 0.16, 0, 0, Math.PI * 2);
+                context.fill();
+            } else if (proj.kind === "archer-arrow") {
+                context.rotate(angle);
+                context.strokeStyle = "rgba(253, 224, 71, 0.52)";
+                context.lineWidth = 2.5;
+                context.beginPath();
+                context.moveTo(-size * 0.72, 0);
+                context.lineTo(-size * 0.15, 0);
+                context.stroke();
+            }
+
+            if (proj.kind === "goblin-rock") {
+                context.rotate(proj.spinAngle || 0);
+            } else if (proj.kind === "root-net") {
+                context.rotate(angle * 0.35);
+            }
+
+            const img = this.getItemSpriteImage(proj.assetId);
+            if (img && img.complete && img.naturalWidth > 0) {
+                context.drawImage(img, -size / 2, -size / 2, size, size);
+            } else if (proj.kind === "archer-arrow") {
+                context.fillStyle = "#fde047";
+                context.beginPath();
+                context.moveTo(size * 0.45, 0);
+                context.lineTo(-size * 0.35, -4);
+                context.lineTo(-size * 0.35, 4);
+                context.closePath();
+                context.fill();
+            } else if (proj.kind === "goblin-rock") {
+                context.fillStyle = "#94a3b8";
+                context.beginPath();
+                context.arc(0, 0, size * 0.36, 0, Math.PI * 2);
+                context.fill();
+            } else {
+                context.strokeStyle = "#4ade80";
+                context.lineWidth = 2.5;
+                context.strokeRect(-size * 0.32, -size * 0.32, size * 0.64, size * 0.64);
+            }
+            context.restore();
+        });
     },
 
     spawnEnemiesForStage(level, maze, targetPlayer = null) {
@@ -3234,6 +3649,7 @@ const Game = {
 
     updateEnemies(delta) {
         if (!this.isPlaying) return;
+        this.updateProjectiles(delta);
         const now = performance.now();
         if (this.coopMode) {
             if (!this.sharedEnemies || !this.sharedEnemies.length) return;
@@ -3259,6 +3675,9 @@ const Game = {
                 return;
             }
             const isRooted = enemy.rootUntil > now;
+            const abilityType = enemy.specialAbility ? enemy.specialAbility.type : null;
+            const maxSenseDist = abilityType === "throw_rock_dizzy" ? 420 : 147;
+            const allowRangedLos = abilityType === "throw_rock_dizzy" || abilityType === "root_thrust_paralyze";
 
             let targetPlayer = null;
             let targetDist = Infinity;
@@ -3277,9 +3696,17 @@ const Game = {
                 validTargets.forEach(p => {
                     if (!p.depleted && !p.isDowned && !p.transitioning) {
                         const dist = Math.hypot(p.x - enemy.x, p.y - enemy.y);
-                        if (dist < 147 && dist < targetDist) {
+                        if (dist < maxSenseDist && dist < targetDist) {
                             const targetMaze = p.maze || defaultMaze || this.sharedMaze;
-                            if (this.hasLineOfSight(targetMaze, enemy.x, enemy.y, p.x, p.y)) {
+                            const hasDirectLos = this.hasLineOfSight(
+                                targetMaze,
+                                enemy.x,
+                                enemy.y,
+                                p.x,
+                                p.y,
+                                allowRangedLos && dist >= 96,
+                            );
+                            if (hasDirectLos) {
                                 targetDist = dist;
                                 targetPlayer = p;
                             }
@@ -3296,6 +3723,9 @@ const Game = {
             // Check Evo 4 Special Ability
             if (enemy.specialAbility && now > (enemy.nextAbilityAt || 0)) {
                 const ability = enemy.specialAbility;
+                const targetMaze = targetPlayer.maze || defaultMaze || this.sharedMaze;
+                const pdx = targetPlayer.x - enemy.x;
+                const pdy = targetPlayer.y - enemy.y;
                 if (ability.type === "wide_slam_root" && targetDist <= 84) {
                     enemy.nextAbilityAt = now + ((ability.cooldown || 5.0) * 1000);
                     enemy.attackUntil = now + 400;
@@ -3303,21 +3733,59 @@ const Game = {
                     this.executeEnemyAbility(enemy, targetPlayer, ability);
                     return;
                 } else if (ability.type === "throw_rock_dizzy" && targetDist >= 126 && targetDist <= 420) {
-                    const targetMaze = targetPlayer.maze || defaultMaze || this.sharedMaze;
-                    if (this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y)) {
+                    if (this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, true)) {
+                        const pLen = Math.hypot(pdx, pdy) || 1;
+                        enemy.facing = Math.abs(pdx) > Math.abs(pdy) ? (pdx > 0 ? "right" : "left") : (pdy > 0 ? "down" : "up");
                         enemy.nextAbilityAt = now + ((ability.cooldown || 5.5) * 1000);
                         enemy.attackUntil = now + 400;
                         enemy.state = "attack";
-                        this.executeEnemyAbility(enemy, targetPlayer, ability);
+                        AudioManager.playSwordSwing();
+                        this.spawnProjectile({
+                            kind: "goblin-rock",
+                            assetId: "batu-goblin",
+                            faction: "enemy",
+                            sourceEnemy: enemy,
+                            ability,
+                            targetPlayer,
+                            maze: targetMaze,
+                            x: enemy.x + (pdx / pLen) * 14,
+                            y: enemy.y + (pdy / pLen) * 14,
+                            dirX: pdx / pLen,
+                            dirY: pdy / pLen,
+                            speed: 290,
+                            maxRange: 440,
+                            hitRadius: 16,
+                            size: 24,
+                            atk: enemy.atk,
+                        });
                         return;
                     }
                 } else if (ability.type === "root_thrust_paralyze" && targetDist <= 126) {
-                    const targetMaze = targetPlayer.maze || defaultMaze || this.sharedMaze;
-                    if (this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y)) {
+                    if (this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, true)) {
+                        const pLen = Math.hypot(pdx, pdy) || 1;
+                        enemy.facing = Math.abs(pdx) > Math.abs(pdy) ? (pdx > 0 ? "right" : "left") : (pdy > 0 ? "down" : "up");
                         enemy.nextAbilityAt = now + ((ability.cooldown || 6.0) * 1000);
                         enemy.attackUntil = now + 480;
                         enemy.state = "attack";
-                        this.executeEnemyAbility(enemy, targetPlayer, ability);
+                        AudioManager.playDebuffApply();
+                        this.spawnProjectile({
+                            kind: "root-net",
+                            assetId: "jaring-akar",
+                            faction: "enemy",
+                            sourceEnemy: enemy,
+                            ability,
+                            targetPlayer,
+                            maze: targetMaze,
+                            x: enemy.x + (pdx / pLen) * 14,
+                            y: enemy.y + (pdy / pLen) * 14,
+                            dirX: pdx / pLen,
+                            dirY: pdy / pLen,
+                            speed: 340,
+                            maxRange: 136,
+                            hitRadius: 18,
+                            size: 28,
+                            atk: enemy.atk,
+                        });
                         return;
                     }
                 }
@@ -3374,7 +3842,8 @@ const Game = {
 
         let def = player.def || 4;
         def = Math.round(def * this.getActiveBuffMultiplier(player, "def"));
-        const abilityDmg = Math.max(3, Math.round(enemy.atk * 0.85) - def);
+        const sourceAtk = (enemy && enemy.atk) || 16;
+        const abilityDmg = Math.max(3, Math.round(sourceAtk * 0.85) - def);
         player.hp = Math.max(0, (player.hp || 100) - abilityDmg);
         this.addCombatPopup(player.x, player.y, "playerDamage", abilityDmg, player.id);
 
@@ -3383,7 +3852,7 @@ const Game = {
             setTimeout(() => player.viewport.classList.remove("hit-shake"), 300);
         }
 
-        if (!player.statusImmune) {
+        if (!player.statusImmune && ability) {
             const now = performance.now();
             if (ability.effect === "root") {
                 player.rootUntil = now + ((ability.duration || 2.2) * 1000);
@@ -4059,20 +4528,21 @@ const Game = {
             }
         }
 
-        // 2. Melee Attack: If an enemy is within 45px, face enemy and attack
+        // 2. Attack: Match current weapon class reach (supports Archer ranged arrows & melee weapons)
         const cpuEnemies = this.getEnemies(player);
         if (!player.isAttacking && cpuEnemies && cpuEnemies.length) {
-            for (const enemy of cpuEnemies) {
-                if (enemy.hp <= 0) continue;
-                const distToEnemy = Math.hypot(enemy.x - player.x, enemy.y - player.y);
-                if (distToEnemy <= 45) {
-                    const dx = enemy.x - player.x;
-                    const dy = enemy.y - player.y;
-                    if (Math.abs(dx) > Math.abs(dy)) {
-                        player.facing = dx > 0 ? "right" : "left";
-                    } else {
-                        player.facing = dy > 0 ? "down" : "up";
-                    }
+            const strikeSpec = this.getWeaponStrikeSpec(player.weaponClass);
+            const isArcher = player.weaponClass === "archer";
+            const engageTarget = this.findAutoAimTarget(
+                player,
+                strikeSpec.maxForward,
+                Math.max(0, strikeSpec.minForward),
+                isArcher,
+            );
+            if (engageTarget) {
+                const distToTarget = Math.hypot(engageTarget.x - player.x, engageTarget.y - player.y);
+                if (isArcher ? distToTarget >= 110 && distToTarget <= 390 : distToTarget <= Math.max(45, strikeSpec.engageRange * 0.85)) {
+                    this.orientPlayerToward(player, engageTarget.x, engageTarget.y);
                     this.attackSword(player.id);
                     return;
                 }
@@ -5265,6 +5735,7 @@ const Game = {
         );
 
         if (this.coopMode) {
+            this.clearProjectiles();
             this.sharedMaze = nextMaze;
             this.sharedItems = this.createWorldItemsFromMaze(this.sharedMaze);
             this.spawnEnemiesForStage(player.level, this.sharedMaze, this.Players.P1);
@@ -5280,6 +5751,7 @@ const Game = {
                 }
             });
         } else {
+            this.clearProjectiles(player);
             player.maze = nextMaze;
             this.spawnEnemiesForStage(player.level, player.maze, player);
             this.resetPlayerAtLevel(player, false);
@@ -5335,6 +5807,16 @@ const Game = {
         player.lastTouchPos = null;
         player.depleted = false;
         player.isDowned = false;
+        player.isAttacking = false;
+        player.attackBlocked = false;
+        player.attackUntil = 0;
+        player.slowAttackUntil = 0;
+        player.poisonTimer = 0;
+        player.poisonTicks = 0;
+        player.poisonDps = 0;
+        player.rootUntil = 0;
+        player.dizzyUntil = 0;
+        player.paralyzeUntil = 0;
         player.nearMerchant = false;
         player.nearSavePortal = false;
         if (player.merchantButton) player.merchantButton.style.display = "none";
@@ -5389,26 +5871,31 @@ const Game = {
                   ? `Ksatria ${p.id} Terluka!`
                   : `${p.hp === 0 && p.energy > 0 ? "HP" : "Energi"} ${p.id} habis`;
 
-            const subtitleText =
-                this.gameMode === "endless"
+            const subtitleText = this.coopMode
+                ? this.gameMode === "endless"
                     ? allFainted
-                        ? "Kedua ksatria pingsan. Tekan Lihat Statistik untuk melihat hasil akhir."
-                        : this.coopMode
-                          ? "Butuh Bunga Kebangkitan dari rekan!"
-                          : "Menunggu ksatria lain..."
+                        ? "Kedua ksatria tumbang! Pilih Ulang Stage (-50% EXP) atau Lihat Statistik."
+                        : "Koin tim tetap utuh! Pilih Ulang Stage (-50% EXP) atau tunggu Bunga Kebangkitan dari rekan."
                     : allFainted
-                      ? "Kedua pemain pingsan bersamaan. Pilih Ulangi level atau Lihat Statistik."
-                      : "Rekan masih bertualang. Ulangi level atau tunggu rekan.";
+                      ? "Kedua pemain pingsan bersamaan! Pilih Ulang Stage (-50% EXP) atau Lihat Statistik."
+                      : "Rekan masih bertualang & koin tim tetap utuh! Tekan Ulang Stage (-50% EXP) untuk lanjut."
+                : this.gameMode === "endless"
+                  ? allFainted
+                      ? "Kedua ksatria pingsan. Tekan Lihat Statistik untuk melihat hasil akhir."
+                      : "Menunggu ksatria lain..."
+                  : allFainted
+                    ? "Kedua pemain pingsan bersamaan. Pilih Ulangi level atau Lihat Statistik."
+                    : "Rekan masih bertualang. Ulangi level atau tunggu rekan.";
 
             const actionRow = Dom.el("div", { className: "retry-actions-row" });
-            if (this.gameMode !== "endless") {
+            if (this.gameMode !== "endless" || this.coopMode) {
                 const retryBtn = Dom.el(
                     "button",
                     {
                         className: "btn btn-primary",
                         type: "button",
                     },
-                    "Ulangi level",
+                    this.coopMode ? "Ulang Stage" : "Ulangi level",
                 );
                 this.bindFastTap(retryBtn, () => this.retryPlayer(p.id), { dedupeMs: 320 });
                 actionRow.appendChild(retryBtn);
@@ -5508,45 +5995,78 @@ const Game = {
 
     retryPlayer(owner) {
         const player = this.Players[owner];
-        if (!player || !this.isPlaying || this.gameMode === "endless") return;
+        if (!player || !this.isPlaying || (this.gameMode === "endless" && !this.coopMode)) return;
         const mazeOpts = {
             coopMode: this.coopMode,
             gameMode: this.gameMode,
             difficultyStars: this.difficultyStars,
         };
         if (this.coopMode) {
-            const retryLevel = (this.sharedMaze && this.sharedMaze.level) || player.level || 1;
-            const stageSeed =
-                this.sharedMaze && this.sharedMaze.seed !== undefined
-                    ? this.sharedMaze.seed
-                    : player.maze && player.maze.seed !== undefined
-                      ? player.maze.seed
-                      : Math.floor(Math.random() * 0xffffffff);
-            const nextMaze = GameData.generateThemedMaze(retryLevel, stageSeed, 30, mazeOpts);
-            this.sharedMaze = nextMaze;
-            this.sharedBag = this.createEmptyBag();
-            this.sharedBagCapacityBonus = 0;
-            this.sharedItems = this.createWorldItemsFromMaze(this.sharedMaze);
-            this.spawnEnemiesForStage(retryLevel, this.sharedMaze, this.Players.P1);
-            Object.values(this.Players).forEach(p => {
-                p.level = retryLevel;
-                p.maze = this.sharedMaze;
-                if (p.retryOverlay) {
-                    p.retryOverlay.remove();
-                    p.retryOverlay = null;
+            // Keep team coins, sharedMaze, sharedItems, sharedBag, and sharedEnemies intact.
+            const activeMaze = this.sharedMaze || player.maze;
+            player.respawnTimers.forEach(timer => window.clearTimeout(timer));
+            player.respawnTimers = [];
+            player.maze = activeMaze;
+            if (!this.sharedItems && activeMaze) {
+                this.sharedItems = this.createWorldItemsFromMaze(activeMaze);
+            }
+            player.items = this.sharedItems;
+            if (activeMaze) {
+                if (player.id === "P2") {
+                    const safeSpawn = this.findSafeAdjacentSpawn(activeMaze, activeMaze.start.x, activeMaze.start.y);
+                    player.x = (safeSpawn.x + 0.5) * 42;
+                    player.y = (safeSpawn.y + 0.5) * 42;
+                } else {
+                    player.x = (activeMaze.start.x + 0.5) * 42;
+                    player.y = (activeMaze.start.y + 0.5) * 42;
                 }
-                this.resetPlayerAtLevel(p, true);
-                if (p.partnerMarker) p.partnerMarker.dataset.visualKey = "";
-                p.transitioning = false;
-                if (p.viewport) p.viewport.classList.remove("level-transition");
-                if (p.canvas) {
-                    p.canvas.setAttribute(
-                        "aria-label",
-                        `${p.maze.theme.name}, Level ${p.level}; kamera mengikuti ${p.id}`,
-                    );
+            }
+            player.camera = { x: player.x, y: player.y };
+            player.facing = "down";
+            player.lastRenderedFacing = "";
+            player.keys.clear();
+            player.input = { x: 0, y: 0 };
+            player.touchMovePointerId = null;
+            player.lastTouchPos = null;
+            player.depleted = false;
+            player.isDowned = false;
+            player.transitioning = false;
+            player.isAttacking = false;
+            player.attackBlocked = false;
+            player.attackUntil = 0;
+            player.slowAttackUntil = 0;
+            player.poisonTimer = 0;
+            player.poisonTicks = 0;
+            player.poisonDps = 0;
+            player.rootUntil = 0;
+            player.dizzyUntil = 0;
+            player.paralyzeUntil = 0;
+            player.nearMerchant = false;
+            player.nearSavePortal = false;
+            player.lastFrame = 0;
+            const knob = player.dock?.querySelector(".analog-stick-knob");
+            if (knob) knob.style.transform = "";
+            if (player.merchantButton) player.merchantButton.style.display = "none";
+            if (player.savePortalButton) player.savePortalButton.style.display = "none";
+            if (player.viewport) player.viewport.classList.remove("level-transition");
+            this.closeBagOverlay(player);
+            this.closeEndlessShop(player);
+            if (player.retryOverlay) {
+                player.retryOverlay.remove();
+                player.retryOverlay = null;
+            }
+            Object.values(this.Players).forEach(p => {
+                if (p && p.partnerMarker) p.partnerMarker.dataset.visualKey = "";
+            });
+            (this.sharedEnemies || []).forEach(enemy => {
+                if (enemy && enemy.aggroTarget === player) {
+                    enemy.aggroTarget = null;
                 }
             });
+            this.applyFaintExpPenalty(player);
+            this.syncTwoPlayerFaintOverlays();
         } else {
+            this.clearProjectiles(player);
             const retrySeed =
                 player.maze && player.maze.seed !== undefined
                     ? player.maze.seed
@@ -5568,6 +6088,7 @@ const Game = {
     stopTimer() {
         this.sessionToken = (this.sessionToken || 0) + 1;
         this.isPlaying = false;
+        this.clearProjectiles();
         if (this.timerInterval) {
             window.clearInterval(this.timerInterval);
             this.timerInterval = null;

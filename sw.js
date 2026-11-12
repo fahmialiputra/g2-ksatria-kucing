@@ -1,4 +1,4 @@
-const CACHE_NAME = "ksatria-kucing-grade2-v2.7.1";
+const CACHE_NAME = "ksatria-kucing-grade2-v2.8.0";
 const ENEMY_EVOLUTION_ASSETS = ["slime-rimba", "goblin-pencuri", "golem-akar"].flatMap(enemy =>
     ["evo1", "evo2"].flatMap(evolution =>
         ["idle", "walk", "attack"].flatMap(state =>
@@ -42,6 +42,8 @@ const ASSETS_TO_CACHE = [
     "./assets/items/kristal-angin.svg",
     "./assets/items/kantong-rimba.svg",
     "./assets/items/panah-petunjuk.svg",
+    "./assets/items/panah-ksatria.svg",
+    "./assets/items/batu-goblin.svg",
     "./assets/items/tas-petualang.svg",
     // Standalone NPC SVGs
     "./assets/npcs/pedagang-mercenary.svg",
