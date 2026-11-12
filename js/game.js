@@ -435,8 +435,12 @@ const Game = {
                         38,
                         player.facing,
                         backpackTier,
+                        player.lastRenderedFrame || 0,
+                        player.weaponClass,
                     ),
                 );
+                if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+                if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
                 player.lastRenderedBackpack = backpackTier;
             }
         });
@@ -972,23 +976,56 @@ const Game = {
             if (player.hpBarHolder) {
                 const showHp = this.gameMode === "endless" || (player.hp && player.hp < player.maxHp);
                 const hpVisualKey = showHp
-                    ? `show_${Math.round(player.hp || 0)}_${Math.round(player.maxHp || 100)}_${player.charLevel || 1}`
+                    ? `show_${Math.round(player.hp || 0)}_${Math.round(player.maxHp || 100)}`
                     : "hidden";
                 if (player.hpBarHolder.dataset.visualKey !== hpVisualKey) {
                     player.hpBarHolder.dataset.visualKey = hpVisualKey;
                     Dom.clear(player.hpBarHolder);
                     if (showHp) {
                         player.hpBarHolder.appendChild(
-                            Sprites.entityHpBar(player.hp, player.maxHp, 108, 10, `Lv.${player.charLevel || 1}`),
+                            Sprites.entityHpBar(player.hp, player.maxHp, 108, 10, ""),
                         );
                     }
                 }
             }
+            this.syncPlayerMetaBadge(player);
             if (player.feedback) {
                 const nextNotice = performance.now() < player.noticeUntil ? player.notice : "";
                 if (player.feedback.textContent !== nextNotice) player.feedback.textContent = nextNotice;
             }
         });
+    },
+
+    getPlayerShortClassLabel(player) {
+        const labels = {
+            "dual-sword": "Dua Pedang",
+            "shield-sword": "Pedang Perisai",
+            "great-sword": "Pedang Besar",
+            "spear-sword": "Pedang Tongkat",
+            archer: "Pemanah",
+        };
+        return (player && player.weaponClass && labels[player.weaponClass]) || "Ksatria";
+    },
+
+    createPlayerMetaBadgeElement(player) {
+        const label = `${this.getPlayerShortClassLabel(player)} Lv.${(player && player.charLevel) || 1}`;
+        return Dom.el("div", { className: "player-meta-badge-holder" }, [
+            Dom.el("span", { className: "player-meta-pill" }, label),
+        ]);
+    },
+
+    syncPlayerMetaBadge(player) {
+        if (!player || !player.metaBadgeHolder) return;
+        const shortClass = this.getPlayerShortClassLabel(player);
+        const charLevel = player.charLevel || 1;
+        const badgeKey = `${shortClass}_${charLevel}`;
+        if (player.metaBadgeHolder.dataset.visualKey !== badgeKey) {
+            player.metaBadgeHolder.dataset.visualKey = badgeKey;
+            Dom.clear(player.metaBadgeHolder);
+            player.metaBadgeHolder.appendChild(
+                Dom.el("span", { className: "player-meta-pill" }, `${shortClass} Lv.${charLevel}`),
+            );
+        }
     },
 
     formatTime(totalSeconds) {
@@ -1052,6 +1089,7 @@ const Game = {
             "aria-live": "polite",
         });
         const hpBarHolder = Dom.el("div", { className: "player-hp-bar-holder" });
+        const metaBadgeHolder = Dom.el("div", { className: "player-meta-badge-holder" });
         const hintBubble = Dom.el("div", {
             className: "player-hint-bubble",
             role: "status",
@@ -1063,6 +1101,7 @@ const Game = {
             style: "display: none;",
         });
         marker.appendChild(hpBarHolder);
+        marker.appendChild(metaBadgeHolder);
 
         const context = canvas.getContext("2d");
         if (!context) throw new Error("Canvas 2D tidak tersedia untuk arena Ksatria Kucing.");
@@ -1081,6 +1120,8 @@ const Game = {
         player.stage = stage;
         player.marker = marker;
         player.hpBarHolder = hpBarHolder;
+        player.metaBadgeHolder = metaBadgeHolder;
+        this.syncPlayerMetaBadge(player);
         player.hintBubble = hintBubble;
         player.exitArrow = exitArrow;
         player.canvas = canvas;
@@ -1260,31 +1301,23 @@ const Game = {
         const playerEnemies = this.getEnemies(player);
         const hasEnemiesInStage =
             this.gameMode === "endless" || this.difficultyStars >= 2 || (playerEnemies && playerEnemies.length > 0);
+        const dockLabel = Dom.el("span", { className: "dock-player-label" }, this.playerCount === 2 ? player.id : "Gerak");
+        const moveCluster = Dom.el("div", { className: "dock-move-cluster" }, [handle, dockLabel, stick]);
 
         if (this.gameMode === "endless") {
             dock.append(
-                handle,
-                Dom.el("span", { className: "dock-player-label" }, this.playerCount === 2 ? player.id : "Gerak"),
-                stick,
-                attackButton,
-                eatButton,
-                bagButton,
+                moveCluster,
+                Dom.el("div", { className: "dock-actions-group" }, [attackButton, eatButton, bagButton]),
             );
         } else if (hasEnemiesInStage) {
             dock.append(
-                handle,
-                Dom.el("span", { className: "dock-player-label" }, this.playerCount === 2 ? player.id : "Gerak"),
-                stick,
-                attackButton,
-                eatButton,
+                moveCluster,
+                Dom.el("div", { className: "dock-actions-group" }, [attackButton, eatButton]),
             );
         } else {
             dock.append(
-                handle,
-                Dom.el("span", { className: "dock-player-label" }, this.playerCount === 2 ? player.id : "Gerak"),
-                stick,
-                attackButton,
-                eatButton,
+                moveCluster,
+                Dom.el("div", { className: "dock-actions-group" }, [attackButton, eatButton]),
             );
         }
         return dock;
@@ -1318,6 +1351,9 @@ const Game = {
                 if (stick) stick.style.display = "flex";
                 if (label) label.style.display = "";
                 if (bagBtn) bagBtn.style.display = this.gameMode === "endless" ? "inline-flex" : "none";
+            }
+            if (typeof player.reclampDock === "function") {
+                player.reclampDock();
             }
         });
     },
@@ -1785,7 +1821,6 @@ const Game = {
                 player.hp = Math.max(0, (player.hp || 100) - pDmg);
                 this.addCombatPopup(player.x, player.y, "playerDamage", pDmg, player.id);
                 AudioManager.playEnemyHit();
-                this.showPlayerNotice(player, `Efek Racun -${pDmg} HP!`);
                 if (player.hp === 0) {
                     this.handlePlayerDefeated(player);
                     return;
@@ -1868,6 +1903,7 @@ const Game = {
                     player.marker.appendChild(Sprites.weaponAttackVfx(player.weaponClass, player.attackFacing || player.facing, 38));
                 }
                 if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+                if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
             }
         } else {
             const state = moved ? "walk" : "idle";
@@ -1893,6 +1929,7 @@ const Game = {
                     Sprites.catKnight(player.color, state, 38, player.facing, backpack, frameIndex, player.weaponClass),
                 );
                 if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+                if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
             }
         }
 
@@ -2011,13 +2048,11 @@ const Game = {
 
         // Status effect checks on attack
         if (player.paralyzeUntil > now) {
-            this.showPlayerNotice(player, "Lumpuh! Tidak bisa bergerak atau menyerang!");
             AudioManager.playBump();
             return;
         }
 
         if (player.dizzyUntil > now && Math.random() < 0.5) {
-            this.showPlayerNotice(player, "Pusing! Serangan meleset tidak tepat sasaran!");
             AudioManager.playSwordSwing();
             return;
         }
@@ -2106,6 +2141,7 @@ const Game = {
             player.marker.appendChild(Sprites.weaponAttackVfx(player.weaponClass, player.attackFacing, 38, dynamicStrikeDist));
         }
         if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+        if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
 
         setTimeout(() => {
             player.isAttacking = false;
@@ -2116,11 +2152,11 @@ const Game = {
                 player.lastRenderedFrame = 0;
                 player.marker.appendChild(Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass));
                 if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+                if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
             }
         }, attackDuration);
 
         if (attackBlocked) {
-            this.showPlayerNotice(player, "Ada dinding di depan!");
             return;
         }
 
@@ -2146,8 +2182,6 @@ const Game = {
             const kbY = enemy.y + (kbDirY / kbLen) * 22;
             if (this.canOccupy(targetMaze, kbX, enemy.y)) enemy.x = kbX;
             if (this.canOccupy(targetMaze, enemy.x, kbY)) enemy.y = kbY;
-
-            this.showPlayerNotice(player, `Tebasan kena! -${damage} HP!`);
 
             if (enemy.hp === 0) {
                 this.defeatEnemy(enemy, player);
@@ -2244,6 +2278,7 @@ const Game = {
                 break;
             }
         }
+        this.syncPlayerMetaBadge(player);
         this.saveCurrentEndlessSession();
     },
 
@@ -2359,6 +2394,7 @@ const Game = {
         AudioManager.playLevelUp();
         this.showPlayerNotice(player, `Ksatria berevolusi menjadi ${evo.name}!`);
         this.saveCurrentEndlessSession();
+        this.syncPlayerMetaBadge(player);
         this.updateStats();
         if (player.marker) {
             Dom.clear(player.marker);
@@ -2367,6 +2403,7 @@ const Game = {
                 Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass),
             );
             if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
+            if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
         }
     },
 
@@ -2475,9 +2512,13 @@ const Game = {
         const difficulty = Math.max(1, Math.min(5, Number(this.difficultyStars) || 1));
         if (Math.random() >= this.ITEM_DROP_CHANCE_BY_DIFFICULTY[difficulty - 1]) return;
 
+        const isEndless = this.gameMode === "endless";
         const possibleDrops = Object.values(GameData.ITEM_CATALOG).filter(
             item =>
-                item.dropWeight > 0 && item.id !== "buah-apel" && (item.id !== "bunga-kebangkitan" || this.coopMode),
+                item.dropWeight > 0 &&
+                item.id !== "buah-apel" &&
+                (item.id !== "bunga-kebangkitan" || (this.coopMode && isEndless)) &&
+                (item.id !== "kantong-rimba" || isEndless),
         );
         const totalWeight = possibleDrops.reduce((sum, item) => sum + item.dropWeight, 0);
         let dropRoll = Math.random() * totalWeight;
@@ -2488,7 +2529,7 @@ const Game = {
             }) || possibleDrops[possibleDrops.length - 1];
 
         const bag = this.coopMode ? this.sharedBag : player.bag;
-        if (!bag) {
+        if (isEndless && !bag) {
             console.error("Ksatria Kucing: inventaris tidak tersedia untuk drop.");
             return;
         }
@@ -2873,19 +2914,14 @@ const Game = {
         player.viewport.appendChild(backdrop);
     },
 
-    useBagItem(player, itemId) {
-        const bag = this.coopMode ? this.sharedBag : player.bag;
-        if (!bag || !bag[itemId] || bag[itemId] <= 0) return;
+    applyItemEffect(player, itemId) {
+        if (!player) return false;
         const spec = GameData.ITEM_CATALOG[itemId];
-        if (!spec) return;
+        if (!spec) return false;
 
         const now = performance.now();
 
         if (spec.type === "food") {
-            bag[itemId] -= 1;
-            if (itemId === "buah-apel") {
-                player.fruit = Math.max(0, player.fruit - 1);
-            }
             const energyBefore = player.energy;
             const hpBefore = player.hp || 100;
             player.energy = Math.min(player.maxEnergy, player.energy + (spec.healEnergy || 35));
@@ -2894,9 +2930,10 @@ const Game = {
             this.addCombatPopup(player.x, player.y, "hp", player.hp - hpBefore, player.id);
             AudioManager.playAppleEat();
             this.showPlayerNotice(player, `Menikmati ${spec.name}! +${spec.healEnergy} Energi & +${spec.healHp} HP!`);
-            this.updateStats();
-        } else if (spec.type === "permanent") {
-            bag[itemId] -= 1;
+            return true;
+        }
+
+        if (spec.type === "permanent") {
             AudioManager.playBuffApply();
             if (spec.permanentType === "speed") {
                 player.bonusStats.speed = (player.bonusStats.speed || 0) + 0.15;
@@ -2906,9 +2943,10 @@ const Game = {
                 else player.bagCapacityBonus = (player.bagCapacityBonus || 0) + 4;
                 this.showPlayerNotice(player, `${spec.name} aktif! Kapasitas tas bertambah 4 selama sesi ini.`);
             }
-            this.updateStats();
-        } else if (spec.type === "buff") {
-            bag[itemId] -= 1;
+            return true;
+        }
+
+        if (spec.type === "buff") {
             if (spec.buffType === "atk") {
                 player.activeBuffs.atkUntil = now + spec.duration * 1000;
             } else if (spec.buffType === "def") {
@@ -2918,8 +2956,10 @@ const Game = {
             }
             AudioManager.playBuffApply();
             this.showPlayerNotice(player, `Efek ${spec.name} aktif selama ${spec.duration} detik!`);
-        } else if (spec.type === "debuff") {
-            bag[itemId] -= 1;
+            return true;
+        }
+
+        if (spec.type === "debuff") {
             AudioManager.playDebuffApply();
             let affected = 0;
             this.getEnemies(player).forEach(enemy => {
@@ -2934,30 +2974,47 @@ const Game = {
                 }
             });
             this.showPlayerNotice(player, `Menaburkan ${spec.name}! ${affected} musuh terkena dampak!`);
-        } else if (spec.type === "revive") {
-            if (this.coopMode) {
-                const otherId = player.id === "P1" ? "P2" : "P1";
-                const other = this.Players[otherId];
-                if (other && other.isDowned) {
-                    const dist = Math.hypot(other.x - player.x, other.y - player.y);
-                    if (dist <= 75) {
-                        bag[itemId] -= 1;
-                        other.isDowned = false;
-                        other.depleted = false;
-                        other.hp = Math.round(other.maxHp * 0.6);
-                        other.energy = Math.round(other.maxEnergy * 0.6);
-                        AudioManager.playLevelUp();
-                        this.showPlayerNotice(player, `Ksatria ${otherId} berhasil dibangkitkan!`);
-                        this.showPlayerNotice(other, `Dibangkitkan oleh ${player.id}!`);
-                        this.updateStats();
-                    } else {
-                        this.showPlayerNotice(player, `Dekati ksatria ${otherId} untuk menolong!`);
+            return true;
+        }
+
+        if (spec.type === "revive" && this.coopMode) {
+            const otherId = player.id === "P1" ? "P2" : "P1";
+            const other = this.Players[otherId];
+            if (other && other.isDowned) {
+                const dist = Math.hypot(other.x - player.x, other.y - player.y);
+                if (dist <= 75) {
+                    other.isDowned = false;
+                    other.depleted = false;
+                    other.hp = Math.round(other.maxHp * 0.6);
+                    other.energy = Math.round(other.maxEnergy * 0.6);
+                    if (other.retryOverlay) {
+                        other.retryOverlay.remove();
+                        other.retryOverlay = null;
                     }
-                } else {
-                    this.showPlayerNotice(player, "Rekan ksatria dalam kondisi prima!");
+                    AudioManager.playLevelUp();
+                    this.showPlayerNotice(player, `Ksatria ${otherId} berhasil dibangkitkan!`);
+                    this.showPlayerNotice(other, `Dibangkitkan oleh ${player.id}!`);
+                    this.syncTwoPlayerFaintOverlays();
+                    return true;
                 }
+                this.showPlayerNotice(player, `Dekati ksatria ${otherId} untuk menolong!`);
+            } else {
+                this.showPlayerNotice(player, "Rekan ksatria dalam kondisi prima!");
             }
         }
+        return false;
+    },
+
+    useBagItem(player, itemId) {
+        const bag = this.coopMode ? this.sharedBag : player.bag;
+        if (!bag || !bag[itemId] || bag[itemId] <= 0) return;
+        const applied = this.applyItemEffect(player, itemId);
+        if (!applied) return;
+        bag[itemId] -= 1;
+        if (itemId === "buah-apel") {
+            player.fruit = Math.max(0, player.fruit - 1);
+        }
+        this.updateStats();
     },
 
     hasLineOfSight(maze, x1, y1, x2, y2) {
@@ -3312,7 +3369,6 @@ const Game = {
         // Check parry chance (Shield Knight 35% parry)
         if (player.parryChance && Math.random() < player.parryChance) {
             AudioManager.playSwordSwing();
-            this.showPlayerNotice(player, `TANGKIS! Kemampuan musuh (${ability.name}) berhasil ditangkis!`);
             return;
         }
 
@@ -3321,26 +3377,20 @@ const Game = {
         const abilityDmg = Math.max(3, Math.round(enemy.atk * 0.85) - def);
         player.hp = Math.max(0, (player.hp || 100) - abilityDmg);
         this.addCombatPopup(player.x, player.y, "playerDamage", abilityDmg, player.id);
-        this.showPlayerNotice(player, `${ability.name}! -${abilityDmg} HP!`);
 
         if (player.viewport) {
             player.viewport.classList.add("hit-shake");
             setTimeout(() => player.viewport.classList.remove("hit-shake"), 300);
         }
 
-        if (player.statusImmune) {
-            this.showPlayerNotice(player, "Kebal Efek! Status negatif tertangkis oleh perisai!");
-        } else {
+        if (!player.statusImmune) {
             const now = performance.now();
             if (ability.effect === "root") {
                 player.rootUntil = now + ((ability.duration || 2.2) * 1000);
-                this.showPlayerNotice(player, "Kaki terikat lendir! Tidak bisa melangkah!");
             } else if (ability.effect === "dizzy") {
                 player.dizzyUntil = now + ((ability.duration || 3.5) * 1000);
-                this.showPlayerNotice(player, "Kena lemparan batu! Pusing, serangan meleset!");
             } else if (ability.effect === "paralyze") {
                 player.paralyzeUntil = now + ((ability.duration || 2.0) * 1000);
-                this.showPlayerNotice(player, "Lumpuh total! Tidak bisa bergerak atau menyerang!");
             }
         }
 
@@ -3355,7 +3405,6 @@ const Game = {
         // Check parry chance (Shield Knight 35% parry)
         if (player.parryChance && Math.random() < player.parryChance) {
             AudioManager.playSwordSwing();
-            this.showPlayerNotice(player, "TANGKIS! Serangan musuh berhasil ditangkis perisai!");
             return;
         }
 
@@ -3365,33 +3414,25 @@ const Game = {
         player.hp = Math.max(0, (player.hp || 100) - damage);
         this.addCombatPopup(player.x, player.y, "playerDamage", damage, player.id);
         AudioManager.playEnemyHit();
-        this.showPlayerNotice(player, `Kena serangan -${damage} HP!`);
 
         // Apply unique enemy attack effects (from evoStage >= 2)
-        if (enemy.attackEffect) {
-            if (player.statusImmune) {
-                this.showPlayerNotice(player, "Kebal Efek! Status serangan musuh tertangkis!");
-            } else {
-                const now = performance.now();
-                if (enemy.attackEffect.type === "slow_attack") {
-                    player.slowAttackUntil = now + ((enemy.attackEffect.duration || 4.0) * 1000);
-                    this.showPlayerNotice(player, "Lendir memperlambat ayunan pedang!");
-                } else if (enemy.attackEffect.type === "poison") {
-                    player.poisonTicks = Math.max(player.poisonTicks || 0, Math.round(enemy.attackEffect.duration || 4));
-                    player.poisonDps = enemy.attackEffect.dps || 2;
-                    player.poisonTimer = 0;
-                    this.showPlayerNotice(player, "Terkena racun goblin! HP berkurang bertahap!");
-                } else if (enemy.attackEffect.type === "knockback") {
-                    const kbDirX = player.x - enemy.x;
-                    const kbDirY = player.y - enemy.y;
-                    const kbLen = Math.hypot(kbDirX, kbDirY) || 1;
-                    const kbDist = (enemy.attackEffect.distance || 1) * 42;
-                    const kbX = player.x + (kbDirX / kbLen) * kbDist;
-                    const kbY = player.y + (kbDirY / kbLen) * kbDist;
-                    if (this.canOccupy(player.maze, kbX, player.y)) player.x = kbX;
-                    if (this.canOccupy(player.maze, player.x, kbY)) player.y = kbY;
-                    this.showPlayerNotice(player, "Terlempar ke belakang oleh hantaman golem!");
-                }
+        if (enemy.attackEffect && !player.statusImmune) {
+            const now = performance.now();
+            if (enemy.attackEffect.type === "slow_attack") {
+                player.slowAttackUntil = now + ((enemy.attackEffect.duration || 4.0) * 1000);
+            } else if (enemy.attackEffect.type === "poison") {
+                player.poisonTicks = Math.max(player.poisonTicks || 0, Math.round(enemy.attackEffect.duration || 4));
+                player.poisonDps = enemy.attackEffect.dps || 2;
+                player.poisonTimer = 0;
+            } else if (enemy.attackEffect.type === "knockback") {
+                const kbDirX = player.x - enemy.x;
+                const kbDirY = player.y - enemy.y;
+                const kbLen = Math.hypot(kbDirX, kbDirY) || 1;
+                const kbDist = (enemy.attackEffect.distance || 1) * 42;
+                const kbX = player.x + (kbDirX / kbLen) * kbDist;
+                const kbY = player.y + (kbDirY / kbLen) * kbDist;
+                if (this.canOccupy(player.maze, kbX, player.y)) player.x = kbX;
+                if (this.canOccupy(player.maze, player.x, kbY)) player.y = kbY;
             }
         }
 
@@ -3406,27 +3447,48 @@ const Game = {
     },
 
     handlePlayerDefeated(player) {
+        if (!player) return;
         this.closeBagOverlay(player);
         this.closeEndlessShop(player);
-        if (this.coopMode && this.gameMode === "endless") {
-            player.isDowned = true;
-            AudioManager.playLoseFanfare();
-            this.showPlayerNotice(player, "Ksatria terluka! Butuh Bunga Kebangkitan!");
-            const allDowned = Object.values(this.Players).every(p => p.isDowned || p.depleted);
-            if (allDowned) {
-                this.gameOverEndless(player, "Kedua ksatria telah terluka dan tak mampu melanjutkan!");
+        if (this.playerCount === 2) {
+            if (player.depleted && player.isDowned) {
+                this.syncTwoPlayerFaintOverlays();
+                return;
             }
-        } else if (this.gameMode === "endless") {
-            this.gameOverEndless(player, `Ksatria ${player.id} terkalahkan oleh serangan musuh rimba!`);
-        } else if (this.playerCount === 2 && !this.coopMode) {
             player.depleted = true;
-            const other = this.Players[player.id === "P1" ? "P2" : "P1"];
-            this.showGameOverStatsScreen({
-                result: player.id === "P1" ? "defeat" : "victory",
-                title: "Pertarungan Versus Selesai!",
-                subtitle: `Ksatria ${player.id} tumbang! Ksatria ${other ? other.id : "Lawan"} memenangkan pertarungan!`,
-                reason: `Ksatria ${player.id} HP Habis`,
-            });
+            player.isDowned = true;
+            player.nearMerchant = false;
+            player.nearSavePortal = false;
+            player.touchMovePointerId = null;
+            player.lastTouchPos = null;
+            if (player.merchantButton) player.merchantButton.style.display = "none";
+            if (player.savePortalButton) player.savePortalButton.style.display = "none";
+            player.keys.clear();
+            player.input = { x: 0, y: 0 };
+            AudioManager.playLoseFanfare();
+            const allFainted = this.areAllPlayersFainted();
+            if (this.coopMode && this.gameMode === "endless" && !allFainted) {
+                this.showPlayerNotice(player, "Ksatria terluka! Butuh Bunga Kebangkitan!");
+            }
+            if (player.isCpu && !this.coopMode && this.gameMode !== "endless" && !allFainted) {
+                const token = this.sessionToken;
+                const timer = window.setTimeout(() => {
+                    if (
+                        this.isPlaying &&
+                        this.sessionToken === token &&
+                        player.depleted &&
+                        !this.areAllPlayersFainted()
+                    ) {
+                        this.retryPlayer(player.id);
+                    }
+                }, 1200);
+                player.respawnTimers.push(timer);
+            }
+            this.syncTwoPlayerFaintOverlays();
+            return;
+        }
+        if (this.gameMode === "endless") {
+            this.gameOverEndless(player, `Ksatria ${player.id} terkalahkan oleh serangan musuh rimba!`);
         } else {
             this.showGameOverStatsScreen({
                 result: "defeat",
@@ -3470,6 +3532,16 @@ const Game = {
         });
     },
 
+    getEnemyTierColorFilter(enemy) {
+        const tier = Math.max(1, Math.min(5, Number((enemy && (enemy.cycleTier || enemy.stageTier)) || 1)));
+        const hasTint = Boolean(enemy && enemy.tintVariant);
+        if (tier === 2) return "sepia(0.28) hue-rotate(65deg) saturate(1.42) brightness(1.05)";
+        if (tier === 3) return "sepia(0.32) hue-rotate(155deg) saturate(1.5) brightness(1.06)";
+        if (tier === 4) return "sepia(0.35) hue-rotate(235deg) saturate(1.55) brightness(1.05)";
+        if (tier >= 5) return "sepia(0.45) hue-rotate(-25deg) saturate(1.75) brightness(1.12) contrast(1.06)";
+        return hasTint ? "hue-rotate(14deg) saturate(1.16) brightness(1.04)" : "none";
+    },
+
     drawEnemies(context, player) {
         const enemyList = this.getEnemies(player);
         if (!enemyList || !enemyList.length) return;
@@ -3505,7 +3577,7 @@ const Game = {
             const scale = enemy.renderScale || 1.0;
             const sz = 42 * scale;
             const spriteImg = this.getEnemySpriteImage(enemy.type, enemy.state || "idle", enemy.facing || "down", enemy.evoStage || 0);
-            context.filter = enemy.tintVariant ? "hue-rotate(10deg) saturate(1.12)" : "none";
+            context.filter = this.getEnemyTierColorFilter(enemy);
             if (spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0) {
                 context.drawImage(spriteImg, -sz / 2, -sz / 2, sz, sz);
             } else {
@@ -3522,13 +3594,6 @@ const Game = {
             context.fillRect(-barW / 2, -26 * scale, barW, barH);
             context.fillStyle = hpRatio > 0.5 ? "#22c55e" : hpRatio > 0.25 ? "#eab308" : "#ef4444";
             context.fillRect(-barW / 2, -26 * scale, barW * hpRatio, barH);
-
-            // Tier badge text [T0], [T1], etc.
-            context.font = "bold 8px sans-serif";
-            context.fillStyle = "#fde047";
-            context.textAlign = "center";
-            const dispTier = enemy.cycleTier || (enemy.stageTier || 0);
-            context.fillText(`[T${dispTier}]`, 0, -28 * scale);
 
             if (enemy.sleepUntil > performance.now()) {
                 context.font = "bold 10px monospace";
@@ -3636,7 +3701,7 @@ const Game = {
         const otherFrame = other.isAttacking ? (other.lastRenderedAttackFrame || 0) : (other.lastRenderedFrame || 0);
         const facing = other.isAttacking ? (other.attackFacing || other.facing) : other.facing;
 
-        const visualKey = `${other.color}_${otherState}_${facing}_${otherBackpack}_${otherFrame}_${other.weaponClass}_${other.isDowned}_${Math.round(other.hp || 100)}_${other.maxHp || 100}`;
+        const visualKey = `${other.color}_${otherState}_${facing}_${otherBackpack}_${otherFrame}_${other.weaponClass}_${other.isDowned}_${Math.round(other.hp || 100)}_${other.maxHp || 100}_${other.charLevel || 1}`;
         if (player.partnerMarker.dataset.visualKey !== visualKey) {
             player.partnerMarker.dataset.visualKey = visualKey;
             Dom.clear(player.partnerMarker);
@@ -3671,6 +3736,7 @@ const Game = {
                 ),
             ]);
             player.partnerMarker.appendChild(hpBar);
+            player.partnerMarker.appendChild(this.createPlayerMetaBadgeElement(other));
 
             if (other.isDowned) {
                 player.partnerMarker.appendChild(
@@ -4648,25 +4714,33 @@ const Game = {
         const dropIndex = dropsList.findIndex(item => withinReach(item, 20));
         if (dropIndex >= 0) {
             const drop = dropsList[dropIndex];
-            const bag = this.coopMode ? this.sharedBag : player.bag;
             const spec = GameData.ITEM_CATALOG[drop.itemId];
-            if (bag && spec) {
-                const totalBagItems = Object.entries(bag)
-                    .filter(([k]) => k !== "buah-apel")
-                    .reduce((sum, [, count]) => sum + count, 0);
-                if (totalBagItems >= this.getBagCapacity(player)) {
-                    const now = performance.now();
-                    if (now - (player.lastFullBagNoticeAt || 0) >= 1800) {
-                        player.lastFullBagNoticeAt = now;
-                        this.showPlayerNotice(player, `Tas penuh! ${spec.name} tetap di arena.`);
-                    }
-                } else {
+            if (spec) {
+                if (this.gameMode !== "endless") {
                     dropsList.splice(dropIndex, 1);
-                    bag[drop.itemId] = (bag[drop.itemId] || 0) + 1;
-                    AudioManager.playBuffApply();
-                    this.showPlayerNotice(player, `Dapat ${spec.name}!`);
+                    this.applyItemEffect(player, drop.itemId);
                     this.updateStats();
-                    this.saveCurrentEndlessSession();
+                } else {
+                    const bag = this.coopMode ? this.sharedBag : player.bag;
+                    if (bag) {
+                        const totalBagItems = Object.entries(bag)
+                            .filter(([k]) => k !== "buah-apel")
+                            .reduce((sum, [, count]) => sum + count, 0);
+                        if (totalBagItems >= this.getBagCapacity(player)) {
+                            const now = performance.now();
+                            if (now - (player.lastFullBagNoticeAt || 0) >= 1800) {
+                                player.lastFullBagNoticeAt = now;
+                                this.showPlayerNotice(player, `Tas penuh! ${spec.name} tetap di arena.`);
+                            }
+                        } else {
+                            dropsList.splice(dropIndex, 1);
+                            bag[drop.itemId] = (bag[drop.itemId] || 0) + 1;
+                            AudioManager.playBuffApply();
+                            this.showPlayerNotice(player, `Dapat ${spec.name}!`);
+                            this.updateStats();
+                            this.saveCurrentEndlessSession();
+                        }
+                    }
                 }
             }
         }
@@ -5127,6 +5201,10 @@ const Game = {
                 if (p.savePortalButton) p.savePortalButton.style.display = "none";
                 this.closeBagOverlay(p);
                 this.closeEndlessShop(p);
+                if (p.retryOverlay) {
+                    p.retryOverlay.remove();
+                    p.retryOverlay = null;
+                }
                 if (p.viewport) p.viewport.classList.add("level-transition");
             });
         } else {
@@ -5275,8 +5353,106 @@ const Game = {
         }
     },
 
+    isPlayerFainted(player) {
+        return Boolean(player && (player.depleted || player.isDowned));
+    },
+
+    areAllPlayersFainted() {
+        const players = Object.values(this.Players).filter(Boolean);
+        return players.length > 0 && players.every(p => this.isPlayerFainted(p));
+    },
+
+    syncTwoPlayerFaintOverlays() {
+        if (this.playerCount !== 2) return;
+        const allFainted = this.areAllPlayersFainted();
+        Object.values(this.Players).forEach(p => {
+            if (!p) return;
+            const fainted = this.isPlayerFainted(p);
+            if (!fainted) {
+                if (p.retryOverlay) {
+                    p.retryOverlay.remove();
+                    p.retryOverlay = null;
+                }
+                return;
+            }
+            if (p.isCpu || !p.viewport) return;
+
+            if (!p.retryOverlay) {
+                p.retryOverlay = Dom.el("div", { className: "player-retry-overlay" });
+                p.viewport.appendChild(p.retryOverlay);
+            }
+            Dom.clear(p.retryOverlay);
+
+            const tiredTitle = allFainted
+                ? "Kedua Ksatria Pingsan!"
+                : this.gameMode === "endless"
+                  ? `Ksatria ${p.id} Terluka!`
+                  : `${p.hp === 0 && p.energy > 0 ? "HP" : "Energi"} ${p.id} habis`;
+
+            const subtitleText =
+                this.gameMode === "endless"
+                    ? allFainted
+                        ? "Kedua ksatria pingsan. Tekan Lihat Statistik untuk melihat hasil akhir."
+                        : this.coopMode
+                          ? "Butuh Bunga Kebangkitan dari rekan!"
+                          : "Menunggu ksatria lain..."
+                    : allFainted
+                      ? "Kedua pemain pingsan bersamaan. Pilih Ulangi level atau Lihat Statistik."
+                      : "Rekan masih bertualang. Ulangi level atau tunggu rekan.";
+
+            const actionRow = Dom.el("div", { className: "retry-actions-row" });
+            if (this.gameMode !== "endless") {
+                const retryBtn = Dom.el(
+                    "button",
+                    {
+                        className: "btn btn-primary",
+                        type: "button",
+                    },
+                    "Ulangi level",
+                );
+                this.bindFastTap(retryBtn, () => this.retryPlayer(p.id), { dedupeMs: 320 });
+                actionRow.appendChild(retryBtn);
+            }
+
+            if (allFainted) {
+                const statsBtn = Dom.el(
+                    "button",
+                    {
+                        className: "btn btn-outline",
+                        type: "button",
+                    },
+                    "Lihat Statistik",
+                );
+                this.bindFastTap(
+                    statsBtn,
+                    () => {
+                        if (this.gameMode === "endless") {
+                            this.gameOverEndless(p, "Kedua ksatria telah pingsan dan tak mampu melanjutkan!");
+                        } else {
+                            this.showGameOverStatsScreen({
+                                result: "defeat",
+                                title: "Kedua Ksatria Pingsan!",
+                                subtitle: `Kedua ksatria tumbang bersamaan di Level ${p.level}.`,
+                                reason: "Kedua Pemain Pingsan",
+                            });
+                        }
+                    },
+                    { dedupeMs: 320 },
+                );
+                actionRow.appendChild(statsBtn);
+            }
+
+            p.retryOverlay.append(
+                Sprites.catKnight(p.color, "tired", 64, "down", this.getBackpackTier(), 0, p.weaponClass),
+                Dom.el("strong", {}, tiredTitle),
+                Dom.el("p", { className: "retry-overlay-sub" }, subtitleText),
+                actionRow,
+            );
+        });
+    },
+
     depletePlayer(player) {
-        if (player.depleted) return;
+        if (!player || player.depleted) return;
         player.depleted = true;
         player.nearMerchant = false;
         player.nearSavePortal = false;
@@ -5296,10 +5472,7 @@ const Game = {
             return;
         }
 
-        const allDepleted = Object.values(this.Players).every(p => p.depleted);
-        const isSingleHuman = this.playerCount === 1 || (this.playerCount === 2 && !player.isCpu && this.Players.P2.isCpu);
-
-        if (allDepleted || isSingleHuman) {
+        if (this.playerCount === 1) {
             this.showGameOverStatsScreen({
                 result: "defeat",
                 title: "Energi Ksatria Habis!",
@@ -5309,59 +5482,28 @@ const Game = {
             return;
         }
 
+        const allFainted = this.areAllPlayersFainted();
         if (player.isCpu) {
-            if (this.coopMode) {
+            if (!this.coopMode && !allFainted) {
+                const token = this.sessionToken;
+                this.showPlayerNotice(player, `Energi ${player.id} (CPU) habis, mengulang stage...`);
+                const timer = window.setTimeout(() => {
+                    if (
+                        this.isPlaying &&
+                        this.sessionToken === token &&
+                        player.depleted &&
+                        !this.areAllPlayersFainted()
+                    ) {
+                        this.retryPlayer(player.id);
+                    }
+                }, 1200);
+                player.respawnTimers.push(timer);
+            } else {
                 this.showPlayerNotice(player, `Energi ${player.id} (CPU) habis!`);
-                return;
             }
-            const token = this.sessionToken;
-            this.showPlayerNotice(player, `Energi ${player.id} (CPU) habis, mengulang stage...`);
-            const timer = window.setTimeout(() => {
-                if (this.isPlaying && this.sessionToken === token && player.depleted) {
-                    this.retryPlayer(player.id);
-                }
-            }, 1200);
-            player.respawnTimers.push(timer);
-            return;
         }
 
-        const retryBtn = Dom.el(
-            "button",
-            {
-                className: "btn btn-primary",
-                type: "button",
-            },
-            "Ulangi level",
-        );
-        this.bindFastTap(retryBtn, () => this.retryPlayer(player.id), { dedupeMs: 320 });
-
-        const statsBtn = Dom.el(
-            "button",
-            {
-                className: "btn btn-outline",
-                type: "button",
-            },
-            "Lihat Statistik",
-        );
-        this.bindFastTap(
-            statsBtn,
-            () => {
-                this.showGameOverStatsScreen({
-                    result: "defeat",
-                    title: "Sesi Permainan Selesai",
-                    subtitle: `Ksatria ${player.id} memilih mengakhiri petualangan di Level ${player.level}.`,
-                    reason: "Sesi Diakhiri",
-                });
-            },
-            { dedupeMs: 320 },
-        );
-
-        player.retryOverlay = Dom.el("div", { className: "player-retry-overlay" }, [
-            Sprites.catKnight(player.color, "tired", 64),
-            Dom.el("strong", {}, `Energi ${player.id} habis`),
-            Dom.el("div", { style: "display: flex; gap: 8px; margin-top: 10px;" }, [retryBtn, statsBtn]),
-        ]);
-        player.viewport.appendChild(player.retryOverlay);
+        this.syncTwoPlayerFaintOverlays();
     },
 
     retryPlayer(owner) {
@@ -5373,8 +5515,14 @@ const Game = {
             difficultyStars: this.difficultyStars,
         };
         if (this.coopMode) {
-            const retryLevel = player.level;
-            const nextMaze = GameData.generateThemedMaze(retryLevel, Math.floor(Math.random() * 0xffffffff), 30, mazeOpts);
+            const retryLevel = (this.sharedMaze && this.sharedMaze.level) || player.level || 1;
+            const stageSeed =
+                this.sharedMaze && this.sharedMaze.seed !== undefined
+                    ? this.sharedMaze.seed
+                    : player.maze && player.maze.seed !== undefined
+                      ? player.maze.seed
+                      : Math.floor(Math.random() * 0xffffffff);
+            const nextMaze = GameData.generateThemedMaze(retryLevel, stageSeed, 30, mazeOpts);
             this.sharedMaze = nextMaze;
             this.sharedBag = this.createEmptyBag();
             this.sharedBagCapacityBonus = 0;
@@ -5399,7 +5547,11 @@ const Game = {
                 }
             });
         } else {
-            player.maze = GameData.generateThemedMaze(player.level, Math.floor(Math.random() * 0xffffffff), 30, mazeOpts);
+            const retrySeed =
+                player.maze && player.maze.seed !== undefined
+                    ? player.maze.seed
+                    : Math.floor(Math.random() * 0xffffffff);
+            player.maze = GameData.generateThemedMaze(player.level, retrySeed, 30, mazeOpts);
             this.spawnEnemiesForStage(player.level, player.maze, player);
             this.resetPlayerAtLevel(player, true);
             if (player.canvas) {
@@ -5408,6 +5560,7 @@ const Game = {
                     `${player.maze.theme.name}, Level ${player.level}; kamera mengikuti ${player.id}`,
                 );
             }
+            this.syncTwoPlayerFaintOverlays();
         }
         this.updateStats();
     },

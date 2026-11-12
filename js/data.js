@@ -1258,7 +1258,8 @@ const GameData = {
             size += 4;
         }
         size = Math.min(52, Math.max(30, Math.floor(size)));
-        const rng = this.createRng((seed + level * 7919) >>> 0);
+        const normalizedSeed = seed >>> 0;
+        const rng = this.createRng((normalizedSeed + level * 7919) >>> 0);
         const total = size * size;
         const walkable = new Uint8Array(total);
         const rooms = [];
@@ -1994,6 +1995,7 @@ const GameData = {
         const theme = themes[Math.floor(rng() * themes.length)];
         const mazeResult = {
             level,
+            seed: normalizedSeed,
             title: `Level ${level}: ${theme.name}`,
             theme,
             gridSize: size,
