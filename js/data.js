@@ -827,7 +827,7 @@ const GameData = {
     },
 
     /**
-     * Enemy visuals progress through five Tier-5 milestones.
+     * Enemy visuals progress through three evolution milestones (5 tiers of 3 stages each).
      */
     ENEMY_EVOLUTION_STAGES: [
         {
@@ -838,150 +838,207 @@ const GameData = {
         },
         {
             stage: 1,
-            name: "Tier 5 I (Membesar)",
-            renderScale: 1.25,
-            spriteFolderSuffix: "",
-            statMult: 1.45,
+            name: "Evolusi 1",
+            renderScale: 1.08,
+            spriteFolderSuffix: "-evo1",
         },
         {
             stage: 2,
-            name: "Evolusi 1",
-            renderScale: 1.0,
-            spriteFolderSuffix: "-evo1",
-            statMult: 1.85,
-        },
-        {
-            stage: 3,
-            name: "Tier 5 III (Evolusi 1 Membesar)",
-            renderScale: 1.25,
-            spriteFolderSuffix: "-evo1",
-            statMult: 2.35,
-        },
-        {
-            stage: 4,
             name: "Evolusi 2",
-            renderScale: 1.0,
+            renderScale: 1.16,
             spriteFolderSuffix: "-evo2",
-            statMult: 2.9,
-        },
-        {
-            stage: 5,
-            name: "Tier 5 V (Evolusi 2 Membesar)",
-            renderScale: 1.25,
-            spriteFolderSuffix: "-evo2",
-            statMult: 3.2,
         },
     ],
 
-    /**
-     * Get scaled enemy stats and EXP yields progressive every 3 stages.
-     * In Endless Mode, every 5 tiers cycles back to Tier 1 while advancing evoStage through 5 milestones.
-     */
-    getScaledEnemy(enemyType, stageNumber = 1, difficultyStars = 1) {
-        const base = this.ENEMY_CATALOG[enemyType] || this.ENEMY_CATALOG["slime-rimba"];
-        const rawTier = Math.floor(Math.max(0, stageNumber - 1) / 3);
+    APP_VERSION: "2.11.0",
+    SAVE_SCHEMA_VERSION: 3,
+    PLAYER_EXP_BASE: 90,
+    PLAYER_EXP_GROWTH: 1.29,
+    ENEMY_TIER_STAGE_SPAN: 3,
+    _scaledEnemyCache: new Map(),
+
+    getEnemyTierInfo(stageNumber = 1) {
+        const stage = Math.max(1, Number(stageNumber) || 1);
+        const span = Math.max(1, this.ENEMY_TIER_STAGE_SPAN || 3);
+        const rawTier = Math.floor((stage - 1) / span);
         const cycleTier = (rawTier % 5) + 1;
-        const evoStage = Math.min(5, Math.floor(rawTier / 5));
-        const diffMult = 1 + (Math.max(1, Math.min(5, difficultyStars)) - 1) * 0.15;
+        const evoStage = Math.min(2, Math.floor(rawTier / 5));
+        const cycleLength = span * 5;
+        const isBossStage = stage >= cycleLength && stage % cycleLength === 0;
+        return {
+            rawTier,
+            cycleTier,
+            evoStage,
+            isBossStage,
+        };
+    },
 
-        // Base tier multiplier
-        let tierMult = 1 + rawTier * 0.28;
-        let atkBonus = rawTier * 3;
-        let defBonus = rawTier * 2;
-        let expMult = 1 + rawTier * 0.35;
-        let speedMult = 1.0;
-        let attackCooldownMult = 1.0;
+    buildEnemySpecialAbility(enemyType, evoStage, isBoss = false) {
+        const effectiveEvo = isBoss ? Math.max(1, evoStage) : evoStage;
+        if (effectiveEvo <= 0) return null;
 
-        const evoVisual = this.ENEMY_EVOLUTION_STAGES[evoStage];
-        const evolutionBase = evoStage === 0
-            ? { hp: base.baseHp, atk: base.baseAtk, def: base.baseDef }
-            : (() => {
-                  const checkpointRawTier = evoStage * 5 - 1;
-                  const checkpoint = this.getScaledEnemy(enemyType, checkpointRawTier * 3 + 1, difficultyStars);
-                  return { hp: checkpoint.maxHp, atk: checkpoint.atk, def: checkpoint.def };
-              })();
-        let renderScale = evoVisual.renderScale;
-        let attackEffect = null;
-        let specialAbility = null;
-
-        // Evolution scaling and mechanics
-        if (evoStage === 1) {
-            tierMult *= 1.15;
-            atkBonus += 4;
-            defBonus += 3;
-        } else if (evoStage === 2) {
-            tierMult *= 1.25;
+        if (effectiveEvo === 1) {
             if (enemyType === "slime-rimba") {
-                tierMult *= 1.45;
-                attackEffect = { type: "slow_attack", duration: 4.0, desc: "Memperlambat jeda serangan" };
-            } else if (enemyType === "goblin-pencuri") {
-                speedMult = 1.25;
-                attackCooldownMult = 0.78;
-                attackEffect = { type: "poison", dps: 2, duration: 4.0, desc: "Racun bertahap" };
-            } else if (enemyType === "golem-akar") {
-                defBonus = Math.round(defBonus * 1.5) + 6;
-                attackEffect = { type: "knockback", distance: 1, desc: "Terlempar ke belakang" };
-            }
-        } else if (evoStage === 3) {
-            tierMult *= 1.4;
-            if (enemyType === "slime-rimba") {
-                tierMult *= 1.6;
-                attackEffect = { type: "slow_attack", duration: 5.0, desc: "Memperlambat jeda serangan kuat" };
-            } else if (enemyType === "goblin-pencuri") {
-                speedMult = 1.32;
-                attackCooldownMult = 0.72;
-                attackEffect = { type: "poison", dps: 4, duration: 5.0, desc: "Racun kuat" };
-            } else if (enemyType === "golem-akar") {
-                defBonus = Math.round(defBonus * 1.75) + 9;
-                attackEffect = { type: "knockback", distance: 2, desc: "Terlempar 2 petak" };
-            }
-        } else if (evoStage >= 4) {
-            tierMult *= 1.6;
-            if (enemyType === "slime-rimba") {
-                tierMult *= 1.75;
-                attackEffect = { type: "slow_attack", duration: 5.0 };
-                specialAbility = {
+                return {
                     type: "wide_slam_root",
-                    name: "Lendir Pengikat",
-                    desc: "Serangan melebar & hentikan langkah sementara",
+                    name: "Hentakan Lendir",
+                    desc: "Serangan lendir melebar & memperlambat serangan ksatria",
                     area: "wide_3x2",
-                    effect: "root",
-                    duration: 2.2,
-                    cooldown: 5.0,
-                };
-            } else if (enemyType === "goblin-pencuri") {
-                speedMult = 1.35;
-                attackCooldownMult = 0.68;
-                attackEffect = { type: "poison", dps: 4, duration: 5.0 };
-                specialAbility = {
-                    type: "throw_rock_dizzy",
-                    name: "Lemparan Batu Pusing",
-                    desc: "Proyektil batu 3-10 grid & serangan pemain meleset",
-                    minRange: 3,
-                    maxRange: 10,
-                    effect: "dizzy",
+                    effect: "slow_attack",
                     duration: 3.5,
-                    cooldown: 5.5,
+                    cooldown: isBoss ? 4.6 : 5.8,
                 };
-            } else if (enemyType === "golem-akar") {
-                defBonus = Math.round(defBonus * 2.0) + 12;
-                attackEffect = { type: "knockback", distance: 2 };
-                specialAbility = {
+            }
+            if (enemyType === "goblin-pencuri") {
+                return {
+                    type: "throw_rock_dizzy",
+                    name: "Lemparan Batu",
+                    desc: "Proyektil batu jarak 2-8 grid",
+                    minRange: 2.2,
+                    maxRange: 8,
+                    effect: isBoss ? "dizzy" : "none",
+                    duration: isBoss ? 2.2 : 0,
+                    cooldown: isBoss ? 4.8 : 6.0,
+                };
+            }
+            if (enemyType === "golem-akar") {
+                return {
                     type: "root_thrust_paralyze",
-                    name: "Sulur Kelumpuhan",
-                    desc: "Sulur akar 3 grid lurus & pemain lumpuh total",
+                    name: "Serangan Sulur Akar",
+                    desc: "Menyerang lewat sulur akar hingga 3 grid lurus",
                     range: 3,
-                    effect: "paralyze",
-                    duration: 2.0,
-                    cooldown: 6.0,
+                    effect: "root",
+                    duration: isBoss ? 1.8 : 1.3,
+                    cooldown: isBoss ? 4.8 : 6.2,
                 };
             }
         }
 
-        const maxHp = Math.max(evolutionBase.hp, Math.round(base.baseHp * tierMult * diffMult));
-        const atk = Math.max(evolutionBase.atk, Math.round((base.baseAtk + atkBonus) * diffMult));
-        const def = Math.max(evolutionBase.def, Math.round((base.baseDef + defBonus) * diffMult));
-        return {
+        if (enemyType === "slime-rimba") {
+            return {
+                type: "wide_slam_root",
+                name: "Lendir Pengikat",
+                desc: "Serangan melebar & hentikan langkah sementara",
+                area: "wide_3x2",
+                effect: "root",
+                duration: isBoss ? 2.6 : 2.2,
+                cooldown: isBoss ? 4.2 : 5.0,
+            };
+        }
+        if (enemyType === "goblin-pencuri") {
+            return {
+                type: "throw_rock_dizzy",
+                name: "Lemparan Batu Pusing",
+                desc: "Proyektil batu 2-10 grid & serangan pemain meleset",
+                minRange: 2.2,
+                maxRange: 10,
+                effect: "dizzy",
+                duration: isBoss ? 4.0 : 3.5,
+                cooldown: isBoss ? 4.4 : 5.2,
+            };
+        }
+        if (enemyType === "golem-akar") {
+            return {
+                type: "root_thrust_paralyze",
+                name: "Sulur Kelumpuhan",
+                desc: "Sulur akar 3 grid lurus & pemain lumpuh total",
+                range: 3,
+                effect: "paralyze",
+                duration: isBoss ? 2.4 : 2.0,
+                cooldown: isBoss ? 4.6 : 5.6,
+            };
+        }
+        return null;
+    },
+
+    /**
+     * Get scaled enemy stats and EXP yields progressive every 3 stages.
+     * Each enemy specializes in two signature stats on tier and evolution jumps:
+     * - golem-akar: ATK & DEF
+     * - goblin-pencuri: HP & ATK
+     * - slime-rimba: HP & DEF
+     */
+    getScaledEnemy(enemyType, stageNumber = 1, difficultyStars = 1) {
+        const span = Math.max(1, this.ENEMY_TIER_STAGE_SPAN || 3);
+        const tierInfo = this.getEnemyTierInfo(stageNumber);
+        const rawTier = tierInfo.rawTier;
+        const cycleTier = tierInfo.cycleTier;
+        const evoStage = tierInfo.evoStage;
+        const clampedDiff = Math.max(1, Math.min(5, Number(difficultyStars) || 1));
+        const cacheKey = `${enemyType || "slime-rimba"}_${rawTier}_${clampedDiff}`;
+        if (this._scaledEnemyCache && this._scaledEnemyCache.has(cacheKey)) {
+            return { ...this._scaledEnemyCache.get(cacheKey) };
+        }
+
+        const base = this.ENEMY_CATALOG[enemyType] || this.ENEMY_CATALOG["slime-rimba"];
+        const diffMult = 1 + (clampedDiff - 1) * 0.15;
+        const evoVisual = this.ENEMY_EVOLUTION_STAGES[evoStage] || this.ENEMY_EVOLUTION_STAGES[0];
+        const evolutionBase = evoStage === 0
+            ? { hp: base.baseHp, atk: base.baseAtk, def: base.baseDef }
+            : (() => {
+                  const checkpointRawTier = evoStage * 5 - 1;
+                  const checkpoint = this.getScaledEnemy(enemyType, checkpointRawTier * span + 1, clampedDiff);
+                  return { hp: checkpoint.maxHp, atk: checkpoint.atk, def: checkpoint.def };
+              })();
+
+        const isGolem = enemyType === "golem-akar";
+        const isGoblin = enemyType === "goblin-pencuri";
+        const isSlime = enemyType === "slime-rimba";
+
+        const hpSignature = isGoblin || isSlime;
+        const atkSignature = isGolem || isGoblin;
+        const defSignature = isGolem || isSlime;
+
+        const extraCycle = Math.max(0, Math.floor(rawTier / 5) - 2);
+        const evoGenMult = (evoStage === 0 ? 1.0 : evoStage === 1 ? 1.38 : 1.9) * (1 + extraCycle * 0.22);
+        const evoSpecMult = (evoStage === 0 ? 1.0 : evoStage === 1 ? 1.72 : 2.68) * (1 + extraCycle * 0.28);
+
+        const hpTierMult = 1 + rawTier * (hpSignature ? 0.33 : 0.16);
+        const atkTierMult = 1 + rawTier * (atkSignature ? 0.34 : 0.16);
+        const defTierMult = 1 + rawTier * (defSignature ? 0.35 : 0.15);
+
+        const hpFlat = rawTier * (hpSignature ? 4.5 : 2.0);
+        const atkFlat = rawTier * (atkSignature ? 1.6 : 0.6);
+        const defFlat = rawTier * (defSignature ? 1.2 : 0.4);
+
+        const rawHp = (base.baseHp + hpFlat) * hpTierMult * (hpSignature ? evoSpecMult : evoGenMult) * diffMult;
+        const rawAtk = (base.baseAtk + atkFlat) * atkTierMult * (atkSignature ? evoSpecMult : evoGenMult) * diffMult;
+        const rawDef = (base.baseDef + defFlat) * defTierMult * (defSignature ? evoSpecMult : evoGenMult) * diffMult;
+
+        const maxHp = Math.max(evolutionBase.hp, Math.round(rawHp));
+        const atk = Math.max(evolutionBase.atk, Math.round(rawAtk));
+        const def = Math.max(evolutionBase.def, Math.round(rawDef));
+
+        const expMult = (1 + rawTier * 0.36) * (evoStage === 0 ? 1.0 : evoStage === 1 ? 1.45 : 2.1);
+        let speedMult = 1.0;
+        let attackCooldownMult = 1.0;
+        let attackEffect = null;
+
+        if (evoStage === 1) {
+            if (isSlime) {
+                attackEffect = { type: "slow_attack", duration: 3.5, desc: "Memperlambat jeda serangan" };
+            } else if (isGoblin) {
+                speedMult = 1.22;
+                attackCooldownMult = 0.8;
+                attackEffect = { type: "poison", dps: 2, duration: 3.5, desc: "Racun bertahap" };
+            } else if (isGolem) {
+                attackEffect = { type: "knockback", distance: 1, desc: "Terlempar ke belakang" };
+            }
+        } else if (evoStage >= 2) {
+            if (isSlime) {
+                attackEffect = { type: "slow_attack", duration: 5.0, desc: "Memperlambat jeda serangan kuat" };
+            } else if (isGoblin) {
+                speedMult = 1.35;
+                attackCooldownMult = 0.68;
+                attackEffect = { type: "poison", dps: 4, duration: 5.0, desc: "Racun kuat" };
+            } else if (isGolem) {
+                attackEffect = { type: "knockback", distance: 2, desc: "Terlempar 2 petak" };
+            }
+        }
+
+        const specialAbility = this.buildEnemySpecialAbility(enemyType, evoStage, false);
+        const renderScale = cycleTier === 5 ? Math.max(evoVisual.renderScale, 1.18) : evoVisual.renderScale;
+        const result = {
             type: enemyType,
             name: base.name,
             stageTier: rawTier,
@@ -994,7 +1051,7 @@ const GameData = {
             bonusAtk: atk - evolutionBase.atk,
             bonusDef: def - evolutionBase.def,
             renderScale,
-            tintVariant: evoStage === 1 || evoStage === 3 || evoStage === 5,
+            tintVariant: cycleTier === 5,
             maxHp,
             hp: maxHp,
             atk,
@@ -1005,6 +1062,36 @@ const GameData = {
             attackEffect,
             specialAbility,
             color: base.color,
+        };
+        if (this._scaledEnemyCache) {
+            this._scaledEnemyCache.set(cacheKey, result);
+        }
+        return { ...result };
+    },
+
+    getScaledBossEnemy(enemyType, stageNumber = 15, difficultyStars = 1) {
+        const scaled = this.getScaledEnemy(enemyType, stageNumber, difficultyStars);
+        const bossTitles = {
+            "slime-rimba": "Raja Slime Rimba",
+            "goblin-pencuri": "Kapten Goblin Batu",
+            "golem-akar": "Golem Akar Penjaga",
+        };
+        const bossHp = Math.round(scaled.maxHp * 2.8);
+        const bossAtk = Math.round(scaled.atk * 1.3);
+        const bossDef = Math.round(scaled.def * 1.25);
+        return {
+            ...scaled,
+            isBoss: true,
+            name: bossTitles[enemyType] || `Boss ${scaled.name}`,
+            maxHp: bossHp,
+            hp: bossHp,
+            atk: bossAtk,
+            def: bossDef,
+            exp: Math.round(scaled.exp * 3),
+            speed: scaled.speed * 1.08,
+            attackCooldownMult: Math.min(0.85, scaled.attackCooldownMult || 1),
+            renderScale: 1.55,
+            specialAbility: this.buildEnemySpecialAbility(enemyType, scaled.evoStage, true),
         };
     },
 
@@ -1088,37 +1175,94 @@ const GameData = {
     SESSION_SAVES_KEY: "ksatria_kucing_session_saves_v2",
     LEGACY_STORAGE_KEY: "ksatria_kucing_endless_saves_v1",
 
+    migrateSessionSlot(slotData) {
+        if (!slotData || typeof slotData !== "object") return null;
+        const stageNumber = Math.max(1, Number(slotData.stageNumber || slotData.stage) || 1);
+        const tierInfo = this.getEnemyTierInfo(stageNumber);
+        const sanitizePlayerState = pState => {
+            if (!pState || typeof pState !== "object") return pState;
+            return {
+                ...pState,
+                charLevel: Math.max(1, Number(pState.charLevel) || 1),
+                exp: Math.max(0, Number(pState.exp) || 0),
+                sessionCoins: Math.max(0, Number(pState.sessionCoins ?? slotData.coopSessionCoins ?? slotData.coins ?? 0) || 0),
+                items: Array.isArray(pState.items) ? pState.items : [],
+                upgrades: pState.upgrades && typeof pState.upgrades === "object" ? { ...pState.upgrades } : {},
+            };
+        };
+        return {
+            ...slotData,
+            schemaVersion: this.SAVE_SCHEMA_VERSION,
+            appVersion: this.APP_VERSION,
+            stageNumber,
+            difficultyStars: Math.min(5, Math.max(1, Number(slotData.difficultyStars) || 1)),
+            enemyCycleTier: tierInfo.cycleTier,
+            enemyEvoStage: tierInfo.evoStage,
+            enemyEvolutionStage: tierInfo.evoStage,
+            player1State: sanitizePlayerState(slotData.player1State),
+            player2State: slotData.player2State ? sanitizePlayerState(slotData.player2State) : null,
+        };
+    },
+
     getSessionSaves() {
+        const emptySaves = () => ({
+            solo: [null, null, null],
+            versus: [null, null, null],
+            coop: [null, null, null],
+        });
         try {
-            const raw = localStorage.getItem(this.SESSION_SAVES_KEY) || localStorage.getItem(this.LEGACY_STORAGE_KEY);
+            const primaryRaw = localStorage.getItem(this.SESSION_SAVES_KEY);
+            const raw = primaryRaw || localStorage.getItem(this.LEGACY_STORAGE_KEY);
             if (raw) {
                 const parsed = JSON.parse(raw);
                 if (parsed && typeof parsed === "object") {
-                    return {
-                        solo: Array.isArray(parsed.solo) ? parsed.solo : [null, null, null],
-                        versus: Array.isArray(parsed.versus) ? parsed.versus : [null, null, null],
-                        coop: Array.isArray(parsed.coop) ? parsed.coop : [null, null, null],
+                    let needsPersist = !primaryRaw;
+                    const normalizeCategory = list => {
+                        const arr = Array.isArray(list) ? list.slice(0, 3) : [null, null, null];
+                        while (arr.length < 3) arr.push(null);
+                        return arr.map(slot => {
+                            if (!slot || typeof slot !== "object") return null;
+                            if ((Number(slot.schemaVersion) || 0) < this.SAVE_SCHEMA_VERSION) {
+                                needsPersist = true;
+                            }
+                            return this.migrateSessionSlot(slot);
+                        });
                     };
+                    const migrated = {
+                        schemaVersion: this.SAVE_SCHEMA_VERSION,
+                        solo: normalizeCategory(parsed.solo),
+                        versus: normalizeCategory(parsed.versus),
+                        coop: normalizeCategory(parsed.coop),
+                    };
+                    if (needsPersist) {
+                        try {
+                            localStorage.setItem(this.SESSION_SAVES_KEY, JSON.stringify(migrated));
+                        } catch (persistErr) {
+                            console.warn("Gagal menyimpan hasil migrasi save slots:", persistErr);
+                        }
+                    }
+                    return migrated;
                 }
             }
         } catch (e) {
             console.warn("Gagal membaca save slots sesi:", e);
         }
-        return {
-            solo: [null, null, null],
-            versus: [null, null, null],
-            coop: [null, null, null],
-        };
+        return emptySaves();
     },
 
     saveSessionSlot(category, slotIndex, slotData) {
         const all = this.getSessionSaves();
         const catKey = category === "versus" ? "versus" : category === "coop" ? "coop" : "solo";
         const idx = Math.max(0, Math.min(2, Number(slotIndex) || 0));
-        all[catKey][idx] = {
+        const migratedSlot = this.migrateSessionSlot({
             ...slotData,
             slotIndex: idx,
             category: catKey,
+        });
+        all[catKey][idx] = {
+            ...migratedSlot,
+            schemaVersion: this.SAVE_SCHEMA_VERSION,
+            appVersion: this.APP_VERSION,
             savedAt: Date.now(),
             savedAtLabel: new Date().toLocaleDateString("id-ID", {
                 day: "numeric",
@@ -1128,6 +1272,7 @@ const GameData = {
                 minute: "2-digit",
             }),
         };
+        all.schemaVersion = this.SAVE_SCHEMA_VERSION;
         try {
             localStorage.setItem(this.SESSION_SAVES_KEY, JSON.stringify(all));
             return true;
@@ -1264,8 +1409,8 @@ const GameData = {
         const walkable = new Uint8Array(total);
         const rooms = [];
         const carveRoom = (cx, cy, width, height) => {
-            const x = Math.max(1, Math.min(size - width - 1, cx - Math.floor(width / 2)));
-            const y = Math.max(1, Math.min(size - height - 1, cy - Math.floor(height / 2)));
+            const x = Math.max(2, Math.min(size - width - 2, cx - Math.floor(width / 2)));
+            const y = Math.max(2, Math.min(size - height - 2, cy - Math.floor(height / 2)));
             const room = { x, y, width, height, cx: x + Math.floor(width / 2), cy: y + Math.floor(height / 2) };
             for (let row = y; row < y + height; row += 1) {
                 walkable.fill(1, row * size + x, row * size + x + width);
@@ -1279,7 +1424,7 @@ const GameData = {
                 for (let offset = -radius; offset <= radius; offset += 1) {
                     const cx = x + (rng() < 0.5 ? offset : 0);
                     const cy = y + (rng() < 0.5 ? offset : 0);
-                    if (cx > 0 && cy > 0 && cx < size - 1 && cy < size - 1) walkable[cy * size + cx] = 1;
+                    if (cx > 1 && cy > 1 && cx < size - 2 && cy < size - 2) walkable[cy * size + cx] = 1;
                 }
             };
             let x = from.cx;
@@ -1605,6 +1750,41 @@ const GameData = {
         }
         reachInfo = getReachableInfo();
 
+        // Single-pass riverbank opening: smooth inner corners touching river grids so corridors open onto banks cleanly
+        const hasRiverCardinally = (tx, ty) => {
+            const cardinals = [
+                ty > 0 ? (ty - 1) * size + tx : -1,
+                ty < size - 1 ? (ty + 1) * size + tx : -1,
+                tx > 0 ? ty * size + (tx - 1) : -1,
+                tx < size - 1 ? ty * size + (tx + 1) : -1,
+            ];
+            return cardinals.some(n => n >= 0 && riverCells.has(n) && !bridgeCells.has(n));
+        };
+        const wasWalkableBeforeRiver = new Uint8Array(walkable);
+        for (let y = 2; y < size - 2; y += 1) {
+            for (let x = 2; x < size - 2; x += 1) {
+                const idx = y * size + x;
+                if (wasWalkableBeforeRiver[idx] || riverCells.has(idx) || bridgeCells.has(idx)) continue;
+                if (!hasRiverCardinally(x, y)) continue;
+                const cardinalWalkable = [
+                    y > 0 ? (y - 1) * size + x : -1,
+                    y < size - 1 ? (y + 1) * size + x : -1,
+                    x > 0 ? y * size + (x - 1) : -1,
+                    x < size - 1 ? y * size + (x + 1) : -1,
+                ].some(n => n >= 0 && wasWalkableBeforeRiver[n] && reachInfo.reachableMask[n]);
+                if (cardinalWalkable) {
+                    walkable[idx] = 1;
+                }
+            }
+        }
+        reachInfo = getReachableInfo();
+        for (let idx = 0; idx < total; idx += 1) {
+            if (walkable[idx] && !reachInfo.reachableMask[idx]) {
+                walkable[idx] = 0;
+            }
+        }
+        reachInfo = getReachableInfo();
+
         // =========================================================================
         // NATURAL OBJECTS & COLLISION (pohon, batu, lubang = solid; akar, tanaman = 0.78x speed)
         // Non-blocking placement: solid obstacles must not disconnect any walkable cells!
@@ -1623,6 +1803,7 @@ const GameData = {
             for (let x = 2; x < size - 2; x += 1) {
                 const idx = y * size + x;
                 if (!walkable[idx] || bridgeCells.has(idx) || routeSet.has(idx) || occupied.has(idx)) continue;
+                if (hasRiverCardinally(x, y)) continue;
                 const distStart = Math.abs(x - (startIndex % size)) + Math.abs(y - Math.floor(startIndex / size));
                 const distGoal = Math.abs(x - (goalIndex % size)) + Math.abs(y - Math.floor(goalIndex / size));
                 if (distStart < 3 || distGoal < 3) continue;
@@ -1667,9 +1848,75 @@ const GameData = {
         // Final reachable verification
         const finalReach = getReachableInfo();
 
+        // Flood-fill outsideMask from outer grid edges so grid cells outside the arena perimeter render transparent
+        const isPlayableGroundOrWater = idx =>
+            Boolean(walkable[idx] || bridgeCells.has(idx) || riverCells.has(idx) || placedNaturalObjects.has(idx));
+        const hasWalkable8Neighbor = (tx, ty) => {
+            for (let dy = -1; dy <= 1; dy += 1) {
+                for (let dx = -1; dx <= 1; dx += 1) {
+                    if (dx === 0 && dy === 0) continue;
+                    const nx = tx + dx;
+                    const ny = ty + dy;
+                    if (nx >= 0 && nx < size && ny >= 0 && ny < size) {
+                        const nIdx = ny * size + nx;
+                        if (walkable[nIdx] || bridgeCells.has(nIdx)) return true;
+                    }
+                }
+            }
+            return false;
+        };
+        const outsideMask = new Uint8Array(total);
+        const outQueue = [];
+        for (let y = 0; y < size; y += 1) {
+            for (let x = 0; x < size; x += 1) {
+                if (x !== 0 && x !== size - 1 && y !== 0 && y !== size - 1) continue;
+                const idx = y * size + x;
+                if (!isPlayableGroundOrWater(idx) && !hasWalkable8Neighbor(x, y)) {
+                    outsideMask[idx] = 1;
+                    outQueue.push(idx);
+                }
+            }
+        }
+        for (let q = 0; q < outQueue.length; q += 1) {
+            const curr = outQueue[q];
+            const cx = curr % size;
+            const cy = Math.floor(curr / size);
+            const dirs = [
+                cy > 0 ? curr - size : -1,
+                cy < size - 1 ? curr + size : -1,
+                cx > 0 ? curr - 1 : -1,
+                cx < size - 1 ? curr + 1 : -1,
+            ];
+            for (let d = 0; d < 4; d += 1) {
+                const nIdx = dirs[d];
+                if (nIdx < 0 || outsideMask[nIdx] || isPlayableGroundOrWater(nIdx)) continue;
+                const nx = nIdx % size;
+                const ny = Math.floor(nIdx / size);
+                if (!hasWalkable8Neighbor(nx, ny)) {
+                    outsideMask[nIdx] = 1;
+                    outQueue.push(nIdx);
+                }
+            }
+        }
+        // Any non-walkable wall block cardinally bordering a river grid stays wall-free (marked void/transparent)
+        for (let y = 0; y < size; y += 1) {
+            for (let x = 0; x < size; x += 1) {
+                const idx = y * size + x;
+                if (!isPlayableGroundOrWater(idx) && hasRiverCardinally(x, y)) {
+                    outsideMask[idx] = 1;
+                }
+            }
+        }
+
         // =========================================================================
-        // BUILD TILES (Ground, Walls 1/2/3, Rivers, Bridges, Objects)
+        // BUILD TILES (Ground, Walls 1/2/3, Rivers, Bridges, Objects, Outer Void)
         // =========================================================================
+        const isWallBorder = (tx, ty) => {
+            if (tx < 0 || tx >= size || ty < 0 || ty >= size) return true;
+            const nIdx = ty * size + tx;
+            if (walkable[nIdx] || riverCells.has(nIdx) || bridgeCells.has(nIdx)) return false;
+            return true;
+        };
         const tiles = new Array(total);
         for (let y = 0; y < size; y += 1) {
             for (let x = 0; x < size; x += 1) {
@@ -1706,10 +1953,10 @@ const GameData = {
                         };
                     }
                 } else if (walkable[idx]) {
-                    const n = y > 0 && !walkable[(y - 1) * size + x];
-                    const s = y < size - 1 && !walkable[(y + 1) * size + x];
-                    const w = x > 0 && !walkable[y * size + (x - 1)];
-                    const e = x < size - 1 && !walkable[y * size + (x + 1)];
+                    const n = isWallBorder(x, y - 1);
+                    const s = isWallBorder(x, y + 1);
+                    const w = isWallBorder(x - 1, y);
+                    const e = isWallBorder(x + 1, y);
                     const wallCount = (n ? 1 : 0) + (s ? 1 : 0) + (w ? 1 : 0) + (e ? 1 : 0);
 
                     if (wallCount === 0) {
@@ -1736,6 +1983,8 @@ const GameData = {
                     } else {
                         tiles[idx] = { category: "dense", type: "forest", kind: "dense-tree", walkable: false };
                     }
+                } else if (outsideMask[idx]) {
+                    tiles[idx] = { category: "void", type: "void", kind: "outside", walkable: false, outside: true };
                 } else {
                     tiles[idx] = { category: "dense", type: "forest", kind: "dense-tree", walkable: false };
                 }
@@ -2052,13 +2301,20 @@ const GameData = {
                 const random = hash(x, y);
                 const tileSpec = (maze.tiles && maze.tiles[index]) || null;
 
+                // Transparent outer void outside maze arena
+                if (tileSpec && (tileSpec.outside || tileSpec.type === "void")) {
+                    continue;
+                }
+
                 // Bridge Tile (Category h)
                 if (tileSpec && tileSpec.type === "bridge") {
                     context.fillStyle = maze.theme.water || "#1d4ed8";
                     context.fillRect(worldX, worldY, tile + 1, tile + 1);
                     context.fillStyle = maze.theme.bridgeWood || "#78350f";
                     const isV =
-                        tileSpec.kind.includes("v") || tileSpec.kind.includes("n") || tileSpec.kind.includes("s");
+                        (tileSpec.kind || "").includes("v") ||
+                        (tileSpec.kind || "").includes("n") ||
+                        (tileSpec.kind || "").includes("s");
                     if (isV) {
                         context.fillRect(worldX + 7, worldY, tile - 14, tile);
                         context.fillStyle = maze.theme.bridgeRailing || "#a16207";
@@ -2072,7 +2328,7 @@ const GameData = {
                         context.fillRect(worldX, worldY + 7, tile, tile - 14);
                         context.fillStyle = maze.theme.bridgeRailing || "#a16207";
                         context.fillRect(worldX, worldY + 5, tile, 3);
-                        context.fillRect(worldX + tile - 8, worldY + 5, 3, tile);
+                        context.fillRect(worldX, worldY + tile - 8, tile, 3);
                         context.fillStyle = "rgba(0,0,0,0.35)";
                         context.fillRect(worldX + 10, worldY + 7, 1.5, tile - 14);
                         context.fillRect(worldX + 22, worldY + 7, 1.5, tile - 14);
@@ -2083,7 +2339,7 @@ const GameData = {
                 else if (tileSpec && (tileSpec.type === "river" || tileSpec.type === "river-branch")) {
                     context.fillStyle = maze.theme.water || "#1d4ed8";
                     context.fillRect(worldX, worldY, tile + 1, tile + 1);
-                    const isDeep = tileSpec.kind.includes("deep") || tileSpec.type === "river-branch";
+                    const isDeep = (tileSpec.kind || "").includes("deep") || tileSpec.type === "river-branch";
                     if (isDeep) {
                         context.fillStyle = maze.theme.waterDeep || "#1e3a8a";
                         context.beginPath();
@@ -2189,7 +2445,11 @@ const GameData = {
             }
         }
 
-        // Hedge trim borders
+        // Hedge trim borders (skip drawing walls along river, river-branch, or bridge edges)
+        const isWaterAt = idx => {
+            const spec = maze.tiles && maze.tiles[idx];
+            return Boolean(spec && (spec.type === "river" || spec.type === "river-branch" || spec.type === "bridge"));
+        };
         context.lineCap = "round";
         context.lineWidth = 9;
         context.strokeStyle = maze.theme.trim;
@@ -2197,24 +2457,55 @@ const GameData = {
         for (let y = 0; y < size; y += 1) {
             for (let x = 0; x < size; x += 1) {
                 const index = y * size + x;
-                if (!maze.walkable[index]) continue;
+                if (!maze.walkable[index] || isWaterAt(index)) continue;
                 const px = x * tile;
                 const py = y * tile;
-                if (x === 0 || !maze.walkable[index - 1]) {
+                if (x === 0 || (!maze.walkable[index - 1] && !isWaterAt(index - 1))) {
                     context.moveTo(px, py + 4);
                     context.lineTo(px, py + tile - 4);
                 }
-                if (x === size - 1 || !maze.walkable[index + 1]) {
+                if (x === size - 1 || (!maze.walkable[index + 1] && !isWaterAt(index + 1))) {
                     context.moveTo(px + tile, py + 4);
                     context.lineTo(px + tile, py + tile - 4);
                 }
-                if (y === 0 || !maze.walkable[index - size]) {
+                if (y === 0 || (!maze.walkable[index - size] && !isWaterAt(index - size))) {
                     context.moveTo(px + 4, py);
                     context.lineTo(px + tile - 4, py);
                 }
-                if (y === size - 1 || !maze.walkable[index + size]) {
+                if (y === size - 1 || (!maze.walkable[index + size] && !isWaterAt(index + size))) {
                     context.moveTo(px + 4, py + tile);
                     context.lineTo(px + tile - 4, py + tile);
+                }
+            }
+        }
+        context.stroke();
+
+        // Crisp subtle water shoreline highlights where river borders walkable grass
+        context.lineWidth = 2;
+        context.strokeStyle = maze.theme.waterFoam || "rgba(147, 197, 253, 0.55)";
+        context.beginPath();
+        for (let y = 0; y < size; y += 1) {
+            for (let x = 0; x < size; x += 1) {
+                const index = y * size + x;
+                const spec = maze.tiles && maze.tiles[index];
+                if (!spec || (spec.type !== "river" && spec.type !== "river-branch")) continue;
+                const px = x * tile;
+                const py = y * tile;
+                if (x > 0 && maze.walkable[index - 1]) {
+                    context.moveTo(px + 1, py + 1);
+                    context.lineTo(px + 1, py + tile - 1);
+                }
+                if (x < size - 1 && maze.walkable[index + 1]) {
+                    context.moveTo(px + tile - 1, py + 1);
+                    context.lineTo(px + tile - 1, py + tile - 1);
+                }
+                if (y > 0 && maze.walkable[index - size]) {
+                    context.moveTo(px + 1, py + 1);
+                    context.lineTo(px + tile - 1, py + 1);
+                }
+                if (y < size - 1 && maze.walkable[index + size]) {
+                    context.moveTo(px + 1, py + tile - 1);
+                    context.lineTo(px + tile - 1, py + tile - 1);
                 }
             }
         }

@@ -1,4 +1,4 @@
-const CACHE_NAME = "ksatria-kucing-grade2-v2.8.0";
+const CACHE_NAME = "ksatria-kucing-grade2-v2.11.0";
 const ENEMY_EVOLUTION_ASSETS = ["slime-rimba", "goblin-pencuri", "golem-akar"].flatMap(enemy =>
     ["evo1", "evo2"].flatMap(evolution =>
         ["idle", "walk", "attack"].flatMap(state =>

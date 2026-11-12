@@ -5,6 +5,8 @@ const App = {
     activeScreen: "screen-title",
     activeTab: "game",
     progress: {
+        schemaVersion: 3,
+        appVersion: "2.11.0",
         coins: 5,
         unlockedLevels: 1,
         highestQuizScore: 0,
@@ -110,9 +112,22 @@ const App = {
 
     registerServiceWorker() {
         if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
-            navigator.serviceWorker.register("./sw.js").catch(error => {
-                console.warn("Ksatria Kucing: service worker tidak dapat didaftarkan.", error);
-            });
+            navigator.serviceWorker
+                .register("./sw.js")
+                .then(reg => {
+                    reg.addEventListener("updatefound", () => {
+                        const newWorker = reg.installing;
+                        if (!newWorker) return;
+                        newWorker.addEventListener("statechange", () => {
+                            if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
+                                this.showToast("Pembaruan aplikasi siap. Data simpanan tetap aman.");
+                            }
+                        });
+                    });
+                })
+                .catch(error => {
+                    console.warn("Ksatria Kucing: service worker tidak dapat didaftarkan.", error);
+                });
         }
     },
 
@@ -122,6 +137,12 @@ const App = {
             if (!saved) return;
             const parsed = JSON.parse(saved);
             if (!parsed || typeof parsed !== "object") return;
+            const targetSchema = (window.GameData && GameData.SAVE_SCHEMA_VERSION) || 3;
+            const targetAppVer = (window.GameData && GameData.APP_VERSION) || "2.11.0";
+            const prevSchema = Number(parsed.schemaVersion) || 1;
+
+            this.progress.schemaVersion = targetSchema;
+            this.progress.appVersion = targetAppVer;
             this.progress.coins = Number.isFinite(Number(parsed.coins)) ? Math.max(0, Number(parsed.coins)) : 5;
             this.progress.unlockedLevels = Number.isFinite(Number(parsed.unlockedLevels))
                 ? Math.min(6, Math.max(1, Number(parsed.unlockedLevels)))
@@ -153,6 +174,11 @@ const App = {
             Game.p2Type = this.progress.p2Type;
             this.progress.controlMode = parsed.controlMode === "gamepad" ? "gamepad" : "touch";
             Game.controlMode = this.progress.controlMode;
+
+            // Persist migrated schema silently without overwriting user progress values
+            if (prevSchema < targetSchema || parsed.appVersion !== targetAppVer) {
+                this.saveProgress();
+            }
         } catch (error) {
             console.warn("Ksatria Kucing: progres tersimpan tidak dapat dibaca.", error);
         }
@@ -160,6 +186,8 @@ const App = {
 
     saveProgress() {
         try {
+            this.progress.schemaVersion = (window.GameData && GameData.SAVE_SCHEMA_VERSION) || 3;
+            this.progress.appVersion = (window.GameData && GameData.APP_VERSION) || "2.11.0";
             localStorage.setItem("ksatria_kucing_grade2_progress", JSON.stringify(this.progress));
         } catch (error) {
             console.warn("Ksatria Kucing: progres tidak dapat disimpan.", error);
@@ -418,10 +446,10 @@ const App = {
                 btn.append(
                     Sprites.icon(
                         layout === "side-by-side" ? "compass" : "flag",
-                        16,
+                        15,
                         isSelected ? "#fef08a" : "currentColor",
                     ),
-                    Dom.el("span", {}, layout === "side-by-side" ? "Bersebelahan" : "Atas-Bawah (Mirrored)"),
+                    Dom.el("span", {}, layout === "side-by-side" ? "Sebelah" : "Mirrored"),
                 );
             });
         };
@@ -432,6 +460,7 @@ const App = {
                 {
                     className: `toggle-pill-btn notebook-toggle-pill ${this.progress.twoPlayerLayout === "side-by-side" ? "selected" : ""}`,
                     dataset: { layout: "side-by-side" },
+                    title: "Layar Bersebelahan",
                     "aria-pressed": String(this.progress.twoPlayerLayout === "side-by-side"),
                     onclick: () => {
                         this.progress.twoPlayerLayout = "side-by-side";
@@ -447,10 +476,10 @@ const App = {
                 [
                     Sprites.icon(
                         "compass",
-                        16,
+                        15,
                         this.progress.twoPlayerLayout === "side-by-side" ? "#fef08a" : "currentColor",
                     ),
-                    Dom.el("span", {}, "Bersebelahan"),
+                    Dom.el("span", {}, "Sebelah"),
                 ],
             ),
             Dom.el(
@@ -458,6 +487,7 @@ const App = {
                 {
                     className: `toggle-pill-btn notebook-toggle-pill ${this.progress.twoPlayerLayout === "stacked-mirror" ? "selected" : ""}`,
                     dataset: { layout: "stacked-mirror" },
+                    title: "Layar Atas-Bawah (Mirrored)",
                     "aria-pressed": String(this.progress.twoPlayerLayout === "stacked-mirror"),
                     onclick: () => {
                         this.progress.twoPlayerLayout = "stacked-mirror";
@@ -473,10 +503,10 @@ const App = {
                 [
                     Sprites.icon(
                         "flag",
-                        16,
+                        15,
                         this.progress.twoPlayerLayout === "stacked-mirror" ? "#fef08a" : "currentColor",
                     ),
-                    Dom.el("span", {}, "Atas-Bawah (Mirrored)"),
+                    Dom.el("span", {}, "Mirrored"),
                 ],
             ),
         ];
@@ -490,8 +520,8 @@ const App = {
                 btn.setAttribute("aria-pressed", String(isSelected));
                 Dom.clear(btn);
                 btn.append(
-                    Sprites.icon(type === "human" ? "users" : "bolt", 16, isSelected ? "#fef08a" : "currentColor"),
-                    Dom.el("span", {}, type === "human" ? "2 Pemain Manusia" : "1 Pemain + CPU/AI"),
+                    Sprites.icon(type === "human" ? "users" : "bolt", 15, isSelected ? "#fef08a" : "currentColor"),
+                    Dom.el("span", {}, type === "human" ? "Manusia" : "CPU / AI"),
                 );
             });
         };
@@ -502,6 +532,7 @@ const App = {
                 {
                     className: `toggle-pill-btn notebook-toggle-pill ${(this.progress.p2Type || "human") === "human" ? "selected" : ""}`,
                     dataset: { p2Type: "human" },
+                    title: "2 Pemain Manusia",
                     "aria-pressed": String((this.progress.p2Type || "human") === "human"),
                     onclick: () => {
                         this.progress.p2Type = "human";
@@ -511,8 +542,8 @@ const App = {
                     },
                 },
                 [
-                    Sprites.icon("users", 16, (this.progress.p2Type || "human") === "human" ? "#fef08a" : "currentColor"),
-                    Dom.el("span", {}, "2 Pemain Manusia"),
+                    Sprites.icon("users", 15, (this.progress.p2Type || "human") === "human" ? "#fef08a" : "currentColor"),
+                    Dom.el("span", {}, "Manusia"),
                 ],
             ),
             Dom.el(
@@ -520,6 +551,7 @@ const App = {
                 {
                     className: `toggle-pill-btn notebook-toggle-pill ${this.progress.p2Type === "cpu" ? "selected" : ""}`,
                     dataset: { p2Type: "cpu" },
+                    title: "1 Pemain + CPU/AI",
                     "aria-pressed": String(this.progress.p2Type === "cpu"),
                     onclick: () => {
                         this.progress.p2Type = "cpu";
@@ -529,8 +561,8 @@ const App = {
                     },
                 },
                 [
-                    Sprites.icon("bolt", 16, this.progress.p2Type === "cpu" ? "#fef08a" : "currentColor"),
-                    Dom.el("span", {}, "1 Pemain + CPU/AI"),
+                    Sprites.icon("bolt", 15, this.progress.p2Type === "cpu" ? "#fef08a" : "currentColor"),
+                    Dom.el("span", {}, "CPU / AI"),
                 ],
             ),
         ];
@@ -543,8 +575,8 @@ const App = {
                 btn.setAttribute("aria-pressed", String(isSelected));
                 Dom.clear(btn);
                 btn.append(
-                    Sprites.icon(mode === "touch" ? "user" : "compass", 16, isSelected ? "#fef08a" : "currentColor"),
-                    Dom.el("span", {}, mode === "touch" ? "Sentuh Layar" : "Gamepad Virtual"),
+                    Sprites.icon(mode === "touch" ? "user" : "compass", 15, isSelected ? "#fef08a" : "currentColor"),
+                    Dom.el("span", {}, mode === "touch" ? "Sentuh" : "Gamepad"),
                 );
             });
         };
@@ -555,6 +587,7 @@ const App = {
                 {
                     className: `toggle-pill-btn notebook-toggle-pill ${(Game.controlMode || "touch") === "touch" ? "selected" : ""}`,
                     dataset: { controlMode: "touch" },
+                    title: "Sentuh Layar",
                     "aria-pressed": String((Game.controlMode || "touch") === "touch"),
                     onclick: () => {
                         this.progress.controlMode = "touch";
@@ -564,8 +597,8 @@ const App = {
                     },
                 },
                 [
-                    Sprites.icon("user", 16, (Game.controlMode || "touch") === "touch" ? "#fef08a" : "currentColor"),
-                    Dom.el("span", {}, "Sentuh Layar"),
+                    Sprites.icon("user", 15, (Game.controlMode || "touch") === "touch" ? "#fef08a" : "currentColor"),
+                    Dom.el("span", {}, "Sentuh"),
                 ],
             ),
             Dom.el(
@@ -573,6 +606,7 @@ const App = {
                 {
                     className: `toggle-pill-btn notebook-toggle-pill ${Game.controlMode === "gamepad" ? "selected" : ""}`,
                     dataset: { controlMode: "gamepad" },
+                    title: "Gamepad Virtual",
                     "aria-pressed": String(Game.controlMode === "gamepad"),
                     onclick: () => {
                         this.progress.controlMode = "gamepad";
@@ -582,8 +616,8 @@ const App = {
                     },
                 },
                 [
-                    Sprites.icon("compass", 16, Game.controlMode === "gamepad" ? "#fef08a" : "currentColor"),
-                    Dom.el("span", {}, "Gamepad Virtual"),
+                    Sprites.icon("compass", 15, Game.controlMode === "gamepad" ? "#fef08a" : "currentColor"),
+                    Dom.el("span", {}, "Gamepad"),
                 ],
             ),
         ];
@@ -594,8 +628,8 @@ const App = {
             const isMuted = AudioManager.isMuted;
             Dom.clear(soundBtn);
             soundBtn.append(
-                Sprites.icon(isMuted ? "volume-on" : "volume-off", 18),
-                Dom.el("span", {}, `${isMuted ? "Aktifkan" : "Matikan"} Suara`),
+                Sprites.icon(isMuted ? "volume-on" : "volume-off", 16),
+                Dom.el("span", {}, isMuted ? "Suara: Mati" : "Suara: Aktif"),
             );
         };
 
@@ -609,8 +643,8 @@ const App = {
                 },
             },
             [
-                Sprites.icon(AudioManager.isMuted ? "volume-on" : "volume-off", 18),
-                Dom.el("span", {}, `${AudioManager.isMuted ? "Aktifkan" : "Matikan"} Suara`),
+                Sprites.icon(AudioManager.isMuted ? "volume-on" : "volume-off", 16),
+                Dom.el("span", {}, AudioManager.isMuted ? "Suara: Mati" : "Suara: Aktif"),
             ],
         );
 
@@ -660,7 +694,7 @@ const App = {
         const body = Dom.el("div", { className: "settings-panel settings-notebook-page" }, [
             Dom.el("div", { className: "settings-group notebook-entry" }, [
                 Dom.el("div", { className: "notebook-entry-header" }, [
-                    Sprites.icon("user", 16, "#92400e"),
+                    Sprites.icon("user", 15, "#92400e"),
                     Dom.el("strong", {}, "Jumlah Ksatria"),
                 ]),
                 Dom.el("div", { className: "player-selector-row" }, playerButtons),
@@ -673,7 +707,7 @@ const App = {
                 },
                 [
                     Dom.el("div", { className: "notebook-entry-header" }, [
-                        Sprites.icon("users", 16, "#92400e"),
+                        Sprites.icon("users", 15, "#92400e"),
                         Dom.el("strong", {}, "Tata Letak 2 Pemain"),
                     ]),
                     Dom.el("div", { className: "player-selector-row" }, layoutButtons),
@@ -687,67 +721,66 @@ const App = {
                 },
                 [
                     Dom.el("div", { className: "notebook-entry-header" }, [
-                        Sprites.icon("bolt", 16, "#92400e"),
-                        Dom.el("strong", {}, "Pengendali Ksatria 2 (P2)"),
+                        Sprites.icon("bolt", 15, "#92400e"),
+                        Dom.el("strong", {}, "Pengendali P2"),
                     ]),
                     Dom.el("div", { className: "player-selector-row" }, p2TypeButtons),
                 ],
             )),
             Dom.el("div", { className: "settings-group notebook-entry" }, [
                 Dom.el("div", { className: "notebook-entry-header" }, [
-                    Sprites.icon("compass", 16, "#92400e"),
-                    Dom.el("strong", {}, "Mode Kontrol Karakter"),
+                    Sprites.icon("compass", 15, "#92400e"),
+                    Dom.el("strong", {}, "Kontrol Karakter"),
                 ]),
                 Dom.el("div", { className: "player-selector-row control-mode-selector-row" }, controlButtons),
             ]),
-            Dom.el("div", { className: "settings-group notebook-entry" }, [
+            Dom.el("div", { className: "settings-group notebook-entry notebook-entry--quick-actions" }, [
                 Dom.el("div", { className: "notebook-entry-header" }, [
-                    Sprites.icon(AudioManager.isMuted ? "volume-off" : "volume-on", 16, "#92400e"),
-                    Dom.el("strong", {}, "Suara Hutan & Efek"),
+                    Sprites.icon(AudioManager.isMuted ? "volume-off" : "volume-on", 15, "#92400e"),
+                    Dom.el("strong", {}, "Suara & Panel Kontrol"),
                 ]),
-                soundBtn,
-            ]),
-            Dom.el("div", { className: "settings-group notebook-entry" }, [
-                Dom.el("div", { className: "notebook-entry-header" }, [
-                    Sprites.icon("compass", 16, "#92400e"),
-                    Dom.el("strong", {}, "Posisi Panel Kontrol"),
-                ]),
-                Dom.el(
-                    "button",
-                    {
-                        className: "btn btn-outline settings-action notebook-btn-action",
-                        onclick: () => {
-                            this.showToast(
-                                Game.resetDockPositions()
-                                    ? "Posisi dock dikembalikan."
-                                    : "Posisi dock tidak dapat diatur ulang.",
-                            );
+                Dom.el("div", { className: "settings-actions-row" }, [
+                    soundBtn,
+                    Dom.el(
+                        "button",
+                        {
+                            className: "btn btn-outline settings-action notebook-btn-action",
+                            title: "Kembalikan posisi panel kontrol ke bawaan",
+                            onclick: () => {
+                                this.showToast(
+                                    Game.resetDockPositions()
+                                        ? "Posisi dock dikembalikan."
+                                        : "Posisi dock tidak dapat diatur ulang.",
+                                );
+                            },
                         },
-                    },
-                    [Sprites.icon("compass", 18), Dom.el("span", {}, "Atur ulang posisi dock")],
-                ),
-            ]),
-            // Durasi Timer (3 - 30 Menit) - Slider
-            Dom.el("div", { className: "settings-group notebook-entry" }, [
-                Dom.el("div", { className: "notebook-entry-header" }, [
-                    Sprites.icon("timer", 16, "#92400e"),
-                    Dom.el("strong", {}, "Durasi Timer Tantangan (Time Trial)"),
+                        [Sprites.icon("compass", 16), Dom.el("span", {}, "Reset Dock")],
+                    ),
                 ]),
-                Dom.el("div", { className: "slider-control-row stepper-control-row" }, [timerSlider, timerLabel]),
             ]),
-            // Jumlah Target Stage (3 - 10) - Slider
-            Dom.el("div", { className: "settings-group notebook-entry" }, [
-                Dom.el("div", { className: "notebook-entry-header" }, [
-                    Sprites.icon("flag", 16, "#92400e"),
-                    Dom.el("strong", {}, "Jumlah Target Stage (Stage Run)"),
+            Dom.el("div", { className: "settings-group notebook-entry notebook-entry--sliders" }, [
+                Dom.el("div", { className: "settings-slider-item" }, [
+                    Dom.el("div", { className: "notebook-entry-header" }, [
+                        Sprites.icon("timer", 14, "#92400e"),
+                        Dom.el("strong", {}, "Timer (Time Trial)"),
+                        timerLabel,
+                    ]),
+                    Dom.el("div", { className: "slider-control-row stepper-control-row" }, [timerSlider]),
                 ]),
-                Dom.el("div", { className: "slider-control-row stepper-control-row" }, [stageSlider, stageLabel]),
+                Dom.el("div", { className: "settings-slider-item" }, [
+                    Dom.el("div", { className: "notebook-entry-header" }, [
+                        Sprites.icon("flag", 14, "#92400e"),
+                        Dom.el("strong", {}, "Target Stage"),
+                        stageLabel,
+                    ]),
+                    Dom.el("div", { className: "slider-control-row stepper-control-row" }, [stageSlider]),
+                ]),
             ]),
             // Tingkat Kesulitan Labirin (Sistem Rating Bintang 1 - 5)
             Dom.el("div", { className: "settings-group notebook-entry difficulty-rating-group" }, [
                 Dom.el("div", { className: "notebook-entry-header" }, [
-                    Sprites.icon("star", 16, "#92400e"),
-                    Dom.el("strong", {}, "Tingkat Kesulitan Labirin (Sistem Rating 1 - 5)"),
+                    Sprites.icon("star", 15, "#92400e"),
+                    Dom.el("strong", {}, "Kesulitan Labirin (1 - 5)"),
                 ]),
                 this.buildDifficultyRatingWidget(),
             ]),
@@ -758,24 +791,24 @@ const App = {
     buildDifficultyRatingWidget() {
         const tiers = {
             1: {
-                title: "Tingkat 1: Pemula (Bintang 1 dari 5)",
-                desc: "Jelajah santai, rintangan ringan, apel berlimpah, dan pemakaian energi paling hemat (45%).",
+                title: "Tingkat 1: Pemula",
+                desc: "Santai, apel melimpah, energi hemat (45%).",
             },
             2: {
-                title: "Tingkat 2: Penjelajah (Bintang 2 dari 5)",
-                desc: "Slime Rimba muncul, kelokan labirin bertambah, dan pemakaian energi hemat (58%).",
+                title: "Tingkat 2: Penjelajah",
+                desc: "Slime muncul, labirin lebih berliku, energi 58%.",
             },
             3: {
-                title: "Tingkat 3: Ksatria Tangguh (Bintang 3 dari 5)",
-                desc: "Goblin Pencuri berkeliaran, sungai berkelok, dan pemakaian energi sedang (72%).",
+                title: "Tingkat 3: Ksatria Tangguh",
+                desc: "Goblin berkeliaran, sungai berliku, energi 72%.",
             },
             4: {
-                title: "Tingkat 4: Pahlawan Rimba (Bintang 4 dari 5)",
-                desc: "Golem Akar Purba menjaga gerbang dengan pemakaian energi lebih tinggi (86%).",
+                title: "Tingkat 4: Pahlawan Rimba",
+                desc: "Golem Purba menjaga gerbang, energi 86%.",
             },
             5: {
-                title: "Tingkat 5: Legenda Hutan Ajaib (Bintang 5 dari 5)",
-                desc: "Tantangan ekstrem! Musuh terkuat berpatroli dengan pemakaian energi penuh (100%).",
+                title: "Tingkat 5: Legenda Hutan",
+                desc: "Tantangan ekstrem! Musuh terkuat, energi 100%.",
             },
         };
 
@@ -948,7 +981,7 @@ const App = {
                             modalContent();
                         },
                     },
-                    [Sprites.icon("user", 16, !isTwoPlayer ? "#fef08a" : "currentColor"), Dom.el("span", {}, "1 Pemain Solo")],
+                    [Sprites.icon("user", 15, !isTwoPlayer ? "#fef08a" : "currentColor"), Dom.el("span", {}, "1 Pemain Solo")],
                 ),
                 Dom.el(
                     "button",
@@ -964,19 +997,19 @@ const App = {
                             modalContent();
                         },
                     },
-                    [Sprites.icon("users", 16, isTwoPlayer ? "#fef08a" : "currentColor"), Dom.el("span", {}, "2 Pemain")],
+                    [Sprites.icon("users", 15, isTwoPlayer ? "#fef08a" : "currentColor"), Dom.el("span", {}, "2 Pemain")],
                 ),
             ];
 
             let twoPlayerSection = null;
             if (isTwoPlayer) {
-                // Sub-mode: Versus vs Co-op
                 const formatButtons = [
                     Dom.el(
                         "button",
                         {
                             type: "button",
                             className: `toggle-pill-btn ${!isCoop ? "selected" : ""}`,
+                            title: "Versus (2 Arena terpisah)",
                             "aria-pressed": String(!isCoop),
                             onclick: () => {
                                 isCoop = false;
@@ -985,13 +1018,14 @@ const App = {
                                 modalContent();
                             },
                         },
-                        [Sprites.icon("compass", 15, !isCoop ? "#fef08a" : "currentColor"), Dom.el("span", {}, "Versus (2 Arena)")],
+                        [Sprites.icon("compass", 14, !isCoop ? "#fef08a" : "currentColor"), Dom.el("span", {}, "Versus")],
                     ),
                     Dom.el(
                         "button",
                         {
                             type: "button",
                             className: `toggle-pill-btn ${isCoop ? "selected" : ""}`,
+                            title: "Co-op (1 Arena bersama)",
                             "aria-pressed": String(isCoop),
                             onclick: () => {
                                 isCoop = true;
@@ -1000,17 +1034,17 @@ const App = {
                                 modalContent();
                             },
                         },
-                        [Sprites.icon("users", 15, isCoop ? "#fef08a" : "currentColor"), Dom.el("span", {}, "Co-op (1 Arena)")],
+                        [Sprites.icon("users", 14, isCoop ? "#fef08a" : "currentColor"), Dom.el("span", {}, "Co-op")],
                     ),
                 ];
 
-                // P2 Controller: Human vs CPU
                 const p2TypeButtons = [
                     Dom.el(
                         "button",
                         {
                             type: "button",
                             className: `toggle-pill-btn ${p2Type === "human" ? "selected" : ""}`,
+                            title: "Pemain 2 dikendalikan Manusia",
                             "aria-pressed": String(p2Type === "human"),
                             onclick: () => {
                                 p2Type = "human";
@@ -1020,13 +1054,14 @@ const App = {
                                 modalContent();
                             },
                         },
-                        [Sprites.icon("users", 15, p2Type === "human" ? "#fef08a" : "currentColor"), Dom.el("span", {}, "P2 Manusia")],
+                        [Sprites.icon("users", 14, p2Type === "human" ? "#fef08a" : "currentColor"), Dom.el("span", {}, "P2 Manusia")],
                     ),
                     Dom.el(
                         "button",
                         {
                             type: "button",
                             className: `toggle-pill-btn ${p2Type === "cpu" ? "selected" : ""}`,
+                            title: "Pemain 2 dikendalikan CPU / AI",
                             "aria-pressed": String(p2Type === "cpu"),
                             onclick: () => {
                                 p2Type = "cpu";
@@ -1036,17 +1071,17 @@ const App = {
                                 modalContent();
                             },
                         },
-                        [Sprites.icon("bolt", 15, p2Type === "cpu" ? "#fef08a" : "currentColor"), Dom.el("span", {}, "P2 CPU / AI")],
+                        [Sprites.icon("bolt", 14, p2Type === "cpu" ? "#fef08a" : "currentColor"), Dom.el("span", {}, "P2 CPU")],
                     ),
                 ];
 
                 twoPlayerSection = Dom.el("div", { className: "gamemode-2p-config-box" }, [
                     Dom.el("div", { className: "config-row" }, [
-                        Dom.el("strong", { className: "config-row-label" }, "Format 2 Pemain:"),
+                        Dom.el("strong", { className: "config-row-label" }, "Format:"),
                         Dom.el("div", { className: "player-selector-row" }, formatButtons),
                     ]),
                     Dom.el("div", { className: "config-row" }, [
-                        Dom.el("strong", { className: "config-row-label" }, "Pengendali Pemain 2:"),
+                        Dom.el("strong", { className: "config-row-label" }, "Pemain 2:"),
                         Dom.el("div", { className: "player-selector-row" }, p2TypeButtons),
                     ]),
                 ]);
@@ -1056,19 +1091,22 @@ const App = {
             const modeCards = [
                 {
                     id: "time_trial",
-                    title: "Mode Time Trial",
+                    title: "Time Trial",
+                    shortDesc: `Kejar stage terbanyak (${this.progress.timerMinutes || 5} Menit).`,
                     desc: `Selesaikan stage sebanyak mungkin dalam durasi waktu global (${this.progress.timerMinutes || 5} Menit).`,
                     icon: "timer",
                 },
                 {
                     id: "stage_run",
-                    title: "Mode Stage Run",
+                    title: "Stage Run",
+                    shortDesc: `Taklukkan ${this.progress.targetStages || 5} stage secepatnya.`,
                     desc: `Selesaikan ${this.progress.targetStages || 5} stage target secepat mungkin.`,
                     icon: "flag",
                 },
                 {
                     id: "endless",
                     title: "Endless Mode",
+                    shortDesc: "Bertahan, belanja toko, evolusi & save.",
                     desc: "Bertahan hidup selama mungkin! Akses Toko Endless, hadapi monster rimba, evolusi senjata & portal save.",
                     icon: "bolt",
                 },
@@ -1079,6 +1117,8 @@ const App = {
                     {
                         className: `mode-selection-card ${isSelected ? "selected" : ""}`,
                         type: "button",
+                        title: mode.desc,
+                        "aria-pressed": String(isSelected),
                         onclick: () => {
                             selectedMode = mode.id;
                             this.progress.gameMode = mode.id;
@@ -1088,47 +1128,48 @@ const App = {
                     },
                     [
                         Dom.el("div", { className: "mode-card-header" }, [
-                            Sprites.icon(mode.icon, 22, isSelected ? "#fef08a" : "#10b981"),
+                            Sprites.icon(mode.icon, 20, isSelected ? "#fef08a" : "#10b981"),
                             Dom.el("strong", { className: "mode-card-title" }, mode.title),
                         ]),
-                        Dom.el("p", { className: "mode-card-desc" }, mode.desc),
+                        Dom.el("p", { className: "mode-card-desc" }, mode.shortDesc),
                     ],
                 );
             });
 
             // 3. Difficulty Indicator Banner
             const diffBanner = Dom.el("div", { className: "gamemode-difficulty-banner" }, [
-                Sprites.icon("star", 18, "#f59e0b"),
-                Dom.el("span", {}, "Tingkat Kesulitan: "),
+                Sprites.icon("star", 16, "#f59e0b"),
+                Dom.el("span", {}, "Kesulitan: "),
                 Dom.el("strong", {}, `Bintang ${this.progress.difficultyStars || 1}`),
                 Dom.el(
                     "button",
                     {
                         type: "button",
-                        className: "btn btn-outline",
-                        style: "margin-left: auto; padding: 4px 10px; font-size: 0.75rem;",
+                        className: "btn btn-outline gamemode-diff-edit-btn",
                         onclick: () => {
-                            this.hideModal();
+                            this.hideModal(false);
                             this.openSettings();
                         },
                     },
-                    "Ubah di Pengaturan",
+                    "Ubah",
                 ),
             ]);
 
             return Dom.el("div", { className: "gamemode-modal-body" }, [
-                Dom.el("div", { className: "gamemode-section-box" }, [
-                    Dom.el("div", { className: "notebook-entry-header" }, [
-                        Sprites.icon("users", 16, "#92400e"),
-                        Dom.el("strong", {}, "Pilihan Ksatria"),
+                Dom.el("div", { className: "gamemode-section-box gamemode-section-box--players" }, [
+                    Dom.el("div", { className: "gamemode-player-bar" }, [
+                        Dom.el("div", { className: "gamemode-section-label" }, [
+                            Sprites.icon("users", 15, "#a7f3d0"),
+                            Dom.el("strong", {}, "Ksatria"),
+                        ]),
+                        Dom.el("div", { className: "player-selector-row" }, playerCountButtons),
                     ]),
-                    Dom.el("div", { className: "player-selector-row" }, playerCountButtons),
                     twoPlayerSection,
                 ]),
-                Dom.el("div", { className: "gamemode-section-box" }, [
-                    Dom.el("div", { className: "notebook-entry-header" }, [
-                        Sprites.icon("flag", 16, "#92400e"),
-                        Dom.el("strong", {}, "Pilih Mode Permainan"),
+                Dom.el("div", { className: "gamemode-section-box gamemode-section-box--modes" }, [
+                    Dom.el("div", { className: "gamemode-section-label" }, [
+                        Sprites.icon("flag", 15, "#a7f3d0"),
+                        Dom.el("strong", {}, "Mode Permainan"),
                     ]),
                     Dom.el("div", { className: "gamemode-cards-grid" }, modeCards),
                 ]),
@@ -1186,9 +1227,9 @@ const App = {
 
             // Category Tabs
             const categoryLabels = {
-                solo: "1 Pemain (Solo/CPU)",
-                versus: "2 Pemain Versus",
-                coop: "2 Pemain Co-op",
+                solo: "1P Solo",
+                versus: "2P Versus",
+                coop: "2P Co-op",
             };
 
             const categoryTabs = ["solo", "versus", "coop"].map(cat =>
@@ -1204,27 +1245,27 @@ const App = {
                         },
                     },
                     [
-                        Sprites.icon(cat === "solo" ? "user" : "users", 15, currentCategory === cat ? "#fef08a" : "currentColor"),
+                        Sprites.icon(cat === "solo" ? "user" : "users", 14, currentCategory === cat ? "#fef08a" : "currentColor"),
                         Dom.el("span", {}, categoryLabels[cat]),
                     ],
                 ),
             );
 
-            // Tab Continue vs New
+            // Tab Continue vs New (compact horizontal buttons)
             const tabContinue = Dom.el(
                 "button",
                 {
                     className: `endless-choice-btn ${activeTab === "continue" ? "selected" : ""}`,
                     type: "button",
+                    "aria-pressed": String(activeTab === "continue"),
                     onclick: () => {
                         activeTab = "continue";
                         modalContent();
                     },
                 },
                 [
-                    Sprites.icon("loop", 20, activeTab === "continue" ? "#10b981" : "#94a3b8"),
+                    Sprites.icon("loop", 16, activeTab === "continue" ? "#34d399" : "#94a3b8"),
                     Dom.el("strong", {}, "Lanjutkan Sesi"),
-                    Dom.el("small", { style: "color: #94a3b8;" }, "3 Slot Penyimpanan"),
                 ],
             );
 
@@ -1233,15 +1274,15 @@ const App = {
                 {
                     className: `endless-choice-btn ${activeTab === "new" ? "selected" : ""}`,
                     type: "button",
+                    "aria-pressed": String(activeTab === "new"),
                     onclick: () => {
                         activeTab = "new";
                         modalContent();
                     },
                 },
                 [
-                    Sprites.icon("play", 20, activeTab === "new" ? "#38bdf8" : "#94a3b8"),
+                    Sprites.icon("play", 16, activeTab === "new" ? "#38bdf8" : "#94a3b8"),
                     Dom.el("strong", {}, "Buat Sesi Baru"),
-                    Dom.el("small", { style: "color: #94a3b8;" }, "Pilih Slot 1, 2, atau 3"),
                 ],
             );
 
@@ -1265,22 +1306,18 @@ const App = {
                             isEmpty
                                 ? Dom.el(
                                       "p",
-                                      { style: "font-size: 0.8rem; color: #64748b; margin: 8px 0;" },
-                                      "Belum ada sesi tersimpan di slot ini.",
+                                      { className: "slot-empty-msg" },
+                                      "Belum ada sesi tersimpan.",
                                   )
                                 : Dom.el("div", { className: "slot-details" }, [
                                       Dom.el(
                                           "span",
                                           {},
-                                          `Ksatria P1: Lv.${(data.player1State && data.player1State.charLevel) || 1} ${data.player1State && data.player1State.evolved ? "(Evolusi)" : ""}`,
+                                          `P1 Lv.${(data.player1State && data.player1State.charLevel) || 1}${data.player1State && data.player1State.evolved ? " (Evo)" : ""}` +
+                                              (data.player2State
+                                                  ? ` • P2 Lv.${data.player2State.charLevel || 1}${data.player2State.evolved ? " (Evo)" : ""}`
+                                                  : ""),
                                       ),
-                                      data.player2State
-                                          ? Dom.el(
-                                                "span",
-                                                {},
-                                                `Ksatria P2: Lv.${data.player2State.charLevel || 1} ${data.player2State.evolved ? "(Evolusi)" : ""}`,
-                                            )
-                                          : null,
                                       (() => {
                                           const p1Coins =
                                               data.player1State && data.player1State.sessionCoins !== undefined
@@ -1292,19 +1329,19 @@ const App = {
                                                   : null;
                                           const summary =
                                               data.player2State && p2Coins !== null
-                                                  ? `Koin Toko P1: ${p1Coins} | P2: ${p2Coins} • Musuh Tier: ${data.enemyCycleTier || 1}`
-                                                  : `Koin Toko: ${p1Coins} • Musuh Tier: ${data.enemyCycleTier || 1}`;
+                                                  ? `Koin P1:${p1Coins} P2:${p2Coins} • Tier ${data.enemyCycleTier || 1}`
+                                                  : `Koin: ${p1Coins} • Musuh Tier ${data.enemyCycleTier || 1}`;
                                           return Dom.el("span", {}, summary);
                                       })(),
-                                      Dom.el("small", { style: "color: #94a3b8;" }, `Tersimpan: ${data.savedAtLabel || "Baru saja"}`),
-                                      Dom.el("div", { style: "display: flex; gap: 8px; margin-top: 8px;" }, [
+                                      Dom.el("small", { className: "slot-saved-at" }, data.savedAtLabel || "Baru saja"),
+                                      Dom.el("div", { className: "slot-actions-row" }, [
                                           Dom.el(
                                               "button",
                                               {
-                                                  className: "btn btn-primary",
-                                                  style: "flex: 1; min-height: 38px;",
+                                                  type: "button",
+                                                  className: "btn btn-primary slot-primary-btn",
                                                   onclick: () => {
-                                                      this.hideModal();
+                                                      this.hideModal(false);
                                                       const isCoop = currentCategory === "coop";
                                                       const isVersus = currentCategory === "versus";
                                                       const pCount = isCoop || isVersus ? 2 : 1;
@@ -1322,14 +1359,15 @@ const App = {
                                                       });
                                                   },
                                               },
-                                              "Lanjutkan Sesi Ini",
+                                              "Lanjutkan",
                                           ),
                                           Dom.el(
                                               "button",
                                               {
-                                                  className: "btn btn-outline",
-                                                  style: "padding: 6px 12px; color: #ef4444; border-color: rgba(239, 68, 68, 0.4);",
+                                                  type: "button",
+                                                  className: "btn btn-outline slot-delete-btn",
                                                   title: "Hapus Sesi Tersimpan",
+                                                  "aria-label": `Hapus Slot ${slotIdx + 1}`,
                                                   onclick: e => {
                                                       e.stopPropagation();
                                                       this.showModal(
@@ -1345,7 +1383,7 @@ const App = {
                                                       );
                                                   },
                                               },
-                                              [Sprites.icon("trash", 16, "#ef4444")],
+                                              [Sprites.icon("trash", 15, "#f87171")],
                                           ),
                                       ]),
                                   ]),
@@ -1360,23 +1398,23 @@ const App = {
                         [
                             Dom.el("div", { className: "slot-header" }, [
                                 Dom.el("span", { className: "slot-title" }, `Slot ${slotIdx + 1}`),
-                                Dom.el("span", { className: "slot-badge" }, isEmpty ? "Siap Dipakai" : "Sudah Terisi"),
+                                Dom.el("span", { className: "slot-badge" }, isEmpty ? "Kosong" : `Stage ${data.stageNumber || data.stage || 1}`),
                             ]),
                             Dom.el(
                                 "p",
-                                { style: "font-size: 0.8rem; color: #cbd5e1; margin: 8px 0;" },
+                                { className: "slot-empty-msg" },
                                 isEmpty
-                                    ? "Slot kosong. Klik untuk memulai petualangan baru di sini!"
-                                    : `Berisi sesi Stage ${data.stageNumber || data.stage || 1}. Klik jika ingin menimpa slot ini.`,
+                                    ? "Siap untuk petualangan baru."
+                                    : `Terisi (Stage ${data.stageNumber || data.stage || 1}). Timpa slot?`,
                             ),
                             Dom.el(
                                 "button",
                                 {
-                                    className: `btn ${isEmpty ? "btn-primary" : "btn-outline"}`,
-                                    style: "margin-top: 6px; width: 100%; min-height: 38px;",
+                                    type: "button",
+                                    className: `btn ${isEmpty ? "btn-primary" : "btn-outline"} slot-primary-btn`,
                                     onclick: () => {
                                         const startNew = () => {
-                                            this.hideModal();
+                                            this.hideModal(false);
                                             const isCoop = currentCategory === "coop";
                                             const isVersus = currentCategory === "versus";
                                             const pCount = isCoop || isVersus ? 2 : 1;
@@ -1397,7 +1435,7 @@ const App = {
                                         if (!isEmpty) {
                                             this.showModal(
                                                 `Timpa Slot ${slotIdx + 1}?`,
-                                                `Slot ${slotIdx + 1} sudah berisi data Stage ${data.stageNumber || 1}. Apakah kamu yakin ingin menimpanya dengan sesi baru?`,
+                                                `Slot ${slotIdx + 1} sudah berisi data Stage ${data.stageNumber || 1}. Timpa dengan sesi baru?`,
                                                 startNew,
                                                 "Ya, Timpa Slot",
                                                 "Batal",
@@ -1407,7 +1445,7 @@ const App = {
                                         }
                                     },
                                 },
-                                isEmpty ? "Mulai di Slot Ini" : "Timpa & Mulai di Slot Ini",
+                                isEmpty ? "Mulai Slot Ini" : "Timpa Slot Ini",
                             ),
                         ],
                     );
@@ -1417,11 +1455,7 @@ const App = {
             const slotsContainer = Dom.el("div", { className: "save-slots-grid" }, slotCards);
 
             return Dom.el("div", { className: "endless-session-selector" }, [
-                Dom.el("div", { className: "notebook-entry-header", style: "margin-bottom: 8px;" }, [
-                    Sprites.icon("compass", 16, "#92400e"),
-                    Dom.el("strong", {}, "Kategori Mode Permainan"),
-                ]),
-                Dom.el("div", { className: "player-selector-row", style: "margin-bottom: 14px;" }, categoryTabs),
+                Dom.el("div", { className: "player-selector-row endless-category-tabs" }, categoryTabs),
                 choiceRow,
                 slotsContainer,
             ]);
@@ -1497,7 +1531,9 @@ const App = {
         const okBtn = document.getElementById("btn-modal-ok");
         const secBtn = document.getElementById("btn-modal-secondary");
         const closeBtn = document.getElementById("btn-modal-close-x");
+        const footerEl = document.getElementById("modal-footer");
         if (!overlay || !titleEl || !bodyEl || !okBtn) return;
+        this._onModalDismiss = options && typeof options.onDismiss === "function" ? options.onDismiss : null;
         const modalBox = document.getElementById("modal-box");
         const validKinds = ["settings", "gamemode", "evolution", "gameover", "shop", "saveslot", "prompt"];
         const modalKind = validKinds.includes(variant) ? variant : "prompt";
@@ -1551,7 +1587,8 @@ const App = {
             okBtn.style.display = "inline-flex";
             okBtn.textContent = okText;
             okBtn.onclick = () => {
-                this.hideModal();
+                this._onModalDismiss = null;
+                this.hideModal(false);
                 if (onOk) onOk();
             };
         } else {
@@ -1563,17 +1600,21 @@ const App = {
             if (secondaryText) {
                 secBtn.textContent = secondaryText;
                 secBtn.onclick = () => {
-                    this.hideModal();
+                    this._onModalDismiss = null;
+                    this.hideModal(false);
                     if (onSecondary) onSecondary();
                 };
             }
         }
+        if (footerEl) {
+            footerEl.style.display = okText || secondaryText ? "" : "none";
+        }
         overlay.classList.add("active");
         const firstButton = bodyEl.querySelector("button");
-        (firstButton || okBtn).focus();
+        (firstButton || okBtn || closeBtn).focus();
     },
 
-    hideModal() {
+    hideModal(triggerDismiss = true) {
         const overlay = document.getElementById("modal-overlay");
         const closeBtn = document.getElementById("btn-modal-close-x");
         if (overlay) {
@@ -1581,6 +1622,11 @@ const App = {
             delete overlay.dataset.lockDismissal;
         }
         if (closeBtn) closeBtn.style.display = "";
+        const dismissFn = this._onModalDismiss;
+        this._onModalDismiss = null;
+        if (triggerDismiss && typeof dismissFn === "function") {
+            dismissFn();
+        }
     },
 
     showToast(message) {
@@ -1707,6 +1753,110 @@ const App = {
             });
         }
         document.addEventListener("fullscreenchange", () => this.updateFullscreenButton());
+
+        // Suppress OS/browser default touch gestures, context menus, selection, and hide touch pointer
+        const isEditableTarget = target =>
+            Boolean(target && target.closest && target.closest("input, textarea, select, [contenteditable='true']"));
+        const isScrollableContainerTarget = target =>
+            Boolean(
+                target &&
+                    target.closest &&
+                    target.closest(
+                        ".modal-body, #modal-body, .endless-shop-scroll-body, .bag-modal-body, .worksheet-scroll-container, .save-slot-list, .presentation-workspace, .quiz-workspace",
+                    ),
+            );
+
+        document.addEventListener("contextmenu", event => {
+            if (!isEditableTarget(event.target)) {
+                event.preventDefault();
+            }
+        });
+        document.addEventListener("selectstart", event => {
+            if (!isEditableTarget(event.target)) {
+                event.preventDefault();
+            }
+        });
+        document.addEventListener("dragstart", event => {
+            if (!isEditableTarget(event.target)) {
+                event.preventDefault();
+            }
+        });
+        document.addEventListener(
+            "dblclick",
+            event => {
+                if (!isEditableTarget(event.target)) {
+                    event.preventDefault();
+                }
+            },
+            { passive: false },
+        );
+        ["gesturestart", "gesturechange", "gestureend"].forEach(evtName => {
+            document.addEventListener(
+                evtName,
+                event => {
+                    event.preventDefault();
+                },
+                { passive: false },
+            );
+        });
+
+        const setTouchInputMode = enabled => {
+            if (!document.body) return;
+            document.body.classList.toggle("is-touch-input", Boolean(enabled));
+        };
+        document.addEventListener("touchstart", () => setTouchInputMode(true), { passive: true, capture: true });
+        document.addEventListener(
+            "pointerdown",
+            event => {
+                if (event.pointerType === "touch") {
+                    setTouchInputMode(true);
+                } else if (
+                    event.pointerType === "mouse" &&
+                    !(event.sourceCapabilities && event.sourceCapabilities.firesTouchEvents)
+                ) {
+                    setTouchInputMode(false);
+                }
+            },
+            { passive: true, capture: true },
+        );
+        document.addEventListener(
+            "pointermove",
+            event => {
+                if (
+                    event.pointerType === "mouse" &&
+                    event.buttons === 0 &&
+                    !(event.sourceCapabilities && event.sourceCapabilities.firesTouchEvents)
+                ) {
+                    setTouchInputMode(false);
+                }
+            },
+            { passive: true, capture: true },
+        );
+
+        const activityScreen = document.getElementById("screen-activity");
+        if (activityScreen) {
+            activityScreen.addEventListener(
+                "touchstart",
+                event => {
+                    if (isEditableTarget(event.target) || isScrollableContainerTarget(event.target)) return;
+                    if (
+                        (event.touches && event.touches.length > 1) ||
+                        (event.target && event.target.closest && event.target.closest(".player-viewport"))
+                    ) {
+                        if (event.cancelable) event.preventDefault();
+                    }
+                },
+                { passive: false },
+            );
+            activityScreen.addEventListener(
+                "touchmove",
+                event => {
+                    if (isEditableTarget(event.target) || isScrollableContainerTarget(event.target)) return;
+                    if (event.cancelable) event.preventDefault();
+                },
+                { passive: false },
+            );
+        }
     },
 };
 
