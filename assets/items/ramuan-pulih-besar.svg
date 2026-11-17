@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Ramuan Pulih Besar</title>
+  <rect x="24" y="7" width="16" height="7" rx="2.5" fill="#b45309" stroke="#fef3c7" stroke-width="1.5"/>
+  <path d="M23 14h18l-2 7c9 4 14 11 14 20 0 10-8 16-21 16S11 51 11 41c0-9 5-16 14-20l-2-7z" fill="#b91c1c" stroke="#fef08a" stroke-width="2.5"/>
+  <path d="M32 29v16M24 37h16" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="21" cy="28" r="2.5" fill="#fecaca"/>
+</svg>

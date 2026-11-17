@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Elixir Energi</title>
+  <defs>
+    <radialGradient id="eeGlow" cx="40%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#bae6fd"/>
+      <stop offset="50%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#0c4a6e"/>
+    </radialGradient>
+  </defs>
+  <rect x="26" y="8" width="12" height="7" rx="2" fill="#d97706" stroke="#fef3c7" stroke-width="1.5"/>
+  <path d="M25 15h14l-2 7c9 4 15 12 15 21 0 9-8 15-20 15S12 52 12 43c0-9 6-17 15-21l-2-7z" fill="url(#eeGlow)" stroke="#7dd3fc" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M34 28l-7 11h6l-2 11 8-12h-6l1-10z" fill="#fef08a" stroke="#fff" stroke-width="1"/>
+</svg>

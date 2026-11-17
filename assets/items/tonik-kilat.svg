@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Tonik Kilat</title>
+  <rect x="26" y="8" width="12" height="6" rx="2" fill="#0369a1" stroke="#e0f2fe" stroke-width="1.4"/>
+  <path d="M24 14h16l-1 7c7 4 12 11 12 19 0 9-7 16-19 16s-19-7-19-16c0-8 5-15 12-19l-1-7z" fill="#0284c7" stroke="#fde047" stroke-width="2.4"/>
+  <path d="M35 24l-10 14h7l-2 12 11-15h-7l1-11z" fill="#fde047" stroke="#fff" stroke-width="1.2"/>
+</svg>

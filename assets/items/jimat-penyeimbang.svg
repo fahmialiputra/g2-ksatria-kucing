@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Jimat Penyeimbang</title>
+  <circle cx="32" cy="32" r="24" fill="#1e293b" stroke="#fbbf24" stroke-width="2.8"/>
+  <path d="M32 12a20 20 0 0 1 0 40 10 10 0 0 1 0-20 10 10 0 0 0 0-20z" fill="#f8fafc"/>
+  <path d="M32 12a20 20 0 0 0 0 40 10 10 0 0 0 0-20 10 10 0 0 1 0-20z" fill="#0284c7"/>
+  <circle cx="32" cy="22" r="3.5" fill="#0284c7"/>
+  <circle cx="32" cy="42" r="3.5" fill="#f8fafc"/>
+</svg>

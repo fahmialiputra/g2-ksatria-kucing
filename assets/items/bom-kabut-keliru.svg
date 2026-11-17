@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Kabut Pemecah Fokus</title>
+  <circle cx="32" cy="35" r="20" fill="#7c3aed" stroke="#ddd6fe" stroke-width="2.4"/>
+  <path d="M26 15l6-7 6 7" fill="none" stroke="#fde047" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M25 32c0-4 3-7 7-7s7 3 7 6c0 4-7 4-7 8" fill="none" stroke="#fef08a" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="32" cy="45" r="2.5" fill="#fef08a"/>
+  <circle cx="15" cy="22" r="4" fill="#c4b5fd" opacity="0.7"/>
+  <circle cx="50" cy="24" r="3.5" fill="#c4b5fd" opacity="0.7"/>
+</svg>

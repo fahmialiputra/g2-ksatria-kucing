@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Ramuan Pulih Kecil</title>
+  <rect x="27" y="14" width="10" height="6" rx="2" fill="#92400e" stroke="#fde68a" stroke-width="1.4"/>
+  <path d="M26 20h12l-1 5c5 3 8 8 8 14 0 8-6 13-13 13s-13-5-13-13c0-6 3-11 8-14l-1-5z" fill="#ef4444" stroke="#fecaca" stroke-width="2.2"/>
+  <path d="M32 32v10M27 37h10" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+</svg>

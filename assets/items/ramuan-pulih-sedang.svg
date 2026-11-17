@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Ramuan Pulih Sedang</title>
+  <rect x="26" y="10" width="12" height="6" rx="2" fill="#92400e" stroke="#fde68a" stroke-width="1.4"/>
+  <path d="M25 16h14l-1 6c7 3 11 9 11 17 0 9-7 15-17 15s-17-6-17-15c0-8 4-14 11-17l-1-6z" fill="#dc2626" stroke="#fde047" stroke-width="2.2"/>
+  <path d="M21 38c0-6 5-10 11-10s11 4 11 10" fill="none" stroke="#fca5a5" stroke-width="2" stroke-linecap="round"/>
+  <path d="M32 31v12M26 37h12" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>
+</svg>

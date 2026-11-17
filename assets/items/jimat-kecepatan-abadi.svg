@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Jimat Kecepatan Abadi</title>
+  <defs>
+    <linearGradient id="jkaGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+  </defs>
+  <polygon points="32,6 54,20 54,44 32,58 10,44 10,20" fill="url(#jkaGrad)" stroke="#fde047" stroke-width="2.8"/>
+  <circle cx="32" cy="32" r="14" fill="#082f49" stroke="#7dd3fc" stroke-width="2"/>
+  <path d="M32 22v10l7 4M24 18l-4-4M40 18l4-4" stroke="#fde047" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

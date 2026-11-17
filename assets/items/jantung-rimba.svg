@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Jantung Rimba</title>
+  <defs>
+    <radialGradient id="heartRuby" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#fda4af"/>
+      <stop offset="45%" stop-color="#e11d48"/>
+      <stop offset="100%" stop-color="#881337"/>
+    </radialGradient>
+    <linearGradient id="leafGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="100%" stop-color="#15803d"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="34" r="26" fill="#064e3b" opacity="0.24"/>
+  <path d="M32 55C18 46 10 35 10 23c0-7.5 5.8-13 12.8-13 4.2 0 7.6 2.1 9.2 5.1 1.6-3 5-5.1 9.2-5.1C48.2 10 54 15.5 54 23c0 12-8 23-22 32z" fill="url(#heartRuby)" stroke="#fef08a" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M21 20c2-3 5-4 8-3" fill="none" stroke="#ffe4e6" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M14 40c5 2 10 1 13-3-4-2-9-1-13 3z" fill="url(#leafGold)" stroke="#dcfce7" stroke-width="1.2"/>
+  <path d="M50 40c-5 2-10 1-13-3 4-2 9-1 13 3z" fill="url(#leafGold)" stroke="#dcfce7" stroke-width="1.2"/>
+  <path d="M32 25v14M25 32h14" fill="none" stroke="#fff1f2" stroke-width="3.2" stroke-linecap="round"/>
+</svg>

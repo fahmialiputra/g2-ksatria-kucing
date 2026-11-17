@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Ramuan Pulih Penuh</title>
+  <defs>
+    <radialGradient id="rppGlow" cx="45%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#fff1f2"/>
+      <stop offset="45%" stop-color="#f43f5e"/>
+      <stop offset="100%" stop-color="#881337"/>
+    </radialGradient>
+  </defs>
+  <circle cx="32" cy="36" r="23" fill="#fbbf24" opacity="0.25"/>
+  <rect x="24" y="6" width="16" height="7" rx="2.5" fill="#eab308" stroke="#fffbeb" stroke-width="1.6"/>
+  <path d="M23 13h18l-2 7c9 4 14 11 14 21 0 10-8 16-21 16S11 51 11 41c0-10 5-17 14-21l-2-7z" fill="url(#rppGlow)" stroke="#fde047" stroke-width="2.8"/>
+  <path d="M32 28v16M24 36h16" stroke="#fffbeb" stroke-width="4.2" stroke-linecap="round"/>
+  <circle cx="16" cy="20" r="2.2" fill="#fde047"/>
+  <circle cx="48" cy="20" r="2.2" fill="#fde047"/>
+</svg>
