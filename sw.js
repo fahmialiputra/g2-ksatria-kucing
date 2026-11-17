@@ -1,4 +1,4 @@
-const CACHE_NAME = "ksatria-kucing-grade2-v2.11.0";
+const CACHE_NAME = "ksatria-kucing-grade2-v2.14.0";
 const ENEMY_EVOLUTION_ASSETS = ["slime-rimba", "goblin-pencuri", "golem-akar"].flatMap(enemy =>
     ["evo1", "evo2"].flatMap(evolution =>
         ["idle", "walk", "attack"].flatMap(state =>
@@ -41,6 +41,27 @@ const ASSETS_TO_CACHE = [
     "./assets/items/bunga-kebangkitan.svg",
     "./assets/items/kristal-angin.svg",
     "./assets/items/kantong-rimba.svg",
+    "./assets/items/jantung-rimba.svg",
+    "./assets/items/inti-aether.svg",
+    "./assets/items/batu-asah.svg",
+    "./assets/items/pelat-zirah.svg",
+    "./assets/items/elixir-vitalitas.svg",
+    "./assets/items/elixir-energi.svg",
+    "./assets/items/elixir-amarah.svg",
+    "./assets/items/elixir-benteng.svg",
+    "./assets/items/elixir-ksatria-abadi.svg",
+    "./assets/items/jimat-kecepatan-abadi.svg",
+    "./assets/items/ramuan-pulih-kecil.svg",
+    "./assets/items/ramuan-pulih-sedang.svg",
+    "./assets/items/ramuan-pulih-besar.svg",
+    "./assets/items/ramuan-pulih-penuh.svg",
+    "./assets/items/embun-regenerasi.svg",
+    "./assets/items/tonik-kilat.svg",
+    "./assets/items/kristal-fokus.svg",
+    "./assets/items/jimat-penyeimbang.svg",
+    "./assets/items/bom-kabut-keliru.svg",
+    "./assets/items/botol-racun-rimba.svg",
+    "./assets/items/seruling-hipnotis.svg",
     "./assets/items/panah-petunjuk.svg",
     "./assets/items/panah-ksatria.svg",
     "./assets/items/batu-goblin.svg",

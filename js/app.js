@@ -5,8 +5,8 @@ const App = {
     activeScreen: "screen-title",
     activeTab: "game",
     progress: {
-        schemaVersion: 3,
-        appVersion: "2.11.0",
+        schemaVersion: 4,
+        appVersion: "2.14.0",
         coins: 5,
         unlockedLevels: 1,
         highestQuizScore: 0,
@@ -21,6 +21,10 @@ const App = {
         gameMode: "time_trial",
         coopMode: false,
         p2Type: "human",
+        glossary: {
+            players: ["base"],
+            enemies: [],
+        },
     },
 
     init() {
@@ -97,6 +101,7 @@ const App = {
     decorateNavigationButtons() {
         const icons = {
             "btn-menu-game": "play",
+            "btn-menu-glossary": "book",
             "btn-menu-shop": "shop",
             "btn-menu-settings": "compass",
             "btn-menu-presentation": "book",
@@ -137,8 +142,8 @@ const App = {
             if (!saved) return;
             const parsed = JSON.parse(saved);
             if (!parsed || typeof parsed !== "object") return;
-            const targetSchema = (window.GameData && GameData.SAVE_SCHEMA_VERSION) || 3;
-            const targetAppVer = (window.GameData && GameData.APP_VERSION) || "2.11.0";
+            const targetSchema = (window.GameData && GameData.SAVE_SCHEMA_VERSION) || 4;
+            const targetAppVer = (window.GameData && GameData.APP_VERSION) || "2.12.0";
             const prevSchema = Number(parsed.schemaVersion) || 1;
 
             this.progress.schemaVersion = targetSchema;
@@ -174,6 +179,18 @@ const App = {
             Game.p2Type = this.progress.p2Type;
             this.progress.controlMode = parsed.controlMode === "gamepad" ? "gamepad" : "touch";
             Game.controlMode = this.progress.controlMode;
+            const rawGlossary = parsed.glossary && typeof parsed.glossary === "object" ? parsed.glossary : {};
+            const pDisc = Array.isArray(rawGlossary.players)
+                ? rawGlossary.players.filter(id => typeof id === "string")
+                : [];
+            if (!pDisc.includes("base")) pDisc.unshift("base");
+            const eDisc = Array.isArray(rawGlossary.enemies)
+                ? rawGlossary.enemies.filter(id => typeof id === "string")
+                : [];
+            this.progress.glossary = {
+                players: [...new Set(pDisc)],
+                enemies: [...new Set(eDisc)],
+            };
 
             // Persist migrated schema silently without overwriting user progress values
             if (prevSchema < targetSchema || parsed.appVersion !== targetAppVer) {
@@ -186,8 +203,8 @@ const App = {
 
     saveProgress() {
         try {
-            this.progress.schemaVersion = (window.GameData && GameData.SAVE_SCHEMA_VERSION) || 3;
-            this.progress.appVersion = (window.GameData && GameData.APP_VERSION) || "2.11.0";
+            this.progress.schemaVersion = (window.GameData && GameData.SAVE_SCHEMA_VERSION) || 4;
+            this.progress.appVersion = (window.GameData && GameData.APP_VERSION) || "2.12.0";
             localStorage.setItem("ksatria_kucing_grade2_progress", JSON.stringify(this.progress));
         } catch (error) {
             console.warn("Ksatria Kucing: progres tidak dapat disimpan.", error);
@@ -363,28 +380,230 @@ const App = {
     },
 
     purchaseUpgrade(item) {
+        const now = performance.now();
+        if (this._isPurchasingUpgrade || (this._lastUpgradeBuyAt && now - this._lastUpgradeBuyAt < 320)) return;
         if (this.progress.upgrades.includes(item.id)) return;
-        if (this.progress.coins < item.cost) {
-            AudioManager.playError();
-            this.showToast("Koin belum cukup.");
+        this._isPurchasingUpgrade = true;
+        this._lastUpgradeBuyAt = now;
+        try {
+            if (this.progress.coins < item.cost) {
+                AudioManager.playError();
+                this.showToast("Koin belum cukup.");
+                const quote = document.querySelector(".merchant-quote");
+                if (quote) {
+                    quote.textContent =
+                        '"Koin emasmu belum cukup, Ksatria. Petik apel dan kumpulkan koin di kebun labirin ya!"';
+                }
+                return;
+            }
+            this.progress.coins -= item.cost;
+            this.progress.upgrades.push(item.id);
+            this.saveProgress();
+            AudioManager.playSuccess();
+            this.showShop();
             const quote = document.querySelector(".merchant-quote");
             if (quote) {
-                quote.textContent =
-                    '"Koin emasmu belum cukup, Ksatria. Petik apel dan kumpulkan koin di kebun labirin ya!"';
+                quote.textContent = `"Pilihan yang hebat, Ksatria! ${item.name} akan membuat langkahmu di hutan makin tangguh!"`;
             }
-            return;
+            this.showToast(`Berhasil membeli ${item.name}.`);
+            Game.refreshBonuses();
+        } finally {
+            this._isPurchasingUpgrade = false;
         }
-        this.progress.coins -= item.cost;
-        this.progress.upgrades.push(item.id);
+    },
+
+    recordGlossaryDiscovery(kind, entryId) {
+        if (!entryId || (kind !== "players" && kind !== "enemies")) return false;
+        if (!this.progress.glossary || typeof this.progress.glossary !== "object") {
+            this.progress.glossary = { players: ["base"], enemies: [] };
+        }
+        const list = Array.isArray(this.progress.glossary[kind])
+            ? this.progress.glossary[kind]
+            : (this.progress.glossary[kind] = []);
+        if (list.includes(entryId)) return false;
+        list.push(entryId);
         this.saveProgress();
-        AudioManager.playSuccess();
-        this.showShop();
-        const quote = document.querySelector(".merchant-quote");
-        if (quote) {
-            quote.textContent = `"Pilihan yang hebat, Ksatria! ${item.name} akan membuat langkahmu di hutan makin tangguh!"`;
-        }
-        this.showToast(`Berhasil membeli ${item.name}.`);
-        Game.refreshBonuses();
+        return true;
+    },
+
+    openGlossary() {
+        AudioManager.playPop();
+        const catalog = typeof GameData !== "undefined" && typeof GameData.getGlossaryEntries === "function"
+            ? GameData.getGlossaryEntries()
+            : { players: [], enemies: [], all: [] };
+        const glossaryState = this.progress.glossary || { players: ["base"], enemies: [] };
+        const discoveredSet = new Set([
+            "base",
+            ...(Array.isArray(glossaryState.players) ? glossaryState.players : []),
+            ...(Array.isArray(glossaryState.enemies) ? glossaryState.enemies : []),
+        ]);
+
+        let activeFilter = "all";
+        let selectedEntryId = catalog.all[0] ? catalog.all[0].id : null;
+
+        const renderGlossaryModal = () => {
+            const totalCount = catalog.all.length;
+            const foundCount = catalog.all.filter(item => discoveredSet.has(item.id)).length;
+            const pct = totalCount > 0 ? Math.round((foundCount / totalCount) * 100) : 0;
+
+            const filteredList =
+                activeFilter === "player"
+                    ? catalog.players
+                    : activeFilter === "enemy"
+                      ? catalog.enemies
+                      : catalog.all;
+
+            if (!filteredList.some(item => item.id === selectedEntryId)) {
+                selectedEntryId = filteredList[0] ? filteredList[0].id : null;
+            }
+            const selectedEntry = filteredList.find(item => item.id === selectedEntryId) || filteredList[0] || null;
+            const isSelectedDiscovered = selectedEntry ? discoveredSet.has(selectedEntry.id) : false;
+
+            const progressSummary = Dom.el("div", { className: "glossary-progress-bar-box" }, [
+                Dom.el("div", { className: "glossary-progress-top" }, [
+                    Dom.el("strong", {}, `Progres Temuan: ${foundCount} / ${totalCount} Karakter`),
+                    Dom.el("span", { className: "glossary-progress-pct" }, `${pct}%`),
+                ]),
+                Dom.el(
+                    "div",
+                    {
+                        className: "glossary-progress-track",
+                        role: "progressbar",
+                        "aria-valuemin": "0",
+                        "aria-valuemax": String(totalCount),
+                        "aria-valuenow": String(foundCount),
+                    },
+                    [
+                        Dom.el("span", {
+                            className: "glossary-progress-fill",
+                            style: `width: ${pct}%;`,
+                        }),
+                    ],
+                ),
+            ]);
+
+            const filterTabs = [
+                { id: "all", label: `Semua (${catalog.all.length})` },
+                { id: "player", label: `Ksatria (${catalog.players.length})` },
+                { id: "enemy", label: `Musuh & Boss (${catalog.enemies.length})` },
+            ].map(tab =>
+                Dom.el(
+                    "button",
+                    {
+                        type: "button",
+                        className: `toggle-pill-btn ${activeFilter === tab.id ? "selected" : ""}`,
+                        "aria-pressed": String(activeFilter === tab.id),
+                        onclick: () => {
+                            activeFilter = tab.id;
+                            renderGlossaryModal();
+                        },
+                    },
+                    tab.label,
+                ),
+            );
+
+            const renderEntryVisual = (entry, size = 44, unlocked = true) => {
+                const wrap = Dom.el("div", {
+                    className: `glossary-sprite-wrap ${unlocked ? "" : "is-locked"}`,
+                });
+                if (entry.category === "player") {
+                    wrap.appendChild(
+                        Sprites.catKnight("blue", "idle", size, "down", "small", 0, entry.weaponClass || null),
+                    );
+                } else {
+                    wrap.appendChild(
+                        Sprites.enemySprite(entry.enemyType, "down", "idle", size, entry.evoStage || 0),
+                    );
+                }
+                return wrap;
+            };
+
+            const cardsGrid = Dom.el(
+                "div",
+                { className: "glossary-cards-grid" },
+                filteredList.map(entry => {
+                    const unlocked = discoveredSet.has(entry.id);
+                    const isSelected = selectedEntry && selectedEntry.id === entry.id;
+                    return Dom.el(
+                        "button",
+                        {
+                            type: "button",
+                            className: `glossary-entry-card ${unlocked ? "is-unlocked" : "is-locked"} ${isSelected ? "is-selected" : ""}`,
+                            "aria-pressed": String(isSelected),
+                            onclick: () => {
+                                selectedEntryId = entry.id;
+                                renderGlossaryModal();
+                            },
+                        },
+                        [
+                            renderEntryVisual(entry, 40, unlocked),
+                            Dom.el("div", { className: "glossary-card-meta" }, [
+                                Dom.el("strong", { className: "glossary-card-name" }, unlocked ? entry.name : "??? (Belum Ditemukan)"),
+                                Dom.el(
+                                    "span",
+                                    { className: `glossary-card-badge ${entry.isBoss ? "is-boss" : entry.category}` },
+                                    unlocked ? entry.subtitle : entry.category === "player" ? "Ksatria Terkunci" : "Musuh Terkunci",
+                                ),
+                            ]),
+                        ],
+                    );
+                }),
+            );
+
+            const detailPanel = selectedEntry
+                ? Dom.el("div", { className: `glossary-detail-panel ${isSelectedDiscovered ? "is-unlocked" : "is-locked"}` }, [
+                      Dom.el("div", { className: "glossary-detail-header" }, [
+                          renderEntryVisual(selectedEntry, 56, isSelectedDiscovered),
+                          Dom.el("div", { className: "glossary-detail-titles" }, [
+                              Dom.el("strong", {}, isSelectedDiscovered ? selectedEntry.name : "Karakter Belum Ditemukan"),
+                              Dom.el("small", {}, isSelectedDiscovered ? selectedEntry.subtitle : selectedEntry.unlockHint),
+                          ]),
+                      ]),
+                      ...(isSelectedDiscovered
+                          ? [
+                                Dom.el("p", { className: "glossary-detail-desc" }, selectedEntry.desc),
+                                Dom.el("div", { className: "glossary-detail-stats" }, [
+                                    Dom.el("span", { className: "g-stat-chip" }, `HP: ${selectedEntry.stats.hp}`),
+                                    Dom.el("span", { className: "g-stat-chip" }, `ATK: ${selectedEntry.stats.atk}`),
+                                    Dom.el("span", { className: "g-stat-chip" }, `DEF: ${selectedEntry.stats.def}`),
+                                    Dom.el("span", { className: "g-stat-chip" }, `SPD: ${selectedEntry.stats.speed}`),
+                                ]),
+                                Dom.el("div", { className: "glossary-detail-rows" }, [
+                                    Dom.el("div", { className: "g-detail-row" }, [
+                                        Dom.el("strong", {}, "Serangan: "),
+                                        Dom.el("span", {}, selectedEntry.attackDesc),
+                                    ]),
+                                    Dom.el("div", { className: "g-detail-row" }, [
+                                        Dom.el("strong", {}, `Skill (${selectedEntry.skillName}): `),
+                                        Dom.el("span", {}, selectedEntry.skillDesc),
+                                    ]),
+                                    Dom.el("div", { className: "g-detail-row g-detail-counter" }, [
+                                        Dom.el("strong", {}, "Counter-Type: "),
+                                        Dom.el("span", {}, selectedEntry.counterHint),
+                                    ]),
+                                ]),
+                            ]
+                          : [
+                                Dom.el(
+                                    "p",
+                                    { className: "glossary-detail-desc" },
+                                    `Cara Membuka: ${selectedEntry.unlockHint}`,
+                                ),
+                            ]),
+                  ])
+                : null;
+
+            const bodyNode = Dom.el("div", { className: "glossary-modal-container" }, [
+                progressSummary,
+                Dom.el("div", { className: "glossary-filter-row" }, filterTabs),
+                cardsGrid,
+                detailPanel,
+            ]);
+
+            this.showModal("Glossarium Chars", bodyNode, null, null, "Tutup", null, "glossary");
+        };
+
+        renderGlossaryModal();
     },
 
     openSettings() {
@@ -1136,7 +1355,7 @@ const App = {
                 );
             });
 
-            // 3. Difficulty Indicator Banner
+            // 3. Difficulty Indicator & Glossary Quick Link Banner
             const diffBanner = Dom.el("div", { className: "gamemode-difficulty-banner" }, [
                 Sprites.icon("star", 16, "#f59e0b"),
                 Dom.el("span", {}, "Kesulitan: "),
@@ -1152,6 +1371,18 @@ const App = {
                         },
                     },
                     "Ubah",
+                ),
+                Dom.el(
+                    "button",
+                    {
+                        type: "button",
+                        className: "btn btn-outline gamemode-diff-edit-btn",
+                        onclick: () => {
+                            this.hideModal(false);
+                            this.openGlossary();
+                        },
+                    },
+                    "Glossarium Chars",
                 ),
             ]);
 
@@ -1535,7 +1766,7 @@ const App = {
         if (!overlay || !titleEl || !bodyEl || !okBtn) return;
         this._onModalDismiss = options && typeof options.onDismiss === "function" ? options.onDismiss : null;
         const modalBox = document.getElementById("modal-box");
-        const validKinds = ["settings", "gamemode", "evolution", "gameover", "shop", "saveslot", "prompt"];
+        const validKinds = ["settings", "gamemode", "evolution", "gameover", "shop", "saveslot", "glossary", "prompt"];
         const modalKind = validKinds.includes(variant) ? variant : "prompt";
         overlay.dataset.modalKind = modalKind;
 
@@ -1574,6 +1805,9 @@ const App = {
             } else if (modalKind === "saveslot") {
                 iconName = "compass";
                 iconColor = "#38bdf8";
+            } else if (modalKind === "glossary") {
+                iconName = "book";
+                iconColor = "#a7f3d0";
             }
             modalIcon.appendChild(Sprites.icon(iconName, 22, iconColor));
         }
@@ -1667,6 +1901,7 @@ const App = {
                     Object.values(Game.Players).forEach(p => {
                         if (p.isShopOpen) Game.closeEndlessShop(p);
                         if (p.isBagOpen) Game.closeBagOverlay(p);
+                        if (p.isStatusOpen) Game.closeStatusOverlay(p);
                     });
                 }
                 return;
@@ -1683,6 +1918,11 @@ const App = {
                 Game.attackSword("P1");
                 return;
             }
+            if (event.code === "KeyG" && Game.gameMode === "endless") {
+                event.preventDefault();
+                Game.useEvolutionSkill("P1");
+                return;
+            }
             if (
                 (event.code === "Digit0" ||
                     event.code === "Numpad0" ||
@@ -1692,6 +1932,17 @@ const App = {
             ) {
                 event.preventDefault();
                 Game.attackSword("P2");
+                return;
+            }
+            if (
+                (event.code === "KeyK" || event.code === "Period") &&
+                Game.gameMode === "endless" &&
+                Game.playerCount === 2 &&
+                Game.Players.P2 &&
+                !Game.Players.P2.isCpu
+            ) {
+                event.preventDefault();
+                Game.useEvolutionSkill("P2");
                 return;
             }
             if (event.code === "KeyE" && Game.gameMode === "endless" && Game.Players.P1) {

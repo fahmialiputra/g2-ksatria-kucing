@@ -715,6 +715,353 @@ const GameData = {
             permanentType: "capacity",
             dropWeight: 1,
         },
+        "jantung-rimba": {
+            id: "jantung-rimba",
+            name: "Jantung Rimba",
+            type: "permanent",
+            desc: "+15 HP Maks permanen & pulihkan +25 HP (Khusus Endless)",
+            permanentType: "hp",
+            bonusAmount: 15,
+            healAmount: 25,
+            endlessOnly: true,
+            dropWeight: 2,
+        },
+        "inti-aether": {
+            id: "inti-aether",
+            name: "Inti Aether Hutan",
+            type: "permanent",
+            desc: "+12 Energi Maks permanen & pulihkan +25 Energi (Khusus Endless)",
+            permanentType: "energy",
+            bonusAmount: 12,
+            healAmount: 25,
+            endlessOnly: true,
+            dropWeight: 2,
+        },
+        "batu-asah": {
+            id: "batu-asah",
+            name: "Batu Asah Pusaka",
+            type: "permanent",
+            desc: "+3 ATK dasar permanen selama sesi ini (Khusus Endless)",
+            permanentType: "atk",
+            bonusAmount: 3,
+            endlessOnly: true,
+            dropWeight: 2,
+        },
+        "pelat-zirah": {
+            id: "pelat-zirah",
+            name: "Pelat Zirah Ek",
+            type: "permanent",
+            desc: "+2 DEF dasar permanen selama sesi ini (Khusus Endless)",
+            permanentType: "def",
+            bonusAmount: 2,
+            endlessOnly: true,
+            dropWeight: 2,
+        },
+        "elixir-vitalitas": {
+            id: "elixir-vitalitas",
+            name: "Elixir Vitalitas",
+            type: "permanent",
+            desc: "+25 HP Maks permanen & pulihkan +35 HP (Khusus Endless)",
+            permanentType: "hp",
+            bonusAmount: 25,
+            healAmount: 35,
+            endlessOnly: true,
+            dropWeight: 1,
+        },
+        "elixir-energi": {
+            id: "elixir-energi",
+            name: "Elixir Energi",
+            type: "permanent",
+            desc: "+20 Energi Maks permanen & pulihkan +35 Energi (Khusus Endless)",
+            permanentType: "energy",
+            bonusAmount: 20,
+            healAmount: 35,
+            endlessOnly: true,
+            dropWeight: 1,
+        },
+        "elixir-amarah": {
+            id: "elixir-amarah",
+            name: "Elixir Kekuatan",
+            type: "permanent",
+            desc: "+5 ATK dasar permanen selama sesi ini (Khusus Endless)",
+            permanentType: "atk",
+            bonusAmount: 5,
+            endlessOnly: true,
+            dropWeight: 1,
+        },
+        "elixir-benteng": {
+            id: "elixir-benteng",
+            name: "Elixir Ketahanan",
+            type: "permanent",
+            desc: "+4 DEF dasar permanen selama sesi ini (Khusus Endless)",
+            permanentType: "def",
+            bonusAmount: 4,
+            endlessOnly: true,
+            dropWeight: 1,
+        },
+        "elixir-ksatria-abadi": {
+            id: "elixir-ksatria-abadi",
+            name: "Elixir Ksatria Abadi",
+            type: "permanent",
+            desc: "+15 HP, +12 Energi, +3 ATK, +2 DEF & +5% Speed permanen (Khusus Endless)",
+            permanentType: "all_stats",
+            bonuses: { hp: 15, energy: 12, atk: 3, def: 2, speed: 0.05 },
+            endlessOnly: true,
+            dropWeight: 1,
+        },
+        "jimat-kecepatan-abadi": {
+            id: "jimat-kecepatan-abadi",
+            name: "Jimat Kecepatan Abadi",
+            type: "permanent",
+            desc: "+8% Kecepatan Serang & +6% Pemulihan Skill permanen (Khusus Endless)",
+            permanentType: "combat_haste",
+            atkSpeedBonus: 0.08,
+            skillHasteBonus: 0.06,
+            endlessOnly: true,
+            dropWeight: 1,
+        },
+        "ramuan-pulih-kecil": {
+            id: "ramuan-pulih-kecil",
+            name: "Ramuan Pulih Kecil",
+            type: "heal",
+            desc: "Pulihkan +30 HP seketika (Khusus Endless)",
+            healHp: 30,
+            endlessOnly: true,
+            dropWeight: 5,
+        },
+        "ramuan-pulih-sedang": {
+            id: "ramuan-pulih-sedang",
+            name: "Ramuan Pulih Sedang",
+            type: "heal",
+            desc: "Pulihkan +65 HP seketika (Khusus Endless)",
+            healHp: 65,
+            endlessOnly: true,
+            dropWeight: 4,
+        },
+        "ramuan-pulih-besar": {
+            id: "ramuan-pulih-besar",
+            name: "Ramuan Pulih Besar",
+            type: "heal",
+            desc: "Pulihkan +120 HP seketika (Khusus Endless)",
+            healHp: 120,
+            endlessOnly: true,
+            dropWeight: 2,
+        },
+        "ramuan-pulih-penuh": {
+            id: "ramuan-pulih-penuh",
+            name: "Ramuan Pulih Penuh",
+            type: "heal",
+            desc: "Pulihkan 100% HP Penuh seketika (Khusus Endless)",
+            fullHeal: true,
+            endlessOnly: true,
+            dropWeight: 1,
+        },
+        "embun-regenerasi": {
+            id: "embun-regenerasi",
+            name: "Embun Regenerasi",
+            type: "buff",
+            desc: "Pulihkan +10 HP/detik selama 10 detik (Khusus Endless)",
+            buffType: "regen",
+            regenPerSec: 10,
+            duration: 10,
+            endlessOnly: true,
+            dropWeight: 3,
+        },
+        "tonik-kilat": {
+            id: "tonik-kilat",
+            name: "Tonik Kilat",
+            type: "buff",
+            desc: "+40% Kecepatan Serangan selama 20 detik (Khusus Endless)",
+            buffType: "atkSpeed",
+            buffMult: 1.4,
+            duration: 20,
+            endlessOnly: true,
+            dropWeight: 3,
+        },
+        "kristal-fokus": {
+            id: "kristal-fokus",
+            name: "Kristal Fokus",
+            type: "buff",
+            desc: "-35% Cooldown Skill selama 25 detik (Khusus Endless)",
+            buffType: "skillCooldown",
+            buffMult: 0.65,
+            duration: 25,
+            endlessOnly: true,
+            dropWeight: 3,
+        },
+        "jimat-penyeimbang": {
+            id: "jimat-penyeimbang",
+            name: "Jimat Penyeimbang",
+            type: "buff",
+            desc: "Hapus penalti kelemahan counter-type 30d; keunggulan tetap aktif (Khusus Endless)",
+            buffType: "neutralizeCounter",
+            buffMult: 1,
+            duration: 30,
+            endlessOnly: true,
+            dropWeight: 2,
+        },
+        "bom-kabut-keliru": {
+            id: "bom-kabut-keliru",
+            name: "Kabut Pemecah Fokus",
+            type: "debuff",
+            desc: "Musuh mengejar namun arah serangannya acak/buta 10d (Khusus Endless)",
+            debuffType: "deoriented",
+            radius: 4.0,
+            duration: 10,
+            endlessOnly: true,
+            dropWeight: 2,
+        },
+        "botol-racun-rimba": {
+            id: "botol-racun-rimba",
+            name: "Botol Racun Rimba",
+            type: "debuff",
+            desc: "Racuni musuh sekitar dengan damage bertahap selama 10d (Khusus Endless)",
+            debuffType: "poison",
+            radius: 3.8,
+            duration: 10,
+            endlessOnly: true,
+            dropWeight: 3,
+        },
+        "seruling-hipnotis": {
+            id: "seruling-hipnotis",
+            name: "Seruling Hipnotis",
+            type: "debuff",
+            desc: "Musuh non-boss menjadi teman selama 15d; Boss pusing 2.5d (Khusus Endless)",
+            debuffType: "hypnotize",
+            radius: 4.0,
+            duration: 15,
+            endlessOnly: true,
+            dropWeight: 1,
+        },
+    },
+
+    /**
+     * Child-friendly item category badge & concise effect summary for the minimalist bag pop-up.
+     */
+    getItemTagInfo(spec) {
+        if (!spec) return { categoryKey: "heal", categoryLabel: "Bekal", shortEffect: "" };
+        const typeMap = {
+            food: { categoryKey: "heal", categoryLabel: "Pulih" },
+            heal: { categoryKey: "heal", categoryLabel: "Pulih" },
+            buff: { categoryKey: "buff", categoryLabel: "Buff" },
+            debuff: { categoryKey: "debuff", categoryLabel: "Debuff" },
+            permanent: { categoryKey: "permanent", categoryLabel: "Permanen" },
+            revive: { categoryKey: "revive", categoryLabel: "Tim" },
+        };
+        const base = typeMap[spec.type] || { categoryKey: "heal", categoryLabel: "Bekal" };
+        const cleanDesc = String(spec.desc || "")
+            .replace(/\s*\(Khusus(?:\s+Co-op)?\s*Endless\)/gi, "")
+            .replace(/\s*selama sesi ini/gi, "")
+            .trim();
+        const shortOverrides = {
+            "madu-emas": "+60 Energi & +35 HP",
+            "ramuan-kuat": "Serangan +45% (25d)",
+            "perisai-kayu": "Pertahanan +45% (25d)",
+            "embun-angin": "Gerak +20% & Hemat Energi (25d)",
+            "bubuk-tidur": "Musuh melambat & lemah (12d)",
+            "jaring-akar": "Ikat musuh & -40% DEF (5d)",
+            "bunga-kebangkitan": "Bangkitkan teman Co-op",
+            "ramuan-pulih-kecil": "+30 HP langsung",
+            "ramuan-pulih-sedang": "+65 HP langsung",
+            "ramuan-pulih-besar": "+120 HP langsung",
+            "ramuan-pulih-penuh": "HP penuh 100%",
+            "embun-regenerasi": "Pulih +10 HP/detik (10d)",
+            "tonik-kilat": "Serangan lebih cepat +40% (20d)",
+            "kristal-fokus": "Cooldown skill -35% (25d)",
+            "jimat-penyeimbang": "Hapus lemah counter-type (30d)",
+            "bom-kabut-keliru": "Serangan musuh melenceng acak (10d)",
+            "botol-racun-rimba": "Racuni musuh sekitar (10d)",
+            "seruling-hipnotis": "Musuh jadi teman (15d)",
+        };
+        return {
+            categoryKey: base.categoryKey,
+            categoryLabel: base.categoryLabel,
+            shortEffect: shortOverrides[spec.id] || cleanDesc,
+        };
+    },
+
+    /**
+     * Endless Mode Counter-Type Matchup Matrix (PvE & 2P Versus).
+     * Advantages: +35% outgoing damage / -20% incoming damage (Shield vs Boss: +15% / -20%).
+     * Disadvantage: -20% outgoing damage / +25% incoming damage.
+     */
+    COUNTER_TYPE_MATRIX: {
+        pveStrong: {
+            "dual-sword": ["slime-rimba"],
+            "great-sword": ["golem-akar"],
+            "spear-sword": ["goblin-pencuri"],
+            archer: ["goblin-pencuri"],
+            "shield-sword": [],
+        },
+        pveWeak: {
+            "dual-sword": ["golem-akar"],
+            "great-sword": ["goblin-pencuri"],
+            "spear-sword": ["slime-rimba"],
+            archer: ["slime-rimba"],
+            "shield-sword": [],
+        },
+        pvpStrong: {
+            "great-sword": ["shield-sword"],
+            "shield-sword": ["archer", "spear-sword"],
+            "spear-sword": ["dual-sword"],
+            archer: ["dual-sword"],
+            "dual-sword": ["great-sword"],
+        },
+    },
+
+    getCounterTypeMatchup(attackerType, defenderType, options = {}) {
+        const isBoss = Boolean(options.isBoss);
+        const isEnemyAttack = Boolean(options.isEnemyAttack);
+        const isPvp = Boolean(options.isPvp);
+        if (!attackerType || !defenderType) {
+            return { multiplier: 1, relation: "neutral", label: "Netral" };
+        }
+
+        if (isPvp) {
+            const strongList = this.COUNTER_TYPE_MATRIX.pvpStrong[attackerType] || [];
+            if (strongList.includes(defenderType)) {
+                return { multiplier: 1.35, relation: "strong", label: "Unggul Tipe (+35%)" };
+            }
+            const reverseList = this.COUNTER_TYPE_MATRIX.pvpStrong[defenderType] || [];
+            if (reverseList.includes(attackerType)) {
+                return { multiplier: 0.8, relation: "weak", label: "Tertahan Tipe (-20%)" };
+            }
+            return { multiplier: 1, relation: "neutral", label: "Seimbang" };
+        }
+
+        if (!isEnemyAttack) {
+            // Player attacking Enemy
+            if (attackerType === "shield-sword" && isBoss) {
+                return { multiplier: 1.15, relation: "strong", label: "Unggul vs Boss (+15%)" };
+            }
+            const strongEnemies = this.COUNTER_TYPE_MATRIX.pveStrong[attackerType] || [];
+            if (strongEnemies.includes(defenderType)) {
+                return { multiplier: 1.35, relation: "strong", label: "Efektif (+35%)" };
+            }
+            const weakEnemies = this.COUNTER_TYPE_MATRIX.pveWeak[attackerType] || [];
+            if (weakEnemies.includes(defenderType)) {
+                return { multiplier: 0.8, relation: "weak", label: "Tertahan (-20%)" };
+            }
+            return { multiplier: 1, relation: "neutral", label: "Normal" };
+        }
+
+        // Enemy attacking Player (attackerType = enemyType, defenderType = player weaponClass)
+        if (defenderType === "shield-sword") {
+            return {
+                multiplier: isBoss ? 0.8 : 0.9,
+                relation: "weak",
+                label: "Tertahan Perisai",
+            };
+        }
+        const playerStrongAgainst = this.COUNTER_TYPE_MATRIX.pveStrong[defenderType] || [];
+        if (playerStrongAgainst.includes(attackerType)) {
+            return { multiplier: 0.8, relation: "weak", label: "Tertahan (-20%)" };
+        }
+        const playerWeakAgainst = this.COUNTER_TYPE_MATRIX.pveWeak[defenderType] || [];
+        if (playerWeakAgainst.includes(attackerType)) {
+            return { multiplier: 1.25, relation: "strong", label: "Kelemahan (+25%)" };
+        }
+        return { multiplier: 1, relation: "neutral", label: "Normal" };
     },
 
     ENEMY_CATALOG: {
@@ -767,6 +1114,14 @@ const GameData = {
             bonusDef: 0,
             bonusHp: 15,
             special: "Ayunan pedang kilat lebih cepat",
+            counterHint: "Unggul vs Slime (+35%) • Rentan vs Golem",
+            skill: {
+                id: "skill-tebasan-kilat",
+                name: "Tebasan Kilat",
+                cooldown: 6.5,
+                energyCost: 7,
+                desc: "3x tebasan cepat beruntun + dorongan kecepatan sesaat.",
+            },
         },
         "shield-sword": {
             id: "shield-sword",
@@ -782,6 +1137,14 @@ const GameData = {
             parryChance: 0.35,
             statusImmune: true,
             special: "Kebal racun/slow/lumpuh & 35% tangkis serangan",
+            counterHint: "Tahan semua & Unggul vs Boss (+15% DMG)",
+            skill: {
+                id: "skill-benteng-cahaya",
+                name: "Benteng Cahaya",
+                cooldown: 8.0,
+                energyCost: 8,
+                desc: "Kebal & pantul 50% ATK penyerang selama 4d + dorong musuh sekitar.",
+            },
         },
         "great-sword": {
             id: "great-sword",
@@ -795,6 +1158,14 @@ const GameData = {
             bonusDef: 2,
             bonusHp: 20,
             special: "Ayunan luas 3 grid menyamping",
+            counterHint: "Unggul vs Golem (+35%) • Rentan vs Goblin",
+            skill: {
+                id: "skill-gelombang-gempa",
+                name: "Gelombang Gempa",
+                cooldown: 7.5,
+                energyCost: 9,
+                desc: "Hantaman gelombang tanah luas (165% ATK) & hentikan musuh 2 detik.",
+            },
         },
         "spear-sword": {
             id: "spear-sword",
@@ -808,6 +1179,14 @@ const GameData = {
             bonusDef: 1,
             bonusHp: 15,
             special: "Tusukan lurus 3 grid ke depan",
+            counterHint: "Unggul vs Goblin (+35%) • Rentan vs Slime",
+            skill: {
+                id: "skill-tombak-badai",
+                name: "Tombak Badai",
+                cooldown: 7.0,
+                energyCost: 7,
+                desc: "Tembakan tombak energi menembus seluruh musuh hingga 4.5 grid.",
+            },
         },
         "archer": {
             id: "archer",
@@ -823,6 +1202,14 @@ const GameData = {
             bonusHp: 10,
             aggroOnHit: true,
             special: "Tembakan panah 3-10 grid, musuh terpancing mengejar",
+            counterHint: "Unggul vs Goblin (+35%) • Rentan vs Slime",
+            skill: {
+                id: "skill-hujan-panah",
+                name: "Hujan Panah",
+                cooldown: 6.5,
+                energyCost: 7,
+                desc: "Lepaskan 3 panah kipas menyebar jangkauan 10 grid sekaligus.",
+            },
         },
     },
 
@@ -850,8 +1237,8 @@ const GameData = {
         },
     ],
 
-    APP_VERSION: "2.11.0",
-    SAVE_SCHEMA_VERSION: 3,
+    APP_VERSION: "2.14.0",
+    SAVE_SCHEMA_VERSION: 4,
     PLAYER_EXP_BASE: 90,
     PLAYER_EXP_GROWTH: 1.29,
     ENEMY_TIER_STAGE_SPAN: 3,
@@ -885,8 +1272,8 @@ const GameData = {
                     desc: "Serangan lendir melebar & memperlambat serangan ksatria",
                     area: "wide_3x2",
                     effect: "slow_attack",
-                    duration: 3.5,
-                    cooldown: isBoss ? 4.6 : 5.8,
+                    duration: 2.6,
+                    cooldown: isBoss ? 5.6 : 6.8,
                 };
             }
             if (enemyType === "goblin-pencuri") {
@@ -897,8 +1284,8 @@ const GameData = {
                     minRange: 2.2,
                     maxRange: 8,
                     effect: isBoss ? "dizzy" : "none",
-                    duration: isBoss ? 2.2 : 0,
-                    cooldown: isBoss ? 4.8 : 6.0,
+                    duration: isBoss ? 1.8 : 0,
+                    cooldown: isBoss ? 5.8 : 7.0,
                 };
             }
             if (enemyType === "golem-akar") {
@@ -908,8 +1295,8 @@ const GameData = {
                     desc: "Menyerang lewat sulur akar hingga 3 grid lurus",
                     range: 3,
                     effect: "root",
-                    duration: isBoss ? 1.8 : 1.3,
-                    cooldown: isBoss ? 4.8 : 6.2,
+                    duration: isBoss ? 1.4 : 1.0,
+                    cooldown: isBoss ? 5.8 : 7.2,
                 };
             }
         }
@@ -921,8 +1308,8 @@ const GameData = {
                 desc: "Serangan melebar & hentikan langkah sementara",
                 area: "wide_3x2",
                 effect: "root",
-                duration: isBoss ? 2.6 : 2.2,
-                cooldown: isBoss ? 4.2 : 5.0,
+                duration: isBoss ? 1.8 : 1.4,
+                cooldown: isBoss ? 5.2 : 6.2,
             };
         }
         if (enemyType === "goblin-pencuri") {
@@ -933,19 +1320,65 @@ const GameData = {
                 minRange: 2.2,
                 maxRange: 10,
                 effect: "dizzy",
-                duration: isBoss ? 4.0 : 3.5,
-                cooldown: isBoss ? 4.4 : 5.2,
+                duration: isBoss ? 2.5 : 2.0,
+                cooldown: isBoss ? 5.4 : 6.4,
             };
         }
         if (enemyType === "golem-akar") {
             return {
                 type: "root_thrust_paralyze",
                 name: "Sulur Kelumpuhan",
-                desc: "Sulur akar 3 grid lurus & pemain lumpuh total",
+                desc: "Sulur akar 3 grid lurus & hentikan ksatria sejenak",
                 range: 3,
                 effect: "paralyze",
-                duration: isBoss ? 2.4 : 2.0,
-                cooldown: isBoss ? 4.6 : 5.6,
+                duration: isBoss ? 1.5 : 1.2,
+                cooldown: isBoss ? 5.8 : 6.8,
+            };
+        }
+        return null;
+    },
+
+    buildEnemyUltimateSkill(enemyType, evoStage = 0, isBoss = false) {
+        if (!isBoss && evoStage < 2) return null;
+        if (enemyType === "slime-rimba") {
+            return {
+                id: "enemy-skill-belah-lendir",
+                type: "slime_nova_area",
+                name: isBoss ? "Ledakan Lendir Raja" : "Belah Lendir Area",
+                radius: isBoss ? 106 : 90,
+                telegraphMs: 800,
+                damageMult: isBoss ? 1.2 : 1.05,
+                effect: "slow_attack",
+                duration: isBoss ? 3.2 : 2.6,
+                cooldown: isBoss ? 9.5 : 11.8,
+            };
+        }
+        if (enemyType === "goblin-pencuri") {
+            return {
+                id: "enemy-skill-hujan-batu",
+                type: "goblin_rock_barrage",
+                name: isBoss ? "Rentetan Batu Kapten" : "Hujan Batu Kipas",
+                projectileCount: isBoss ? 5 : 3,
+                spreadDeg: 22,
+                telegraphMs: 800,
+                damageMult: isBoss ? 1.1 : 0.95,
+                effect: "dizzy",
+                duration: isBoss ? 2.4 : 1.8,
+                cooldown: isBoss ? 9.6 : 12.0,
+            };
+        }
+        if (enemyType === "golem-akar") {
+            return {
+                id: "enemy-skill-gempa-sulur",
+                type: "golem_quake_roots",
+                name: isBoss ? "Gempa Akar Penjaga" : "Gempa Sulur 4 Arah",
+                range: isBoss ? 148 : 122,
+                telegraphMs: 800,
+                damageMult: isBoss ? 1.2 : 1.05,
+                shieldDuration: isBoss ? 3.2 : 2.4,
+                effect: "root",
+                duration: isBoss ? 1.6 : 1.2,
+                cooldown: isBoss ? 10.2 : 12.6,
             };
         }
         return null;
@@ -953,10 +1386,7 @@ const GameData = {
 
     /**
      * Get scaled enemy stats and EXP yields progressive every 3 stages.
-     * Each enemy specializes in two signature stats on tier and evolution jumps:
-     * - golem-akar: ATK & DEF
-     * - goblin-pencuri: HP & ATK
-     * - slime-rimba: HP & DEF
+     * Uses softened asymptotic DEF growth and balanced evolution curves so high Endless stages remain winnable.
      */
     getScaledEnemy(enemyType, stageNumber = 1, difficultyStars = 1) {
         const span = Math.max(1, this.ENEMY_TIER_STAGE_SPAN || 3);
@@ -971,7 +1401,7 @@ const GameData = {
         }
 
         const base = this.ENEMY_CATALOG[enemyType] || this.ENEMY_CATALOG["slime-rimba"];
-        const diffMult = 1 + (clampedDiff - 1) * 0.15;
+        const diffMult = 1 + (clampedDiff - 1) * 0.12;
         const evoVisual = this.ENEMY_EVOLUTION_STAGES[evoStage] || this.ENEMY_EVOLUTION_STAGES[0];
         const evolutionBase = evoStage === 0
             ? { hp: base.baseHp, atk: base.baseAtk, def: base.baseDef }
@@ -990,53 +1420,58 @@ const GameData = {
         const defSignature = isGolem || isSlime;
 
         const extraCycle = Math.max(0, Math.floor(rawTier / 5) - 2);
-        const evoGenMult = (evoStage === 0 ? 1.0 : evoStage === 1 ? 1.38 : 1.9) * (1 + extraCycle * 0.22);
-        const evoSpecMult = (evoStage === 0 ? 1.0 : evoStage === 1 ? 1.72 : 2.68) * (1 + extraCycle * 0.28);
+        const cycleDampen = 1 + Math.sqrt(extraCycle) * 0.16;
+        const evoGenMult = (evoStage === 0 ? 1.0 : evoStage === 1 ? 1.18 : 1.38) * cycleDampen;
+        const evoSpecMult = (evoStage === 0 ? 1.0 : evoStage === 1 ? 1.3 : 1.62) * (1 + Math.sqrt(extraCycle) * 0.2);
 
-        const hpTierMult = 1 + rawTier * (hpSignature ? 0.33 : 0.16);
-        const atkTierMult = 1 + rawTier * (atkSignature ? 0.34 : 0.16);
-        const defTierMult = 1 + rawTier * (defSignature ? 0.35 : 0.15);
+        const dampedTier = rawTier <= 5 ? rawTier : 5 + Math.pow(rawTier - 5, 0.84);
+        const defDampedTier = rawTier / (1 + rawTier * 0.055);
 
-        const hpFlat = rawTier * (hpSignature ? 4.5 : 2.0);
-        const atkFlat = rawTier * (atkSignature ? 1.6 : 0.6);
-        const defFlat = rawTier * (defSignature ? 1.2 : 0.4);
+        const hpTierMult = 1 + dampedTier * (hpSignature ? 0.24 : 0.14);
+        const atkTierMult = 1 + dampedTier * (atkSignature ? 0.18 : 0.11);
+        const defTierMult = 1 + defDampedTier * (defSignature ? 0.2 : 0.1);
+
+        const hpFlat = dampedTier * (hpSignature ? 3.5 : 1.8);
+        const atkFlat = dampedTier * (atkSignature ? 0.85 : 0.4);
+        const defFlat = defDampedTier * (defSignature ? 0.65 : 0.25);
 
         const rawHp = (base.baseHp + hpFlat) * hpTierMult * (hpSignature ? evoSpecMult : evoGenMult) * diffMult;
         const rawAtk = (base.baseAtk + atkFlat) * atkTierMult * (atkSignature ? evoSpecMult : evoGenMult) * diffMult;
-        const rawDef = (base.baseDef + defFlat) * defTierMult * (defSignature ? evoSpecMult : evoGenMult) * diffMult;
+        const rawDef = (base.baseDef + defFlat) * defTierMult * (defSignature ? Math.min(1.48, evoSpecMult) : Math.min(1.28, evoGenMult)) * Math.min(1.35, diffMult);
 
         const maxHp = Math.max(evolutionBase.hp, Math.round(rawHp));
         const atk = Math.max(evolutionBase.atk, Math.round(rawAtk));
         const def = Math.max(evolutionBase.def, Math.round(rawDef));
 
-        const expMult = (1 + rawTier * 0.36) * (evoStage === 0 ? 1.0 : evoStage === 1 ? 1.45 : 2.1);
+        const expMult = (1 + rawTier * 0.42) * (evoStage === 0 ? 1.0 : evoStage === 1 ? 1.55 : 2.25);
         let speedMult = 1.0;
         let attackCooldownMult = 1.0;
         let attackEffect = null;
 
         if (evoStage === 1) {
             if (isSlime) {
-                attackEffect = { type: "slow_attack", duration: 3.5, desc: "Memperlambat jeda serangan" };
+                attackEffect = { type: "slow_attack", duration: 2.6, desc: "Memperlambat jeda serangan" };
             } else if (isGoblin) {
-                speedMult = 1.22;
-                attackCooldownMult = 0.8;
-                attackEffect = { type: "poison", dps: 2, duration: 3.5, desc: "Racun bertahap" };
+                speedMult = 1.12;
+                attackCooldownMult = 0.9;
+                attackEffect = { type: "poison", dps: 2, duration: 3.0, desc: "Racun bertahap" };
             } else if (isGolem) {
                 attackEffect = { type: "knockback", distance: 1, desc: "Terlempar ke belakang" };
             }
         } else if (evoStage >= 2) {
             if (isSlime) {
-                attackEffect = { type: "slow_attack", duration: 5.0, desc: "Memperlambat jeda serangan kuat" };
+                attackEffect = { type: "slow_attack", duration: 3.4, desc: "Memperlambat jeda serangan" };
             } else if (isGoblin) {
-                speedMult = 1.35;
-                attackCooldownMult = 0.68;
-                attackEffect = { type: "poison", dps: 4, duration: 5.0, desc: "Racun kuat" };
+                speedMult = 1.2;
+                attackCooldownMult = 0.82;
+                attackEffect = { type: "poison", dps: 3, duration: 3.5, desc: "Racun bertahap" };
             } else if (isGolem) {
-                attackEffect = { type: "knockback", distance: 2, desc: "Terlempar 2 petak" };
+                attackEffect = { type: "knockback", distance: 1, desc: "Terlempar ke belakang" };
             }
         }
 
         const specialAbility = this.buildEnemySpecialAbility(enemyType, evoStage, false);
+        const ultimateSkill = this.buildEnemyUltimateSkill(enemyType, evoStage, false);
         const renderScale = cycleTier === 5 ? Math.max(evoVisual.renderScale, 1.18) : evoVisual.renderScale;
         const result = {
             type: enemyType,
@@ -1061,6 +1496,7 @@ const GameData = {
             attackCooldownMult,
             attackEffect,
             specialAbility,
+            ultimateSkill,
             color: base.color,
         };
         if (this._scaledEnemyCache) {
@@ -1076,9 +1512,9 @@ const GameData = {
             "goblin-pencuri": "Kapten Goblin Batu",
             "golem-akar": "Golem Akar Penjaga",
         };
-        const bossHp = Math.round(scaled.maxHp * 2.8);
-        const bossAtk = Math.round(scaled.atk * 1.3);
-        const bossDef = Math.round(scaled.def * 1.25);
+        const bossHp = Math.round(scaled.maxHp * 2.35);
+        const bossAtk = Math.round(scaled.atk * 1.2);
+        const bossDef = Math.round(scaled.def * 1.15);
         return {
             ...scaled,
             isBoss: true,
@@ -1087,11 +1523,12 @@ const GameData = {
             hp: bossHp,
             atk: bossAtk,
             def: bossDef,
-            exp: Math.round(scaled.exp * 3),
-            speed: scaled.speed * 1.08,
-            attackCooldownMult: Math.min(0.85, scaled.attackCooldownMult || 1),
+            exp: Math.round(scaled.exp * 3.4),
+            speed: scaled.speed * 1.06,
+            attackCooldownMult: Math.min(0.9, scaled.attackCooldownMult || 1),
             renderScale: 1.55,
             specialAbility: this.buildEnemySpecialAbility(enemyType, scaled.evoStage, true),
+            ultimateSkill: this.buildEnemyUltimateSkill(enemyType, scaled.evoStage, true),
         };
     },
 
@@ -1169,6 +1606,161 @@ const GameData = {
     ],
 
     /**
+     * Endless Mode Consumable, Buff & Debuff Shop Catalog (Tab "Bekal & Jimat").
+     * Strictly excludes permanent status-boosting items (which remain drop-only).
+     */
+    ENDLESS_ITEM_SHOP_CATALOG: [
+        { itemId: "ramuan-pulih-kecil", cost: 2, category: "heal" },
+        { itemId: "ramuan-pulih-sedang", cost: 4, category: "heal" },
+        { itemId: "ramuan-pulih-besar", cost: 7, category: "heal" },
+        { itemId: "ramuan-pulih-penuh", cost: 11, category: "heal" },
+        { itemId: "embun-regenerasi", cost: 6, category: "heal" },
+        { itemId: "madu-emas", cost: 4, category: "heal" },
+        { itemId: "ramuan-kuat", cost: 5, category: "buff" },
+        { itemId: "perisai-kayu", cost: 5, category: "buff" },
+        { itemId: "embun-angin", cost: 5, category: "buff" },
+        { itemId: "tonik-kilat", cost: 6, category: "buff" },
+        { itemId: "kristal-fokus", cost: 6, category: "buff" },
+        { itemId: "jimat-penyeimbang", cost: 7, category: "buff" },
+        { itemId: "bubuk-tidur", cost: 5, category: "debuff" },
+        { itemId: "jaring-akar", cost: 6, category: "debuff" },
+        { itemId: "bom-kabut-keliru", cost: 6, category: "debuff" },
+        { itemId: "botol-racun-rimba", cost: 7, category: "debuff" },
+        { itemId: "seruling-hipnotis", cost: 9, category: "debuff" },
+        { itemId: "bunga-kebangkitan", cost: 8, category: "coop", coopOnly: true },
+    ],
+
+    /**
+     * Glossarium Chars entries: 6 Player forms (Base + 5 Evolutions) + 12 Enemy forms (3 types x 3 stages + 3 Bosses).
+     */
+    getGlossaryEntries() {
+        const players = [
+            {
+                id: "base",
+                category: "player",
+                name: "Ksatria Kucing (Dasar)",
+                subtitle: "Kelas Awal Petualang",
+                weaponClass: null,
+                desc: "Ksatria muda penjaga Rimba Rahasia dengan pedang latihan ringan dan tas bekal petualang.",
+                attackDesc: "Tebasan pedang standar jarak 1 petak ke depan (cooldown 320ms).",
+                stats: { hp: 100, energy: 100, atk: 14, def: 4, speed: "100%" },
+                skillName: "Siap Evolusi (Lv. 15)",
+                skillDesc: "Mencapai Level 15 di Mode Endless membuka pilihan 1 dari 5 Evolusi Ksatria permanen beserta skill khusus.",
+                counterHint: "Netral terhadap semua tipe musuh (1.0x)",
+                unlockHint: "Otomatis terbuka saat memulai petualangan.",
+            },
+            ...Object.values(this.PLAYER_EVOLUTIONS || {}).map(evo => ({
+                id: evo.id,
+                category: "player",
+                name: evo.name,
+                subtitle: "Evolusi Ksatria (Lv. 15)",
+                weaponClass: evo.id,
+                desc: evo.desc,
+                attackDesc: `${evo.special} • Jangkauan ${evo.attackRange || 1} grid (jeda ${evo.attackCooldown || 320}ms).`,
+                stats: {
+                    hp: `+${evo.bonusHp || 0} Bonus`,
+                    energy: "Efisiensi Tinggi",
+                    atk: `+${evo.bonusAtk || 0} Bonus`,
+                    def: `+${evo.bonusDef || 0} Bonus`,
+                    speed: evo.attackCooldown <= 200 ? "Sangat Cepat" : "Normal",
+                },
+                skillName: evo.skill ? `${evo.skill.name} (${evo.skill.energyCost}E • CD ${evo.skill.cooldown}d)` : "-",
+                skillDesc: evo.skill ? evo.skill.desc : "-",
+                counterHint: evo.counterHint || "Seimbang",
+                unlockHint: `Capai Level 15 di Mode Endless dan pilih evolusi ${evo.name}.`,
+            })),
+        ];
+
+        const enemyCounterNotes = {
+            "slime-rimba": "Rentan vs Dua Pedang (+35%) • Tahan Tongkat & Pemanah (-20%)",
+            "goblin-pencuri": "Rentan vs Tongkat & Pemanah (+35%) • Tahan Pedang Besar (-20%)",
+            "golem-akar": "Rentan vs Pedang Besar (+35%) • Tahan Dua Pedang (-20%)",
+        };
+        const enemyDescriptions = {
+            "slime-rimba": "Makhluk jel rimba yang kenyal dengan pertahanan alami dan serangan pelambat.",
+            "goblin-pencuri": "Pengintai lincah penghuni semak hutan dengan HP & daya serang tinggi.",
+            "golem-akar": "Raksasa batu berbalut sulur akar purba dengan serangan dan zirah terkuat.",
+        };
+        const enemyBaseAttackDesc = {
+            "slime-rimba": "Tubrukan lendir jarak dekat.",
+            "goblin-pencuri": "Serangan cepat belati rimba jarak dekat.",
+            "golem-akar": "Hantaman lengan batu jarak dekat berdaya tinggi.",
+        };
+
+        const enemies = [];
+        Object.values(this.ENEMY_CATALOG || {}).forEach(base => {
+            (this.ENEMY_EVOLUTION_STAGES || []).forEach(stageSpec => {
+                const sampleStage = stageSpec.stage === 0 ? 1 : stageSpec.stage === 1 ? 16 : 31;
+                const scaled = this.getScaledEnemy(base.type, sampleStage, 1);
+                const special = scaled.specialAbility;
+                const ult = scaled.ultimateSkill;
+                const effectText = scaled.attackEffect ? ` • Efek Serangan: ${scaled.attackEffect.desc}` : "";
+                const skillParts = [];
+                if (special) skillParts.push(`${special.name}: ${special.desc}`);
+                if (ult) skillParts.push(`Ultimate: ${ult.name}`);
+                enemies.push({
+                    id: `${base.type}_evo${stageSpec.stage}`,
+                    enemyType: base.type,
+                    evoStage: stageSpec.stage,
+                    isBoss: false,
+                    category: "enemy",
+                    name: `${base.name} (${stageSpec.name})`,
+                    subtitle: stageSpec.stage === 0 ? "Stage 1–15" : stageSpec.stage === 1 ? "Stage 16–30" : "Stage 31+",
+                    desc: enemyDescriptions[base.type] || base.name,
+                    attackDesc: `${enemyBaseAttackDesc[base.type] || "Serangan jarak dekat."}${effectText}`,
+                    stats: {
+                        hp: scaled.maxHp,
+                        atk: scaled.atk,
+                        def: scaled.def,
+                        speed: `${Math.round((scaled.speed || 0.6) * 100)}%`,
+                    },
+                    skillName: special ? special.name : "Serangan Dasar",
+                    skillDesc: skillParts.length ? skillParts.join(" | ") : "Belum memiliki skill khusus pada tahap ini.",
+                    counterHint: enemyCounterNotes[base.type] || "Normal",
+                    unlockHint:
+                        stageSpec.stage === 0
+                            ? `Temui ${base.name} di dalam arena game.`
+                            : `Capai Stage ${sampleStage}+ untuk menemukan ${base.name} ${stageSpec.name}.`,
+                });
+            });
+
+            const bossSampleStage = base.type === "golem-akar" ? 15 : base.type === "goblin-pencuri" ? 30 : 45;
+            const bossScaled = this.getScaledBossEnemy(base.type, bossSampleStage, 1);
+            const bossSpecial = bossScaled.specialAbility;
+            const bossUlt = bossScaled.ultimateSkill;
+            enemies.push({
+                id: `boss_${base.type}`,
+                enemyType: base.type,
+                evoStage: bossScaled.evoStage,
+                isBoss: true,
+                category: "enemy",
+                name: bossScaled.name,
+                subtitle: `Stage Boss (Kelipatan 15 • Contoh Stage ${bossSampleStage})`,
+                desc: `Penguasa puncak keluarga ${base.name} yang menjaga portal akhir setiap 15 stage.`,
+                attackDesc: `${enemyBaseAttackDesc[base.type]} Diperkuat aura Boss & serangan area bertanda bahaya.`,
+                stats: {
+                    hp: bossScaled.maxHp,
+                    atk: bossScaled.atk,
+                    def: bossScaled.def,
+                    speed: `${Math.round((bossScaled.speed || 0.6) * 100)}%`,
+                },
+                skillName: bossUlt ? `${bossSpecial?.name || "Khusus"} + ${bossUlt.name}` : bossSpecial?.name || "Aura Boss",
+                skillDesc: [bossSpecial?.desc, bossUlt ? `Ultimate ${bossUlt.name} dengan peringatan arena.` : null]
+                    .filter(Boolean)
+                    .join(" "),
+                counterHint: `${enemyCounterNotes[base.type]} • Pedang Perisai unggul +15% vs Boss`,
+                unlockHint: `Hadapi ${bossScaled.name} pada Stage kelipatan 15 (Mode Endless / Time Trial).`,
+            });
+        });
+
+        return {
+            players,
+            enemies,
+            all: [...players, ...enemies],
+        };
+    },
+
+    /**
      * Session Progress Save System (3 slots each for solo, versus, coop).
      * Storage key: 'ksatria_kucing_session_saves_v2'
      */
@@ -1181,11 +1773,23 @@ const GameData = {
         const tierInfo = this.getEnemyTierInfo(stageNumber);
         const sanitizePlayerState = pState => {
             if (!pState || typeof pState !== "object") return pState;
+            const rawItemUpgrades = pState.itemUpgrades && typeof pState.itemUpgrades === "object" ? pState.itemUpgrades : {};
             return {
                 ...pState,
                 charLevel: Math.max(1, Number(pState.charLevel) || 1),
                 exp: Math.max(0, Number(pState.exp) || 0),
                 sessionCoins: Math.max(0, Number(pState.sessionCoins ?? slotData.coopSessionCoins ?? slotData.coins ?? 0) || 0),
+                skillRemainingMs: Math.max(0, Number(pState.skillRemainingMs) || 0),
+                itemUpgrades: {
+                    speed: Math.max(0, Number(rawItemUpgrades.speed) || 0),
+                    bagCapacity: Math.max(0, Number(rawItemUpgrades.bagCapacity) || 0),
+                    hp: Math.max(0, Number(rawItemUpgrades.hp) || 0),
+                    energy: Math.max(0, Number(rawItemUpgrades.energy) || 0),
+                    atk: Math.max(0, Number(rawItemUpgrades.atk) || 0),
+                    def: Math.max(0, Number(rawItemUpgrades.def) || 0),
+                    atkSpeed: Math.max(0, Number(rawItemUpgrades.atkSpeed) || 0),
+                    skillHaste: Math.max(0, Number(rawItemUpgrades.skillHaste) || 0),
+                },
                 items: Array.isArray(pState.items) ? pState.items : [],
                 upgrades: pState.upgrades && typeof pState.upgrades === "object" ? { ...pState.upgrades } : {},
             };
