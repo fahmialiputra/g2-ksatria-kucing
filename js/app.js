@@ -4,9 +4,11 @@
 const App = {
     activeScreen: "screen-title",
     activeTab: "game",
+    TEACHER_UNLOCK_KEY: "ksatria_kucing_teacher_unlocked_v1",
+    _teacherToolsUnlocked: false,
     progress: {
         schemaVersion: 4,
-        appVersion: "2.14.0",
+        appVersion: "2.34.1",
         coins: 5,
         unlockedLevels: 1,
         highestQuizScore: 0,
@@ -29,6 +31,7 @@ const App = {
 
     init() {
         this.loadProgress();
+        this.syncTeacherToolsFromSession();
         Game.playerCount = this.progress.playerCount;
         Game.twoPlayerLayout = this.progress.twoPlayerLayout;
         Game.p2Type = this.progress.p2Type || "human";
@@ -39,14 +42,75 @@ const App = {
         this.registerServiceWorker();
         this.setupGlobalEvents();
         const mode = new URLSearchParams(window.location.search).get("mode");
-        if (["game", "presentation", "quiz"].includes(mode)) {
+        if (mode === "game") {
+            this.startActivity("game");
+        } else if (["presentation", "quiz"].includes(mode) && this.isTeacherToolsUnlocked()) {
             this.startActivity(mode);
-        } else if (mode === "worksheet") {
+        } else if (mode === "worksheet" && this.isTeacherToolsUnlocked()) {
             this.showScreen("screen-main-menu");
             this.openWorksheetOverlay();
+        } else if (["presentation", "quiz", "worksheet"].includes(mode)) {
+            this.showScreen("screen-main-menu");
         } else {
             this.showScreen("screen-title");
         }
+    },
+
+    isTeacherToolsUnlocked() {
+        return Boolean(this._teacherToolsUnlocked);
+    },
+
+    syncTeacherToolsFromSession() {
+        let unlocked = false;
+        try {
+            unlocked = window.sessionStorage?.getItem(this.TEACHER_UNLOCK_KEY) === "1";
+        } catch (_err) {
+            unlocked = false;
+        }
+        this.setTeacherToolsUnlocked(unlocked, false);
+    },
+
+    setTeacherToolsUnlocked(unlocked, showNotice = false) {
+        const nextState = Boolean(unlocked);
+        this._teacherToolsUnlocked = nextState;
+        try {
+            if (window.sessionStorage) {
+                if (nextState) window.sessionStorage.setItem(this.TEACHER_UNLOCK_KEY, "1");
+                else window.sessionStorage.removeItem(this.TEACHER_UNLOCK_KEY);
+            }
+        } catch (_err) {
+            // Ignore storage access restriction in hardened private contexts.
+        }
+        if (document.body) {
+            document.body.classList.toggle("teacher-tools-unlocked", nextState);
+        }
+        ["btn-menu-presentation", "btn-menu-quiz", "btn-menu-worksheet"].forEach(id => {
+            const btn = document.getElementById(id);
+            if (!btn) return;
+            btn.hidden = !nextState;
+            btn.setAttribute("aria-hidden", String(!nextState));
+        });
+        if (!nextState) {
+            const worksheetOverlay = document.getElementById("worksheet-overlay");
+            if (worksheetOverlay && worksheetOverlay.classList.contains("active")) {
+                this.hideWorksheetOverlay();
+            }
+            if (this.activeScreen === "screen-activity" && ["presentation", "quiz"].includes(this.activeTab)) {
+                this.showScreen("screen-main-menu");
+            }
+        }
+        if (showNotice) {
+            this.showToast(
+                nextState
+                    ? "Fitur Materi, Kuis & Worksheet dibuka."
+                    : "Fitur Materi, Kuis & Worksheet disembunyikan.",
+            );
+        }
+    },
+
+    toggleTeacherTools() {
+        AudioManager.playPop();
+        this.setTeacherToolsUnlocked(!this.isTeacherToolsUnlocked(), true);
     },
 
     mountVisualOrnaments() {
@@ -283,6 +347,9 @@ const App = {
     },
 
     startActivity(tabName, options = null) {
+        if (["presentation", "quiz", "worksheet"].includes(tabName) && !this.isTeacherToolsUnlocked()) {
+            return;
+        }
         AudioManager.playPop();
         if (tabName === "worksheet") {
             this.openWorksheetOverlay();
@@ -520,7 +587,7 @@ const App = {
 
             const cardsGrid = Dom.el(
                 "div",
-                { className: "glossary-cards-grid" },
+                { className: "glossary-cards-grid ui-scroll-hidden" },
                 filteredList.map(entry => {
                     const unlocked = discoveredSet.has(entry.id);
                     const isSelected = selectedEntry && selectedEntry.id === entry.id;
@@ -551,7 +618,7 @@ const App = {
             );
 
             const detailPanel = selectedEntry
-                ? Dom.el("div", { className: `glossary-detail-panel ${isSelectedDiscovered ? "is-unlocked" : "is-locked"}` }, [
+                ? Dom.el("div", { className: `glossary-detail-panel ui-scroll-hidden ${isSelectedDiscovered ? "is-unlocked" : "is-locked"}` }, [
                       Dom.el("div", { className: "glossary-detail-header" }, [
                           renderEntryVisual(selectedEntry, 56, isSelectedDiscovered),
                           Dom.el("div", { className: "glossary-detail-titles" }, [
@@ -593,9 +660,16 @@ const App = {
                   ])
                 : null;
 
+            const filterRow = Dom.el("div", { className: "glossary-filter-row ui-scroll-hidden ui-scroll-x" }, filterTabs);
+            if (window.Game && typeof Game.bindIndependentScroll === "function") {
+                Game.bindIndependentScroll(filterRow, { axis: "x", fadeHost: filterRow });
+                Game.bindIndependentScroll(cardsGrid, { axis: "y", fadeHost: cardsGrid });
+                if (detailPanel) Game.bindIndependentScroll(detailPanel, { axis: "y", fadeHost: detailPanel });
+            }
+
             const bodyNode = Dom.el("div", { className: "glossary-modal-container" }, [
                 progressSummary,
-                Dom.el("div", { className: "glossary-filter-row" }, filterTabs),
+                filterRow,
                 cardsGrid,
                 detailPanel,
             ]);
@@ -604,6 +678,26 @@ const App = {
         };
 
         renderGlossaryModal();
+    },
+
+    async triggerPwaInstall() {
+        const promptEvent = window.deferredPWAInstallPrompt;
+        if (!promptEvent || typeof promptEvent.prompt !== "function") {
+            this.showToast("Aplikasi sudah terpasang atau browser belum siap.");
+            return false;
+        }
+        try {
+            await promptEvent.prompt();
+            const choice = await promptEvent.userChoice;
+            if (choice && choice.outcome === "accepted") {
+                window.deferredPWAInstallPrompt = null;
+                this.showToast("Aplikasi Ksatria Kucing sedang dipasang.");
+                return true;
+            }
+        } catch (err) {
+            console.warn("[PWA] Install prompt cancelled or unavailable:", err);
+        }
+        return false;
     },
 
     openSettings() {
@@ -975,6 +1069,23 @@ const App = {
                         },
                         [Sprites.icon("compass", 16), Dom.el("span", {}, "Reset Dock")],
                     ),
+                    window.deferredPWAInstallPrompt
+                        ? Dom.el(
+                              "button",
+                              {
+                                  id: "btn-settings-install-pwa",
+                                  className: "btn btn-outline settings-action notebook-btn-action",
+                                  title: "Pasang aplikasi Ksatria Kucing ke perangkat",
+                                  onclick: async btnEv => {
+                                      const installed = await this.triggerPwaInstall();
+                                      if (installed && btnEv && btnEv.currentTarget) {
+                                          btnEv.currentTarget.style.display = "none";
+                                      }
+                                  },
+                              },
+                              [Sprites.icon("star", 16), Dom.el("span", {}, "Pasang App")],
+                          )
+                        : null,
                 ]),
             ]),
             Dom.el("div", { className: "settings-group notebook-entry notebook-entry--sliders" }, [
@@ -1325,8 +1436,8 @@ const App = {
                 {
                     id: "endless",
                     title: "Endless Mode",
-                    shortDesc: "Bertahan, belanja toko, evolusi & save.",
-                    desc: "Bertahan hidup selama mungkin! Akses Toko Endless, hadapi monster rimba, evolusi senjata & portal save.",
+                    shortDesc: "Bertahan, sewa Mercenary, evolusi & auto-save.",
+                    desc: "Bertahan hidup selama mungkin! Kunjungi Mercenary Rimba, hadapi monster rimba, evolusi senjata & auto-save stage.",
                     icon: "bolt",
                 },
             ].map(mode => {
@@ -1522,6 +1633,20 @@ const App = {
             const slotCards = [0, 1, 2].map(slotIdx => {
                 const data = slotList[slotIdx];
                 const isEmpty = !data;
+                const p1StageVal = (data && data.player1State && data.player1State.stage) || (data && (data.stageNumber || data.stage)) || 1;
+                const p2StageVal = (data && data.player2State && data.player2State.stage) || (data && (data.stageNumber || data.stage)) || 1;
+                const isSplitVersusStage = Boolean(
+                    !isEmpty &&
+                    currentCategory === "versus" &&
+                    data.player1State &&
+                    data.player2State &&
+                    p1StageVal !== p2StageVal,
+                );
+                const slotBadgeLabel = isEmpty
+                    ? "Kosong"
+                    : isSplitVersusStage
+                      ? `P1 Stg ${p1StageVal} • P2 Stg ${p2StageVal}`
+                      : `Stage ${data.stageNumber || data.stage || 1}`;
 
                 if (activeTab === "continue") {
                     return Dom.el(
@@ -1532,7 +1657,7 @@ const App = {
                         [
                             Dom.el("div", { className: "slot-header" }, [
                                 Dom.el("span", { className: "slot-title" }, `Slot ${slotIdx + 1}`),
-                                Dom.el("span", { className: "slot-badge" }, isEmpty ? "Kosong" : `Stage ${data.stageNumber || data.stage || 1}`),
+                                Dom.el("span", { className: "slot-badge" }, slotBadgeLabel),
                             ]),
                             isEmpty
                                 ? Dom.el(
@@ -1544,9 +1669,10 @@ const App = {
                                       Dom.el(
                                           "span",
                                           {},
-                                          `P1 Lv.${(data.player1State && data.player1State.charLevel) || 1}${data.player1State && data.player1State.evolved ? " (Evo)" : ""}` +
+                                          (isSplitVersusStage ? `P1 Stg ${p1StageVal} ` : "P1 ") +
+                                              `Lv.${(data.player1State && data.player1State.charLevel) || 1}${data.player1State && data.player1State.evolved ? " (Evo)" : ""}` +
                                               (data.player2State
-                                                  ? ` • P2 Lv.${data.player2State.charLevel || 1}${data.player2State.evolved ? " (Evo)" : ""}`
+                                                  ? ` • ${isSplitVersusStage ? `P2 Stg ${p2StageVal} ` : "P2 "}Lv.${data.player2State.charLevel || 1}${data.player2State.evolved ? " (Evo)" : ""}`
                                                   : ""),
                                       ),
                                       (() => {
@@ -1629,14 +1755,14 @@ const App = {
                         [
                             Dom.el("div", { className: "slot-header" }, [
                                 Dom.el("span", { className: "slot-title" }, `Slot ${slotIdx + 1}`),
-                                Dom.el("span", { className: "slot-badge" }, isEmpty ? "Kosong" : `Stage ${data.stageNumber || data.stage || 1}`),
+                                Dom.el("span", { className: "slot-badge" }, slotBadgeLabel),
                             ]),
                             Dom.el(
                                 "p",
                                 { className: "slot-empty-msg" },
                                 isEmpty
                                     ? "Siap untuk petualangan baru."
-                                    : `Terisi (Stage ${data.stageNumber || data.stage || 1}). Timpa slot?`,
+                                    : `Terisi (${slotBadgeLabel}). Timpa slot?`,
                             ),
                             Dom.el(
                                 "button",
@@ -1684,9 +1810,17 @@ const App = {
             });
 
             const slotsContainer = Dom.el("div", { className: "save-slots-grid" }, slotCards);
+            const categoryTabsRow = Dom.el(
+                "div",
+                { className: "player-selector-row endless-category-tabs ui-scroll-hidden ui-scroll-x" },
+                categoryTabs,
+            );
+            if (window.Game && typeof Game.bindIndependentScroll === "function") {
+                Game.bindIndependentScroll(categoryTabsRow, { axis: "x", fadeHost: categoryTabsRow });
+            }
 
             return Dom.el("div", { className: "endless-session-selector" }, [
-                Dom.el("div", { className: "player-selector-row endless-category-tabs" }, categoryTabs),
+                categoryTabsRow,
                 choiceRow,
                 slotsContainer,
             ]);
@@ -1709,6 +1843,9 @@ const App = {
     },
 
     openWorksheetOverlay() {
+        if (!this.isTeacherToolsUnlocked()) {
+            return;
+        }
         Worksheet.init();
         const overlay = document.getElementById("worksheet-overlay");
         if (overlay) {
@@ -1813,8 +1950,16 @@ const App = {
         }
         titleEl.textContent = title;
         Dom.clear(bodyEl);
+        bodyEl.classList.add("ui-scroll-hidden");
+        bodyEl.scrollTop = 0;
         if (typeof content === "string") bodyEl.appendChild(Dom.el("p", {}, content));
         else if (content instanceof Node) bodyEl.appendChild(content);
+        if (window.Game && typeof Game.bindIndependentScroll === "function") {
+            Game.bindIndependentScroll(bodyEl, { axis: "y", fadeHost: bodyEl });
+            if (typeof requestAnimationFrame === "function") {
+                requestAnimationFrame(() => Game.syncScrollFadeState(bodyEl, bodyEl));
+            }
+        }
 
         Dom.clear(okBtn);
         if (okText) {
@@ -1874,6 +2019,143 @@ const App = {
         }, 2800);
     },
 
+    bindHeaderTouchAction(element, handler) {
+        if (!element || typeof handler !== "function" || element.dataset.headerTouchBound === "1") return element;
+        element.dataset.headerTouchBound = "1";
+        element.onclick = null;
+        const starts = new Map();
+        let suppressClickUntil = 0;
+        let lastFiredAt = 0;
+        const fire = event => {
+            const now = performance.now();
+            if (now - lastFiredAt < 260) return;
+            lastFiredAt = now;
+            handler(event);
+        };
+        element.addEventListener("pointerdown", event => {
+            if (event.button !== undefined && event.button !== 0) return;
+            event.stopPropagation();
+            starts.set(event.pointerId !== undefined ? event.pointerId : "mouse", {
+                x: event.clientX,
+                y: event.clientY,
+            });
+        });
+        element.addEventListener("pointerup", event => {
+            const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
+            const start = starts.get(pid);
+            starts.delete(pid);
+            if (!start) return;
+            if (Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 18) {
+                event.stopPropagation();
+                suppressClickUntil = performance.now() + 550;
+                fire(event);
+            }
+        });
+        element.addEventListener("pointercancel", event => {
+            const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
+            starts.delete(pid);
+        });
+        element.addEventListener("click", event => {
+            event.stopPropagation();
+            if (performance.now() < suppressClickUntil) {
+                event.preventDefault();
+                return;
+            }
+            fire(event);
+        });
+        return element;
+    },
+
+    bindSecretGestureTrigger(element, callback, { tapCount = 5, tapWindowMs = 2200, holdMs = 1800, canTrigger = null } = {}) {
+        if (!element || typeof callback !== "function" || element.dataset.secretGestureBound === "1") return element;
+        element.dataset.secretGestureBound = "1";
+        let activeHold = null;
+        let tapTimestamps = [];
+        let lastTriggerAt = 0;
+
+        const clearHold = () => {
+            if (!activeHold) return;
+            if (activeHold.timer) window.clearTimeout(activeHold.timer);
+            if (activeHold.hintTimer) window.clearTimeout(activeHold.hintTimer);
+            activeHold = null;
+            element.classList.remove("gesture-holding");
+        };
+
+        const fireGesture = () => {
+            lastTriggerAt = performance.now();
+            tapTimestamps = [];
+            try {
+                if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+                    navigator.vibrate(25);
+                }
+            } catch (err) {
+                console.debug("Ksatria Kucing: getaran perangkat tidak tersedia:", err);
+            }
+            callback();
+        };
+
+        element.addEventListener("pointerdown", event => {
+            if (event.button !== undefined && event.button !== 0) return;
+            if (typeof canTrigger === "function" && !canTrigger()) return;
+            if (activeHold) return;
+            const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
+            const startX = event.clientX;
+            const startY = event.clientY;
+            const hintTimer = window.setTimeout(() => {
+                if (activeHold && activeHold.id === pid) {
+                    element.classList.add("gesture-holding");
+                }
+            }, 220);
+            const timer = window.setTimeout(() => {
+                if (!activeHold || activeHold.id !== pid) return;
+                if (typeof canTrigger === "function" && !canTrigger()) {
+                    clearHold();
+                    return;
+                }
+                clearHold();
+                if (performance.now() - lastTriggerAt >= 550) {
+                    fireGesture();
+                }
+            }, holdMs);
+            activeHold = { id: pid, x: startX, y: startY, timer, hintTimer };
+        });
+
+        element.addEventListener("pointermove", event => {
+            if (!activeHold) return;
+            const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
+            if (activeHold.id !== pid) return;
+            if (Math.hypot(event.clientX - activeHold.x, event.clientY - activeHold.y) > 16) {
+                clearHold();
+            }
+        });
+
+        const handlePointerRelease = event => {
+            if (!activeHold) return;
+            const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
+            if (activeHold.id !== pid) return;
+            const startX = activeHold.x;
+            const startY = activeHold.y;
+            clearHold();
+            if (typeof canTrigger === "function" && !canTrigger()) return;
+            if (Math.hypot(event.clientX - startX, event.clientY - startY) > 18) return;
+            const now = performance.now();
+            if (now - lastTriggerAt < 550) return;
+            tapTimestamps = tapTimestamps.filter(t => now - t <= tapWindowMs);
+            tapTimestamps.push(now);
+            if (tapTimestamps.length >= tapCount) {
+                fireGesture();
+            }
+        };
+
+        element.addEventListener("pointerup", handlePointerRelease);
+        element.addEventListener("pointercancel", event => {
+            if (!activeHold) return;
+            const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
+            if (activeHold.id === pid) clearHold();
+        });
+        return element;
+    },
+
     setupGlobalEvents() {
         const movementKeys = {
             ArrowUp: ["P1", "UP"],
@@ -1886,6 +2168,32 @@ const App = {
             KeyD: ["P2", "RIGHT"],
         };
         window.addEventListener("keydown", event => {
+            if (
+                !event.repeat &&
+                event.ctrlKey &&
+                event.altKey &&
+                !event.metaKey &&
+                !event.shiftKey &&
+                (event.code === "KeyP" || String(event.key || "").toLowerCase() === "p")
+            ) {
+                event.preventDefault();
+                this.toggleTeacherTools();
+                return;
+            }
+            if (
+                !event.repeat &&
+                event.ctrlKey &&
+                event.altKey &&
+                !event.metaKey &&
+                !event.shiftKey &&
+                (event.code === "KeyG" || String(event.key || "").toLowerCase() === "g")
+            ) {
+                event.preventDefault();
+                if (window.Game && typeof Game.toggleEndlessAutoUnlock === "function") {
+                    Game.toggleEndlessAutoUnlock();
+                }
+                return;
+            }
             const modal = document.getElementById("modal-overlay");
             const worksheetOverlay = document.getElementById("worksheet-overlay");
             if (event.key === "Escape") {
@@ -1915,12 +2223,32 @@ const App = {
             if (this.activeScreen !== "screen-activity" || this.activeTab !== "game") return;
             if (event.code === "KeyF") {
                 event.preventDefault();
-                Game.attackSword("P1");
+                Game.attackSword(Game.getControlTargetOwner ? Game.getControlTargetOwner("P1") : "P1");
                 return;
             }
             if (event.code === "KeyG" && Game.gameMode === "endless") {
                 event.preventDefault();
-                Game.useEvolutionSkill("P1");
+                Game.useEvolutionSkill(Game.getControlTargetOwner ? Game.getControlTargetOwner("P1") : "P1");
+                return;
+            }
+            if (event.code === "KeyR" && Game.gameMode === "endless") {
+                event.preventDefault();
+                if (typeof Game.useEvolutionSecondarySkill === "function") {
+                    Game.useEvolutionSecondarySkill(Game.getControlTargetOwner ? Game.getControlTargetOwner("P1") : "P1");
+                }
+                return;
+            }
+            if (
+                !event.repeat &&
+                (event.code === "Tab" ||
+                    (event.code === "KeyP" && !event.ctrlKey && !event.altKey && !event.metaKey)) &&
+                Game.gameMode === "endless" &&
+                Game.endlessSoloPartner
+            ) {
+                event.preventDefault();
+                if (typeof Game.switchSoloPov === "function") {
+                    Game.switchSoloPov();
+                }
                 return;
             }
             if (
@@ -1945,14 +2273,29 @@ const App = {
                 Game.useEvolutionSkill("P2");
                 return;
             }
+            if (
+                (event.code === "KeyU" || event.code === "Comma") &&
+                Game.gameMode === "endless" &&
+                Game.playerCount === 2 &&
+                Game.Players.P2 &&
+                !Game.Players.P2.isCpu
+            ) {
+                event.preventDefault();
+                if (typeof Game.useEvolutionSecondarySkill === "function") {
+                    Game.useEvolutionSecondarySkill("P2");
+                }
+                return;
+            }
             if (event.code === "KeyE" && Game.gameMode === "endless" && Game.Players.P1) {
                 event.preventDefault();
+                const ownerId = Game.getControlTargetOwner ? Game.getControlTargetOwner("P1") : "P1";
+                const buyerActor = Game.Players[ownerId] || Game.Players.P1;
                 if (Game.Players.P1.isShopOpen) {
                     Game.closeEndlessShop(Game.Players.P1);
-                } else if (Game.Players.P1.nearMerchant) {
-                    Game.openEndlessShop("P1");
+                } else if (buyerActor && buyerActor.nearMerchant) {
+                    Game.openEndlessShop(ownerId);
                 } else {
-                    this.showToast("Dekati Pedagang Rimba di dekat titik awal untuk membuka toko!");
+                    this.showToast("Dekati Mercenary di dekat titik awal untuk berbelanja!");
                 }
                 return;
             }
@@ -1969,7 +2312,7 @@ const App = {
                 } else if (Game.Players.P2.nearMerchant) {
                     Game.openEndlessShop("P2");
                 } else {
-                    this.showToast("P2 harus mendekati Pedagang Rimba di dekat titik awal!");
+                    this.showToast("P2 harus mendekati Mercenary di dekat titik awal!");
                 }
                 return;
             }
@@ -1994,7 +2337,24 @@ const App = {
                 setTimeout(() => Game.syncViewportLayout(), 60);
             }
         });
-        document.getElementById("btn-fullscreen-global")?.addEventListener("click", () => this.toggleFullscreen());
+        this.bindHeaderTouchAction(document.getElementById("btn-header-home"), () => this.requestBack());
+        this.bindHeaderTouchAction(document.getElementById("btn-fullscreen-global"), () => this.toggleFullscreen());
+        this.bindSecretGestureTrigger(document.getElementById("title-hero-illustration"), () => this.toggleTeacherTools());
+        this.bindSecretGestureTrigger(document.getElementById("gate-emblem-icon"), () => this.toggleTeacherTools());
+        this.bindSecretGestureTrigger(
+            document.getElementById("header-general-timer"),
+            () => {
+                if (window.Game && typeof Game.toggleEndlessAutoUnlock === "function") {
+                    Game.toggleEndlessAutoUnlock();
+                }
+            },
+            {
+                canTrigger: () =>
+                    this.activeScreen === "screen-activity" &&
+                    this.activeTab === "game" &&
+                    Boolean(window.Game && Game.gameMode === "endless" && Game.isPlaying),
+            },
+        );
         const modal = document.getElementById("modal-overlay");
         if (modal) {
             modal.addEventListener("click", event => {
@@ -2013,9 +2373,26 @@ const App = {
                 target &&
                     target.closest &&
                     target.closest(
-                        ".modal-body, #modal-body, .endless-shop-scroll-body, .bag-modal-body, .worksheet-scroll-container, .save-slot-list, .presentation-workspace, .quiz-workspace",
+                        ".modal-body, #modal-body, .endless-shop-scroll-body, .endless-shop-history-list, .bag-modal-body, .bag-popup-body, .player-status-body, .status-rpg-body, .strategic-tactics-popover, .glossary-cards-grid, .glossary-detail-panel, .worksheet-scroll-container, .save-slot-list, .presentation-workspace, .quiz-workspace, [data-independent-scroll]",
                     ),
             );
+        const isUiInteractiveTarget = target =>
+            Boolean(
+                target &&
+                    target.closest &&
+                    target.closest(
+                        ".app-header, #btn-header-home, #btn-fullscreen-global, #header-general-timer, .modal-overlay, .bag-overlay-backdrop, .status-overlay-backdrop, .endless-shop-backdrop, .bag-custom-modal, .player-status-panel, .status-rpg-card, .endless-shop-modal, .strategic-tactics-wrap, .strategic-tactics-popover, .control-dock, .player-retry-overlay, .merchant-interact-btn, .save-portal-interact-btn, .pov-switch-floating-btn, .viewport-interact-stack, .player-stat-set, button",
+                    ),
+            );
+        const touchHitsProtectedUi = event => {
+            const list =
+                event.changedTouches && event.changedTouches.length
+                    ? Array.from(event.changedTouches).map(t => t && t.target)
+                    : [event.target];
+            return list.some(
+                t => isEditableTarget(t) || isScrollableContainerTarget(t) || isUiInteractiveTarget(t),
+            );
+        };
 
         document.addEventListener("contextmenu", event => {
             if (!isEditableTarget(event.target)) {
@@ -2089,11 +2466,31 @@ const App = {
             activityScreen.addEventListener(
                 "touchstart",
                 event => {
-                    if (isEditableTarget(event.target) || isScrollableContainerTarget(event.target)) return;
-                    if (
-                        (event.touches && event.touches.length > 1) ||
-                        (event.target && event.target.closest && event.target.closest(".player-viewport"))
-                    ) {
+                    if (touchHitsProtectedUi(event)) return;
+                    const changed =
+                        event.changedTouches && event.changedTouches.length
+                            ? Array.from(event.changedTouches)
+                            : [{ target: event.target }];
+                    const hitsViewportStage = changed.some(
+                        t =>
+                            t &&
+                            t.target &&
+                            t.target.closest &&
+                            t.target.closest(".maze-canvas, .maze-stage, .player-viewport"),
+                    );
+                    const multiOnCanvas =
+                        event.touches &&
+                        event.touches.length > 1 &&
+                        Array.from(event.touches).every(
+                            t =>
+                                t &&
+                                t.target &&
+                                t.target.closest &&
+                                t.target.closest(".maze-canvas, .maze-stage, .player-viewport") &&
+                                !isUiInteractiveTarget(t.target) &&
+                                !isScrollableContainerTarget(t.target),
+                        );
+                    if (hitsViewportStage || multiOnCanvas) {
                         if (event.cancelable) event.preventDefault();
                     }
                 },
@@ -2102,7 +2499,7 @@ const App = {
             activityScreen.addEventListener(
                 "touchmove",
                 event => {
-                    if (isEditableTarget(event.target) || isScrollableContainerTarget(event.target)) return;
+                    if (touchHitsProtectedUi(event)) return;
                     if (event.cancelable) event.preventDefault();
                 },
                 { passive: false },

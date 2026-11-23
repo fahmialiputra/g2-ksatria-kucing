@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Ksatria Kucing mage_staff Tier 2 - mengayunkan-pedang up Frame 2">
+  <ellipse cx="32" cy="59" rx="18" ry="4.5" fill="rgba(0,0,0,0.38)"/>
+  <ellipse cx="32" cy="58" rx="20" ry="5.5" fill="rgba(56, 189, 248, 0.28)" stroke="#38bdf8" stroke-width="1.2"/>
+  <g transform="translate(0, -2)">
+    <path d="M20 44 C8 38 10 16 18 12 C22 20 20 36 26 46 Z" fill="#f59e0b" stroke="#fef08a" stroke-width="1.8"/>
+    <g transform="translate(0, 0)"><rect x="20" y="50" width="9" height="8" rx="2.5" fill="#1e293b" stroke="#a78bfa" stroke-width="1"/></g>
+    <g transform="translate(0, 0)"><rect x="35" y="50" width="9" height="8" rx="2.5" fill="#1e293b" stroke="#a78bfa" stroke-width="1"/></g>
+    <rect x="18" y="31" width="28" height="16" rx="5" fill="#6366f1" stroke="#a78bfa" stroke-width="2"/>
+    <path d="M17 29 L47 29 L51 50 L13 50 Z" fill="#4338ca" stroke="#a78bfa" stroke-width="1.5"/>
+    <path d="M18 24 L21 10 L28 17 L36 17 L43 10 L46 24 C48 34 42 40 32 40 C22 40 16 34 18 24 Z" fill="#f59e0b" stroke="#fef08a" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M17 22 L47 22 L44 15 L20 15 Z" fill="#3730a3" stroke="#a78bfa" stroke-width="1.6"/>
+    <polygon points="32,13 35,18 32,22 29,18" fill="#38bdf8" stroke="#ffffff" stroke-width="1"/>
+  <g transform="rotate(-7.0, 15, 36)">
+    <line x1="15" y1="16" x2="15" y2="50" stroke="#78350f" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="15" cy="14" r="5.5" fill="#38bdf8" stroke="#fef08a" stroke-width="1.5"/>
+    <circle cx="15" cy="14" r="2.5" fill="#fef08a"/>
+  </g><path d="M14 33 Q17 28 23 32 L21 37 L15 36 Z" fill="#818cf8" stroke="#fde047" stroke-width="1.2"/><path d="M50 33 Q47 28 41 32 L43 37 L49 36 Z" fill="#818cf8" stroke="#fde047" stroke-width="1.2"/><polygon points="21,15 23,8 28,12 32,5 36,12 41,8 43,15" fill="#fde047" stroke="#fef9c3" stroke-width="1"/><circle cx="32" cy="10.5" r="1.8" fill="#ffffff"/>
+  </g>
+</svg>

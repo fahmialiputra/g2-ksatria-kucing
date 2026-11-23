@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Tepi Tebing Bukit Barat 2.5D">
+  <defs>
+    <linearGradient id="aoWest" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0f172a" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cliffFaceW" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#44403c"/>
+      <stop offset="55%" stop-color="#78716c"/>
+      <stop offset="100%" stop-color="#d6d3d1"/>
+    </linearGradient>
+  </defs>
+  <rect x="14" y="0" width="34" height="48" fill="#84cc16" opacity="0.22"/>
+  <rect x="0" y="0" width="6" height="48" fill="url(#aoWest)"/>
+  <rect x="4" y="0" width="9" height="48" fill="url(#cliffFaceW)"/>
+  <rect x="12.5" y="0" width="2.5" height="48" fill="#ecfccb" opacity="0.86"/>
+  <path d="M5 10 L11 12 M4 25 L10 27 M5 39 L12 41" stroke="#292524" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <rect x="4" y="0" width="1.5" height="48" fill="#1c1917" opacity="0.6"/>
+</svg>

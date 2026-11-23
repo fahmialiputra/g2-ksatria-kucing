@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Ksatria Kucing scythe_blade - idle left Frame 4">
+  <ellipse cx="32" cy="59" rx="18" ry="4.5" fill="rgba(0,0,0,0.38)"/>
+  
+  <g transform="translate(64, 0) scale(-1, 1)"><g transform="translate(0, -0.5)">
+    <path d="M20 44 C10 44 8 28 15 22 C18 28 17 38 24 48 Z" fill="#f59e0b" stroke="#fef08a" stroke-width="1.8"/>
+    <g transform="translate(0, 0)"><rect x="23" y="49" width="8" height="9" rx="2.5" fill="#1e293b" stroke="#5eead4" stroke-width="1"/></g>
+    <g transform="translate(0, 0)"><rect x="33" y="49" width="8" height="9" rx="2.5" fill="#1e293b" stroke="#5eead4" stroke-width="1"/></g>
+    <rect x="22" y="31" width="20" height="15" rx="4" fill="#0f766e" stroke="#5eead4" stroke-width="1.8"/>
+    <path d="M22 31 L14 47 L32 43 Z" fill="#134e4a" stroke="#5eead4" stroke-width="1.4"/>
+    <path d="M24 23 L30 10 L38 18 L46 22 C52 26 50 36 42 39 C34 40 26 36 24 23 Z" fill="#f59e0b" stroke="#fef08a" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M23 21 L43 21 L41 15 L25 15 Z" fill="#042f2e" stroke="#5eead4" stroke-width="1.5"/>
+    <polygon points="33,14 36,18 33,22 30,18" fill="#2dd4bf" stroke="#ffffff" stroke-width="1"/>
+    <circle cx="41" cy="28" r="3" fill="#0f172a"/><circle cx="42" cy="27" r="1.2" fill="#ffffff"/>
+  <g transform="rotate(0.0, 44, 42)">
+    <line x1="42" y1="16" x2="48" y2="55" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/>
+    <path d="M42 16 C56 12 62 24 55 33 C52 24 47 21 41 21 Z" fill="#e2e8f0" stroke="#2dd4bf" stroke-width="1.6"/>
+    <circle cx="42" cy="17" r="2.6" fill="#fde047"/>
+  </g>
+  </g></g>
+</svg>

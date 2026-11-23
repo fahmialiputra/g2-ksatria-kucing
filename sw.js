@@ -1,5 +1,13 @@
-const CACHE_NAME = "ksatria-kucing-grade2-v2.14.0";
-const ENEMY_EVOLUTION_ASSETS = ["slime-rimba", "goblin-pencuri", "golem-akar"].flatMap(enemy =>
+const CACHE_NAME = "ksatria-kucing-grade2-v2.34.1";
+const ENEMY_EVOLUTION_ASSETS = [
+    "slime-rimba",
+    "goblin-pencuri",
+    "golem-akar",
+    "werewolf-rimba",
+    "hyena-liar",
+    "elang-rimba",
+    "buaya-rawa",
+].flatMap(enemy =>
     ["evo1", "evo2"].flatMap(evolution =>
         ["idle", "walk", "attack"].flatMap(state =>
             ["down", "up", "right", "left"].map(direction =>
@@ -7,6 +15,30 @@ const ENEMY_EVOLUTION_ASSETS = ["slime-rimba", "goblin-pencuri", "golem-akar"].f
             ),
         ),
     ),
+);
+const NEW_ENEMY_BASE_ASSETS = ["werewolf-rimba", "hyena-liar", "elang-rimba", "buaya-rawa"].flatMap(enemy =>
+    ["idle", "walk", "attack"].flatMap(state =>
+        ["down", "up", "right", "left"].map(direction => `./assets/enemies/${enemy}/${state}-${direction}.svg`),
+    ),
+);
+const PLAYER_EVOLUTION_TIER2_ASSETS = [
+    "dual_sword",
+    "sword_shield",
+    "great_sword",
+    "spear_sword",
+    "archer",
+    "mage_staff",
+    "scythe_blade",
+    "hammer_guardian",
+].flatMap(
+    cls =>
+        ["idle", "bergerak", "mengayunkan-pedang"].flatMap(state =>
+            ["down", "up", "left", "right"].flatMap(direction =>
+                [1, 2, 3, 4].map(
+                    frame => `./assets/animations/evolutions_tier2/${cls}/${state}/${direction}/frame-${frame}.svg`,
+                ),
+            ),
+        ),
 );
 const ASSETS_TO_CACHE = [
     "./",
@@ -29,6 +61,7 @@ const ASSETS_TO_CACHE = [
     "./assets/icons/shortcut-presentation.svg",
     "./assets/icons/shortcut-quiz.svg",
     "./assets/icons/shortcut-worksheet.svg",
+    "./assets/icons/sadiq-sekolah.png",
     // Standalone Item SVGs
     "./assets/items/buah-apel.svg",
     "./assets/items/madu-emas.svg",
@@ -64,8 +97,26 @@ const ASSETS_TO_CACHE = [
     "./assets/items/seruling-hipnotis.svg",
     "./assets/items/panah-petunjuk.svg",
     "./assets/items/panah-ksatria.svg",
+    "./assets/items/tombak-ksatria.svg",
+    "./assets/items/bola-sihir.svg",
     "./assets/items/batu-goblin.svg",
+    "./assets/items/bulu-angin.svg",
     "./assets/items/tas-petualang.svg",
+    // Biome Bridge & Hill SVGs
+    "./assets/tiles/bridges/bridge-turn-ne.svg",
+    "./assets/tiles/bridges/bridge-turn-nw.svg",
+    "./assets/tiles/bridges/bridge-turn-se.svg",
+    "./assets/tiles/bridges/bridge-turn-sw.svg",
+    "./assets/tiles/bridges/bridge-t-new.svg",
+    "./assets/tiles/bridges/bridge-t-sew.svg",
+    "./assets/tiles/bridges/bridge-t-nse.svg",
+    "./assets/tiles/bridges/bridge-t-nsw.svg",
+    "./assets/tiles/bridges/bridge-cross.svg",
+    "./assets/tiles/hills/cliff-edge-n.svg",
+    "./assets/tiles/hills/cliff-edge-s.svg",
+    "./assets/tiles/hills/cliff-edge-e.svg",
+    "./assets/tiles/hills/cliff-edge-w.svg",
+    "./assets/tiles/hills/hill-ramp.svg",
     // Standalone NPC SVGs
     "./assets/npcs/pedagang-mercenary.svg",
     // Standalone Enemy SVGs - Slime Rimba
@@ -156,7 +207,9 @@ const ASSETS_TO_CACHE = [
     "./assets/animations/mengayunkan-pedang/right/frame-2.svg",
     "./assets/animations/mengayunkan-pedang/right/frame-3.svg",
     "./assets/animations/mengayunkan-pedang/right/frame-4.svg",
+    ...NEW_ENEMY_BASE_ASSETS,
     ...ENEMY_EVOLUTION_ASSETS,
+    ...PLAYER_EVOLUTION_TIER2_ASSETS,
 ];
 
 self.addEventListener("install", event => {

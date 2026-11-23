@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <defs>
+    <radialGradient id="w0walkdown_aura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#f97316" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="40" cy="70" rx="21" ry="5" fill="#000" opacity="0.32"/>
+  
+  <g transform="translate(40,40) scale(0.98, 1.03) translate(-40,-42)">
+
+    <path d="M26 34 C24 48 26 60 32 64 L36 64 L37 52 L43 52 L44 64 L48 64 C54 60 56 48 54 34 Z" fill="#475569" stroke="#0f172a" stroke-width="1.5"/>
+    <ellipse cx="40" cy="44" rx="8" ry="10" fill="#cbd5e1"/>
+    <rect x="22" y="47" width="6" height="14" rx="3" fill="#475569" stroke="#0f172a" stroke-width="1.2"/>
+    <rect x="52" y="41" width="6" height="14" rx="3" fill="#475569" stroke="#0f172a" stroke-width="1.2"/>
+    <path d="M22 60 L20 65 M25 60 L25 65 M55 54 L55 59 M58 54 L60 59" stroke="#f8fafc" stroke-width="1.8" stroke-linecap="round"/>
+    <polygon points="29,22 27,8 35,18" fill="#475569" stroke="#0f172a" stroke-width="1.4"/>
+    <polygon points="51,22 53,8 45,18" fill="#475569" stroke="#0f172a" stroke-width="1.4"/>
+    <ellipse cx="40" cy="26" rx="12" ry="10" fill="#475569" stroke="#0f172a" stroke-width="1.5"/>
+    <polygon points="31,24 37,26 32,29" fill="#facc15"/><polygon points="49,24 43,26 48,29" fill="#facc15"/><path d="M35 33 L37 36 L40 33 L43 36 L45 33" fill="none" stroke="#fff" stroke-width="1.5"/>
+
+
+  </g>
+</svg>

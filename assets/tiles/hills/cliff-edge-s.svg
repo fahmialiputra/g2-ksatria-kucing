@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Tepi Tebing Bukit Selatan 2.5D">
+  <defs>
+    <linearGradient id="dropSouth" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f172a" stop-opacity="0.52"/>
+      <stop offset="55%" stop-color="#0f172a" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cliffFaceS" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a8a29e"/>
+      <stop offset="28%" stop-color="#78716c"/>
+      <stop offset="82%" stop-color="#44403c"/>
+      <stop offset="100%" stop-color="#292524"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="48" height="22" fill="#84cc16" opacity="0.24"/>
+  <rect x="0" y="34" width="48" height="14" fill="url(#dropSouth)"/>
+  <rect x="0" y="21" width="48" height="13" fill="url(#cliffFaceS)"/>
+  <rect x="0" y="19" width="48" height="3" fill="#a3e635"/>
+  <rect x="0" y="21" width="48" height="2" fill="#d6d3d1"/>
+  <path d="M8 23 L10 30 L7 34 M20 22 L22 29 L19 34 M33 23 L35 30 L32 34 M42 22 L43 29 L41 34" stroke="#1c1917" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <rect x="0" y="32" width="48" height="2" fill="#1c1917" opacity="0.7"/>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Bulu Angin Elang">
+  <defs>
+    <linearGradient id="featherGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e0f2fe"/>
+      <stop offset="50%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+  </defs>
+  <path d="M8 40 Q18 14 42 6 Q34 30 8 40 Z" fill="url(#featherGrad)" stroke="#0c4a6e" stroke-width="1.8"/>
+  <path d="M10 38 Q24 22 40 8" fill="none" stroke="#fde047" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="38" cy="10" r="3" fill="#fef08a"/>
+</svg>

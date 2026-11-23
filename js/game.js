@@ -7,6 +7,9 @@ class PlayerState {
         this.x = (maze.start.x + 0.5) * 42;
         this.y = (maze.start.y + 0.5) * 42;
         this.camera = { x: this.x, y: this.y };
+        this.cameraManuallyPositioned = false;
+        this.cameraPanMaze = null;
+        this.cameraPanPointer = null;
         this.baseEnergy = 100;
         this.bonusStats = {
             hp: 0,
@@ -43,7 +46,12 @@ class PlayerState {
         // RPG Progression & Stats (Point 4)
         this.charLevel = 1;
         this.exp = 0;
+        this.levelBaseHp = 100;
+        this.levelBaseEnergy = 100;
+        this.levelBaseAtk = 14;
+        this.levelBaseDef = 4;
         this.baseHp = 100;
+        this.baseEnergy = 100;
         this.baseAtk = 14;
         this.baseDef = 4;
         this.maxHp = this.baseHp;
@@ -54,14 +62,24 @@ class PlayerState {
         this.isAttacking = false;
         this.attackBlocked = false;
         this.attackUntil = 0;
+        this.attackStrikeDist = 42;
+        this.enteredPortal = false;
         this.isDowned = false; // Co-op Sekarat state
 
         // Evolution & Status Effects
         this.evolved = false;
+        this.evoTier = 0;
         this.weaponClass = null;
-        this.evoBonuses = { hp: 0, atk: 0, def: 0 };
+        this.evoBonuses = { hp: 0, atk: 0, def: 0, energy: 0, atkSpeedBonus: 0, skillHasteBonus: 0 };
+        this.evoAtkSpeedBonus = 0;
+        this.evoSkillHasteBonus = 0;
+        this.evoSpeedBonus = 0;
+        this.baseAtkSpeed = 1;
+        this.baseSkillHaste = 0;
         this._evolutionPromptedAt15 = false;
         this.parryChance = 0;
+        this.barrierHp = 0;
+        this.barrierUntil = 0;
         this.statusImmune = false;
         this.slowAttackUntil = 0;
         this.poisonTimer = 0;
@@ -71,6 +89,7 @@ class PlayerState {
         this.dizzyUntil = 0;
         this.paralyzeUntil = 0;
         this.skillReadyAt = 0;
+        this.skill2ReadyAt = 0;
         this.reflectUntil = 0;
         this.skillSpeedBoostUntil = 0;
 
@@ -153,6 +172,8 @@ class PlayerState {
             statEnergy: 0,
             statAtk: 0,
             statDef: 0,
+            statAtkSpeed: 0,
+            statSkillHaste: 0,
         };
         this.itemUpgrades = {
             speed: 0,
@@ -169,6 +190,22 @@ class PlayerState {
         this.lastSavePortalTrigger = 0;
         this.cpuDecisionTimer = 0;
         this.cpuCurrentTarget = null;
+        this.autoStrategy = "manual";
+        this.autoLooting = false;
+        this.strategicTactic = "hit_and_run";
+        this.partnerManualStrategy = "strategic";
+        this.partnerManualTactic = "guard_escort";
+        this.strategicPopoverOpen = false;
+        this._refreshBagOverlay = null;
+        this.strategicItemPrefs = {
+            enabled: true,
+            heal: true,
+            buff: true,
+            debuff: true,
+            permanent: true,
+        };
+        this.autoDecisionTimer = 0;
+        this.lastAutoItemAt = 0;
         this.projectiles = [];
         this.cachedViewportWidth = 0;
         this.cachedViewportHeight = 0;
@@ -185,11 +222,17 @@ class PlayerState {
 const Game = {
     ITEM_DROP_CHANCE_BY_DIFFICULTY: [0.7, 0.6, 0.5, 0.4, 0.3],
     DIFFICULTY_ENERGY_DRAIN_MULTIPLIERS: [0.45, 0.58, 0.72, 0.86, 1.0],
+    ENDLESS_AUTO_KEY: "ksatria_kucing_endless_auto_unlocked_v1",
     playerCount: 1,
     twoPlayerLayout: "side-by-side",
     controlMode: "touch",
     p2Type: "human",
     coopSessionCoins: 0,
+    endlessSoloPartner: false,
+    soloPovOwner: "P1",
+    endlessAutoUnlocked: false,
+    autoLooting: false,
+    isCinematicPaused: false,
     Players: {},
     timerSeconds: 0,
     timerInterval: null,
@@ -216,7 +259,7 @@ const Game = {
     _endlessSavePending: false,
     _parallaxGradientCache: null,
     _fastTapStates: new WeakMap(),
-    _fastTapGlobalGuard: { until: 0, x: 0, y: 0, bound: false },
+    _fastTapGlobalGuard: { points: [], bound: false },
     sharedBag: {
         "buah-apel": 0,
         "madu-emas": 0,
@@ -372,38 +415,48 @@ const Game = {
 
     isProjectileTilePassable(maze, x, y) {
         if (!maze || !maze.walkable) return true;
-        const tileSize = 42;
-        const size = maze.gridSize;
-        const tx = Math.floor(x / tileSize);
-        const ty = Math.floor(y / tileSize);
-        if (tx < 0 || tx >= size || ty < 0 || ty >= size) return false;
-        const idx = ty * size + tx;
-        const tile = maze.tiles ? maze.tiles[idx] : null;
-        if (tile && (tile.outside || tile.type === "void")) return false;
-        if (maze.walkable[idx]) {
-            return !(tile && tile.solid);
+        return !this.isLosTileBlocked(maze, Math.floor(x / 42), Math.floor(y / 42), true);
+    },
+
+    isProjectileCircleClear(maze, x, y, radius = 9, allowOverWater = true) {
+        if (!maze || !maze.walkable) return true;
+        const r = Math.max(1, Number(radius) || 9);
+        const rSq = r * r;
+        const minTx = Math.floor((x - r) / 42);
+        const maxTx = Math.floor((x + r) / 42);
+        const minTy = Math.floor((y - r) / 42);
+        const maxTy = Math.floor((y + r) / 42);
+        for (let ty = minTy; ty <= maxTy; ty += 1) {
+            for (let tx = minTx; tx <= maxTx; tx += 1) {
+                if (!this.isLosTileBlocked(maze, tx, ty, allowOverWater)) continue;
+                const left = tx * 42;
+                const top = ty * 42;
+                const cx = x < left ? left : x > left + 42 ? left + 42 : x;
+                const cy = y < top ? top : y > top + 42 ? top + 42 : y;
+                const dx = x - cx;
+                const dy = y - cy;
+                if (dx * dx + dy * dy < rSq) return false;
+            }
         }
-        if (!tile) return false;
-        return (
-            tile.type === "river" ||
-            tile.type === "river-branch" ||
-            tile.type === "bridge" ||
-            tile.object === "lubang"
-        );
+        return true;
     },
 
     ensureFastTapGlobalClickGuard() {
-        if (this._fastTapGlobalGuard.bound || typeof document === "undefined") return;
+        if (this._fastTapGlobalGuard.bound || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
         this._fastTapGlobalGuard.bound = true;
         document.addEventListener(
             "click",
             event => {
                 const g = this._fastTapGlobalGuard;
                 const now = performance.now();
-                if (now >= g.until) return;
+                g.points = (g.points || []).filter(pt => pt && pt.until > now);
+                if (!g.points.length) return;
                 // Preserve keyboard-initiated synthetic clicks (Enter/Space have detail === 0 and zero coordinates)
                 if (event.detail === 0 && event.clientX === 0 && event.clientY === 0) return;
-                if (Math.hypot((event.clientX || 0) - g.x, (event.clientY || 0) - g.y) <= 44) {
+                const cx = event.clientX || 0;
+                const cy = event.clientY || 0;
+                const hit = g.points.some(pt => Math.hypot(cx - pt.x, cy - pt.y) <= 40);
+                if (hit) {
                     event.preventDefault();
                     event.stopPropagation();
                     if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
@@ -414,13 +467,13 @@ const Game = {
     },
 
     bindFastTap(element, handler, { allowScroll = false, stopPropagation = true, dedupeMs = 260 } = {}) {
-        if (!element || typeof handler !== "function") return element;
+        if (!element || typeof handler !== "function" || typeof element.addEventListener !== "function") return element;
         this.ensureFastTapGlobalClickGuard();
         const state = {
             lastTouchTime: 0,
             suppressNextClickUntil: 0,
             activePointers: new Set(),
-            scrollStart: null,
+            scrollStarts: new Map(),
             inFlight: false,
         };
         this._fastTapStates.set(element, state);
@@ -431,9 +484,14 @@ const Game = {
             if (now - state.lastTouchTime < dedupeMs) return;
             state.lastTouchTime = now;
             state.suppressNextClickUntil = now + 900;
-            this._fastTapGlobalGuard.until = now + 520;
-            this._fastTapGlobalGuard.x = event && Number.isFinite(event.clientX) ? event.clientX : 0;
-            this._fastTapGlobalGuard.y = event && Number.isFinite(event.clientY) ? event.clientY : 0;
+            const g = this._fastTapGlobalGuard;
+            g.points = (g.points || []).filter(pt => pt && pt.until > now);
+            g.points.push({
+                until: now + 480,
+                x: event && Number.isFinite(event.clientX) ? event.clientX : 0,
+                y: event && Number.isFinite(event.clientY) ? event.clientY : 0,
+            });
+            if (g.points.length > 8) g.points.shift();
             state.inFlight = true;
             try {
                 handler(event);
@@ -447,19 +505,22 @@ const Game = {
         if (allowScroll) {
             element.addEventListener("pointerdown", event => {
                 if ((event.button !== undefined && event.button !== 0) || element.disabled) return;
-                state.scrollStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+                const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
+                state.scrollStarts.set(pid, { x: event.clientX, y: event.clientY });
             });
             element.addEventListener("pointerup", event => {
-                const start = state.scrollStart;
-                state.scrollStart = null;
-                if (!start || start.id !== event.pointerId || element.disabled) return;
+                const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
+                const start = state.scrollStarts.get(pid);
+                state.scrollStarts.delete(pid);
+                if (!start || element.disabled) return;
                 if (Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 14) {
                     if (stopPropagation) event.stopPropagation();
                     invokeOnce(event);
                 }
             });
-            element.addEventListener("pointercancel", () => {
-                state.scrollStart = null;
+            element.addEventListener("pointercancel", event => {
+                const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
+                state.scrollStarts.delete(pid);
             });
         } else {
             const triggerImmediate = event => {
@@ -503,6 +564,130 @@ const Game = {
             invokeOnce(event);
         });
         return element;
+    },
+
+    syncScrollFadeState(container, fadeHost = null) {
+        if (!container) return;
+        const host = fadeHost || container;
+        const canTop = container.scrollTop > 2;
+        const canBottom = container.scrollTop + container.clientHeight < container.scrollHeight - 2;
+        const canLeft = container.scrollLeft > 2;
+        const canRight = container.scrollLeft + container.clientWidth < container.scrollWidth - 2;
+        host.dataset.scrollTop = canTop ? "1" : "0";
+        host.dataset.scrollBottom = canBottom ? "1" : "0";
+        host.dataset.scrollLeft = canLeft ? "1" : "0";
+        host.dataset.scrollRight = canRight ? "1" : "0";
+    },
+
+    bindIndependentScroll(container, { axis = "y", mirrored = false, fadeHost = null } = {}) {
+        if (!container || typeof container.addEventListener !== "function") return container;
+        const host = fadeHost || container;
+        container.classList.add("ui-scroll-hidden");
+        container.dataset.independentScroll = axis;
+        if (axis === "y" || axis === "both") host.classList.add("ui-scroll-fade-y");
+        if (axis === "x" || axis === "both") host.classList.add("ui-scroll-fade-x");
+
+        const sync = () => this.syncScrollFadeState(container, host);
+        if (typeof requestAnimationFrame === "function") requestAnimationFrame(sync);
+
+        if (container.dataset.independentScrollBound === "1") {
+            container._independentScrollMirrored = Boolean(mirrored);
+            return container;
+        }
+        container.dataset.independentScrollBound = "1";
+        container._independentScrollMirrored = Boolean(mirrored);
+
+        let activeDrag = null;
+        const onWindowStop = event => stopDrag(event);
+        const onWindowBlur = () => {
+            if (!activeDrag) return;
+            activeDrag = null;
+            window.removeEventListener("pointerup", onWindowStop, true);
+            window.removeEventListener("pointercancel", onWindowStop, true);
+            window.removeEventListener("blur", onWindowBlur);
+        };
+        const stopDrag = event => {
+            if (!activeDrag) return;
+            const pid = event && event.pointerId !== undefined ? event.pointerId : "mouse";
+            if (event && event.type !== "blur" && activeDrag.id !== pid) return;
+            const wasDragging = activeDrag.dragging;
+            activeDrag = null;
+            window.removeEventListener("pointerup", onWindowStop, true);
+            window.removeEventListener("pointercancel", onWindowStop, true);
+            window.removeEventListener("blur", onWindowBlur);
+            if (wasDragging) {
+                try {
+                    if (container.hasPointerCapture && container.hasPointerCapture(pid)) {
+                        container.releasePointerCapture(pid);
+                    }
+                } catch (err) {
+                    console.debug("Ksatria Kucing: pointer release dilewati:", err);
+                }
+                sync();
+            }
+        };
+        container.addEventListener("scroll", sync, { passive: true });
+        container.addEventListener("wheel", () => requestAnimationFrame(sync), { passive: true });
+        container.addEventListener("pointerdown", event => {
+            // Only engage custom touch/pen drag-scroll; desktop mouse clicks buttons & scrolls via wheel natively
+            if (event.pointerType === "mouse") return;
+            if (
+                event.target &&
+                event.target.closest &&
+                event.target.closest("input, textarea, select, [contenteditable='true']")
+            ) {
+                return;
+            }
+            if (activeDrag) return;
+            const pid = event.pointerId !== undefined ? event.pointerId : "touch";
+            activeDrag = {
+                id: pid,
+                startX: event.clientX,
+                startY: event.clientY,
+                lastX: event.clientX,
+                lastY: event.clientY,
+                dragging: false,
+            };
+            window.addEventListener("pointerup", onWindowStop, true);
+            window.addEventListener("pointercancel", onWindowStop, true);
+            window.addEventListener("blur", onWindowBlur);
+        });
+        container.addEventListener("pointermove", event => {
+            if (!activeDrag || event.pointerType === "mouse") return;
+            const pid = event.pointerId !== undefined ? event.pointerId : "touch";
+            if (activeDrag.id !== pid) return;
+            if ((event.buttons || 0) === 0 && event.pointerType === "mouse") {
+                stopDrag(event);
+                return;
+            }
+            if (!activeDrag.dragging) {
+                if (Math.hypot(event.clientX - activeDrag.startX, event.clientY - activeDrag.startY) <= 7) return;
+                activeDrag.dragging = true;
+                try {
+                    container.setPointerCapture(pid);
+                } catch (err) {
+                    console.debug("Ksatria Kucing: pointer capture dilewati:", err);
+                }
+            }
+            const sign = container._independentScrollMirrored ? -1 : 1;
+            const dx = (event.clientX - activeDrag.lastX) * sign;
+            const dy = (event.clientY - activeDrag.lastY) * sign;
+            activeDrag.lastX = event.clientX;
+            activeDrag.lastY = event.clientY;
+            if ((axis === "y" || axis === "both") && container.scrollHeight > container.clientHeight) {
+                container.scrollTop -= dy;
+            }
+            if ((axis === "x" || axis === "both") && container.scrollWidth > container.clientWidth) {
+                container.scrollLeft -= dx;
+            }
+            event.stopPropagation();
+            if (event.cancelable) event.preventDefault();
+            sync();
+        });
+        container.addEventListener("pointerup", stopDrag);
+        container.addEventListener("pointercancel", stopDrag);
+        container.addEventListener("lostpointercapture", stopDrag);
+        return container;
     },
 
     createWorldItemsFromMaze(maze) {
@@ -556,7 +741,10 @@ const Game = {
         Object.keys(GameData.ITEM_CATALOG).forEach(id => this.getItemSpriteImage(id));
         this.getItemSpriteImage("koin-emas");
         this.getItemSpriteImage("panah-ksatria");
+        this.getItemSpriteImage("tombak-ksatria");
         this.getItemSpriteImage("batu-goblin");
+        this.getItemSpriteImage("bola-sihir");
+        this.getItemSpriteImage("bulu-angin");
     },
 
     createEmptyBag() {
@@ -595,7 +783,46 @@ const Game = {
         };
     },
 
+    isSplitCoopEndless() {
+        return Boolean(this.gameMode === "endless" && this.coopMode && !this.endlessSoloPartner);
+    },
+
+    isSavePortalEnabled() {
+        return Boolean(this.gameMode === "endless" && !this.isSplitViewportMode());
+    },
+
+    isTeamCoopItem(itemIdOrSpec) {
+        if (!itemIdOrSpec) return false;
+        const spec =
+            typeof itemIdOrSpec === "string"
+                ? typeof GameData !== "undefined" && GameData.ITEM_CATALOG
+                    ? GameData.ITEM_CATALOG[itemIdOrSpec]
+                    : null
+                : itemIdOrSpec;
+        return Boolean(spec && ["permanent", "buff", "revive"].includes(spec.type));
+    },
+
+    getTargetBagForItem(player, itemIdOrSpec) {
+        if (this.endlessSoloPartner) return this.sharedBag;
+        if (this.isSplitCoopEndless()) {
+            return this.isTeamCoopItem(itemIdOrSpec) ? this.sharedBag : (player && player.bag) || null;
+        }
+        if (this.coopMode) return this.sharedBag;
+        return (player && player.bag) || null;
+    },
+
+    getTeamBagCapacity() {
+        return 12 + (this.sharedBagCapacityBonus || 0);
+    },
+
+    getPersonalBagCapacity(player) {
+        return 12 + ((player && player.bagCapacityBonus) || 0);
+    },
+
     getBagCapacity(player) {
+        if (this.isSplitCoopEndless()) {
+            return this.getTeamBagCapacity() + this.getPersonalBagCapacity(player);
+        }
         if (this.coopMode) {
             const p1Bonus = (this.Players.P1 && this.Players.P1.bagCapacityBonus) || 0;
             const p2Bonus = (this.Players.P2 && this.Players.P2.bagCapacityBonus) || 0;
@@ -604,8 +831,102 @@ const Game = {
         return 12 + (player.bagCapacityBonus || 0);
     },
 
+    getTeamBagItemCount() {
+        const bag = this.sharedBag;
+        if (!bag || typeof bag !== "object") return 0;
+        let total = 0;
+        for (const [k, count] of Object.entries(bag)) {
+            if (k !== "buah-apel" && (Number(count) || 0) > 0 && (!this.isSplitCoopEndless() || this.isTeamCoopItem(k))) {
+                total += Number(count) || 0;
+            }
+        }
+        return total;
+    },
+
+    getPersonalBagItemCount(player) {
+        const bag = player && player.bag;
+        if (!bag || typeof bag !== "object") return 0;
+        let total = 0;
+        for (const [k, count] of Object.entries(bag)) {
+            if (k !== "buah-apel" && (Number(count) || 0) > 0) {
+                total += Number(count) || 0;
+            }
+        }
+        return total;
+    },
+
+    getTotalBagItems(player) {
+        if (!player) return 0;
+        if (this.isSplitCoopEndless()) {
+            return this.getTeamBagItemCount() + this.getPersonalBagItemCount(player);
+        }
+        const bag = this.coopMode ? this.sharedBag : player.bag;
+        if (!bag || typeof bag !== "object") return 0;
+        let total = 0;
+        for (const [k, count] of Object.entries(bag)) {
+            if (k !== "buah-apel" && (Number(count) || 0) > 0) {
+                total += Number(count) || 0;
+            }
+        }
+        return total;
+    },
+
+    hasBagSpaceForItem(player, itemIdOrSpec) {
+        if (!player) return false;
+        if (this.isSplitCoopEndless()) {
+            if (this.isTeamCoopItem(itemIdOrSpec)) {
+                return this.getTeamBagItemCount() < this.getTeamBagCapacity();
+            }
+            return this.getPersonalBagItemCount(player) < this.getPersonalBagCapacity(player);
+        }
+        return this.getTotalBagItems(player) < this.getBagCapacity(player);
+    },
+
+    hasBagSpace(player) {
+        if (!player) return false;
+        if (this.isSplitCoopEndless()) {
+            return (
+                this.getTeamBagItemCount() < this.getTeamBagCapacity() ||
+                this.getPersonalBagItemCount(player) < this.getPersonalBagCapacity(player)
+            );
+        }
+        return this.getTotalBagItems(player) < this.getBagCapacity(player);
+    },
+
+    getAccessibleBagCounts(player) {
+        if (!this.isSplitCoopEndless()) {
+            return this.coopMode ? this.sharedBag : player && player.bag;
+        }
+        const merged = {};
+        if (this.sharedBag) {
+            for (const [k, count] of Object.entries(this.sharedBag)) {
+                if (count > 0 && this.isTeamCoopItem(k)) merged[k] = count;
+            }
+        }
+        if (player && player.bag) {
+            for (const [k, count] of Object.entries(player.bag)) {
+                if (count > 0 && (k === "buah-apel" || !this.isTeamCoopItem(k))) {
+                    merged[k] = (merged[k] || 0) + count;
+                }
+            }
+        }
+        return merged;
+    },
+
+    refreshOpenBagOverlays() {
+        Object.values(this.Players || {}).forEach(p => {
+            if (p && p.isBagOpen && typeof p._refreshBagOverlay === "function") {
+                p._refreshBagOverlay();
+            }
+        });
+    },
+
+    isSplitViewportMode() {
+        return this.playerCount === 2 && !(this.gameMode === "endless" && this.endlessSoloPartner);
+    },
+
     getEffectiveTwoPlayerLayout() {
-        if (this.playerCount !== 2) return "solo";
+        if (!this.isSplitViewportMode()) return "solo";
         return this.twoPlayerLayout || (window.App && App.progress && App.progress.twoPlayerLayout) || "side-by-side";
     },
 
@@ -613,13 +934,13 @@ const Game = {
         return Boolean(
             player &&
                 player.id === "P1" &&
-                this.playerCount === 2 &&
+                this.isSplitViewportMode() &&
                 this.getEffectiveTwoPlayerLayout() === "stacked-mirror",
         );
     },
 
     getDockStorageKey(player) {
-        const modeKey = this.playerCount === 2 ? this.getEffectiveTwoPlayerLayout() : "solo";
+        const modeKey = this.isSplitViewportMode() ? this.getEffectiveTwoPlayerLayout() : "solo";
         return `ksatria-kucing-dock-${modeKey}-${player.id}`;
     },
 
@@ -658,6 +979,8 @@ const Game = {
             statEnergy: 0,
             statAtk: 0,
             statDef: 0,
+            statAtkSpeed: 0,
+            statSkillHaste: 0,
         });
         const items = player.itemUpgrades || (player.itemUpgrades = {
             speed: 0,
@@ -669,15 +992,70 @@ const Game = {
             atkSpeed: 0,
             skillHaste: 0,
         });
-        const evo = player.evoBonuses || (player.evoBonuses = { hp: 0, atk: 0, def: 0 });
+        if (
+            player.evolved &&
+            player.weaponClass &&
+            (player.evoTier || 0) >= 1 &&
+            typeof GameData !== "undefined" &&
+            typeof GameData.getEvolutionTierBonus === "function"
+        ) {
+            const resolvedTier = Math.max(1, Number(player.evoTier) || 1);
+            player.evoTier = resolvedTier;
+            const tBonus = GameData.getEvolutionTierBonus(player.weaponClass, resolvedTier);
+            player.evoBonuses = {
+                hp: tBonus.hp || 0,
+                atk: tBonus.atk || 0,
+                def: tBonus.def || 0,
+                energy: tBonus.energy || 0,
+                atkSpeedBonus: tBonus.atkSpeedBonus || 0,
+                skillHasteBonus: tBonus.skillHasteBonus || 0,
+            };
+            player.evoSpeedBonus = Number(tBonus.speedBonus || 0);
+            if (typeof GameData.getClassLevelBaseStats === "function") {
+                const classBase = GameData.getClassLevelBaseStats(player.weaponClass, player.charLevel || 15, true);
+                player.levelBaseHp = classBase.hp;
+                player.levelBaseAtk = classBase.atk;
+                player.levelBaseDef = classBase.def;
+                player.levelBaseEnergy = classBase.energy;
+            }
+            const baseEvoSpec = GameData.PLAYER_EVOLUTIONS && GameData.PLAYER_EVOLUTIONS[player.weaponClass];
+            if (baseEvoSpec && baseEvoSpec.parryChance) {
+                player.parryChance = Math.min(0.36, Number((baseEvoSpec.parryChance + (tBonus.parryBonus || 0)).toFixed(4)));
+            } else {
+                player.parryChance = 0;
+            }
+        } else {
+            player.evoSpeedBonus = 0;
+        }
+        const evo = player.evoBonuses || (player.evoBonuses = { hp: 0, atk: 0, def: 0, energy: 0, atkSpeedBonus: 0, skillHasteBonus: 0 });
+        if (player.levelBaseHp === undefined) player.levelBaseHp = player.baseHp || 100;
+        if (player.levelBaseEnergy === undefined) player.levelBaseEnergy = 100;
+        if (player.levelBaseAtk === undefined) player.levelBaseAtk = player.baseAtk || 14;
+        if (player.levelBaseDef === undefined) player.levelBaseDef = player.baseDef || 4;
+
+        // Evolutions + Shop/Mercenary + HQ Meta are folded directly into Base (Dasar) stats.
+        player.baseHp = (player.levelBaseHp || 100) + (shop.statHp || 0) * 30 + (evo.hp || 0);
+        player.baseEnergy =
+            (player.levelBaseEnergy || 100) +
+            Math.max(0, meta.maxEnergy - 100) +
+            (shop.statEnergy || 0) * 15 +
+            (evo.energy || 0);
+        player.baseAtk = (player.levelBaseAtk || 14) + (shop.statAtk || 0) * 6 + (evo.atk || 0);
+        player.baseDef = (player.levelBaseDef || 4) + (shop.statDef || 0) * 2 + (evo.def || 0);
+        player.evoAtkSpeedBonus = evo.atkSpeedBonus || 0;
+        player.evoSkillHasteBonus = evo.skillHasteBonus || 0;
+        player.baseAtkSpeed = Number((1 + (player.evoAtkSpeedBonus || 0) + (shop.statAtkSpeed || 0) * 0.06).toFixed(4));
+        player.baseSkillHaste = Math.min(
+            0.45,
+            Number(((player.evoSkillHasteBonus || 0) + (shop.statSkillHaste || 0) * 0.05).toFixed(4)),
+        );
+
+        // Bonus stats strictly represent permanent upgrades from items (plus timed buffs on display).
         player.bonusStats = {
-            hp: (shop.statHp || 0) * 20 + (items.hp || 0) + (evo.hp || 0),
-            energy:
-                Math.max(0, meta.maxEnergy - (player.baseEnergy || 100)) +
-                (shop.statEnergy || 0) * 15 +
-                (items.energy || 0),
-            atk: (shop.statAtk || 0) * 4 + (items.atk || 0) + (evo.atk || 0),
-            def: (shop.statDef || 0) * 3 + (items.def || 0) + (evo.def || 0),
+            hp: items.hp || 0,
+            energy: items.energy || 0,
+            atk: items.atk || 0,
+            def: items.def || 0,
             speed: Number((items.speed || 0).toFixed(4)),
             atkSpeed: Math.min(0.6, Number((items.atkSpeed || 0).toFixed(4))),
             skillHaste: Math.min(0.45, Number((items.skillHaste || 0).toFixed(4))),
@@ -706,31 +1084,65 @@ const Game = {
         const multiplier = this.getActiveBuffMultiplier(player, stat);
         const activeBonus = multiplier > 1 ? ` (+${Math.round((multiplier - 1) * 100)}% aktif)` : "";
         if (stat === "speed") {
+            const baseSpeedPct = Math.round((player.evoSpeedBonus || 0) * 100);
             const permanent = Math.round(((player.bonusStats && player.bonusStats.speed) || 0) * 100);
             const timed = this.getActiveBuffMultiplier(player, "speed");
-            return `0% + ${permanent}%${timed > 1 ? ` (+${Math.round((timed - 1) * 100)}% aktif)` : ""}`;
+            return `${baseSpeedPct}% + ${permanent}%${timed > 1 ? ` (+${Math.round((timed - 1) * 100)}% aktif)` : ""}`;
+        }
+        if (stat === "atkSpeed") {
+            const basePct = Math.round((player.baseAtkSpeed || 1) * 100);
+            const permanent = Math.round(((player.bonusStats && player.bonusStats.atkSpeed) || 0) * 100);
+            const timed = this.getActiveBuffMultiplier(player, "atkSpeed");
+            return `${basePct}% + ${permanent}%${timed > 1 ? ` (+${Math.round((timed - 1) * 100)}% aktif)` : ""}`;
+        }
+        if (stat === "skillHaste") {
+            const basePct = Math.round((player.baseSkillHaste || 0) * 100);
+            const permanent = Math.round(((player.bonusStats && player.bonusStats.skillHaste) || 0) * 100);
+            const timed = this.getActiveBuffMultiplier(player, "skillCooldown");
+            return `${basePct}% + ${permanent}%${timed < 1 ? ` (+${Math.round((1 - timed) * 100)}% aktif)` : ""}`;
         }
         return `${base} + ${bonus}${activeBonus}`;
     },
 
     restorePlayerSessionStats(player, saved) {
-        player.charLevel = saved.charLevel || 1;
-        player.exp = saved.exp || 0;
         player.evolved = Boolean(saved.evolved);
         player.weaponClass = saved.weaponClass || null;
+        let restoredLevel = saved.charLevel || 1;
+        if (player.evolved && restoredLevel < 15) {
+            // Backward compatibility: migrate legacy v2.23 saves where post-evo charLevel reset to 1
+            restoredLevel = 14 + restoredLevel;
+        }
+        player.charLevel = restoredLevel;
+        player.evoTier = player.evolved
+            ? Math.max(1, Number(saved.evoTier) || Math.floor(Math.max(15, restoredLevel) / 15))
+            : 0;
+        player.exp = saved.exp || 0;
         player._evolutionPromptedAt15 = Boolean(saved._evolutionPromptedAt15);
-        player.shopUpgrades = structuredClone(saved.shopUpgrades || player.shopUpgrades);
+        player.shopUpgrades = {
+            appleBasket: 0,
+            bagCapacity: 0,
+            statHp: 0,
+            statEnergy: 0,
+            statAtk: 0,
+            statDef: 0,
+            statAtkSpeed: 0,
+            statSkillHaste: 0,
+            ...(saved.shopUpgrades || player.shopUpgrades),
+        };
         const savedEvo = player.weaponClass && GameData.PLAYER_EVOLUTIONS ? GameData.PLAYER_EVOLUTIONS[player.weaponClass] : null;
         if (saved.evoBonuses) {
-            player.evoBonuses = { hp: 0, atk: 0, def: 0, ...saved.evoBonuses };
+            player.evoBonuses = { hp: 0, atk: 0, def: 0, energy: 0, atkSpeedBonus: 0, skillHasteBonus: 0, ...saved.evoBonuses };
         } else if (player.evolved && savedEvo) {
             player.evoBonuses = {
                 hp: savedEvo.bonusHp || 10,
                 atk: savedEvo.bonusAtk || 5,
                 def: savedEvo.bonusDef || 2,
+                energy: 0,
+                atkSpeedBonus: 0,
+                skillHasteBonus: 0,
             };
         } else {
-            player.evoBonuses = { hp: 0, atk: 0, def: 0 };
+            player.evoBonuses = { hp: 0, atk: 0, def: 0, energy: 0, atkSpeedBonus: 0, skillHasteBonus: 0 };
         }
 
         const savedBonus = saved.bonusStats || {};
@@ -760,10 +1172,18 @@ const Game = {
             };
         }
 
-        player.baseHp = saved.baseHp ?? Math.max(100, (saved.maxHp ?? 100) - (savedBonus.hp || 0));
-        player.baseEnergy = saved.baseEnergy ?? 100;
-        player.baseAtk = saved.baseAtk ?? Math.max(14, (saved.atk ?? 14) - (savedBonus.atk || 0));
-        player.baseDef = saved.baseDef ?? Math.max(4, (saved.def ?? 4) - (savedBonus.def || 0));
+        if (saved.levelBaseHp !== undefined) {
+            player.levelBaseHp = saved.levelBaseHp;
+            player.levelBaseEnergy = saved.levelBaseEnergy ?? 100;
+            player.levelBaseAtk = saved.levelBaseAtk ?? 14;
+            player.levelBaseDef = saved.levelBaseDef ?? 4;
+        } else {
+            // Legacy save fallback: saved.baseHp already represented level-only base stats
+            player.levelBaseHp = saved.baseHp ?? 100;
+            player.levelBaseEnergy = saved.baseEnergy ?? 100;
+            player.levelBaseAtk = saved.baseAtk ?? 14;
+            player.levelBaseDef = saved.baseDef ?? 4;
+        }
         if (saved.fruit !== undefined) player.fruit = Math.max(0, Number(saved.fruit) || 0);
         this.recalculateAllUpgradesAndStats(player);
         player.hp = Math.min(saved.hp ?? player.maxHp, player.maxHp);
@@ -809,9 +1229,26 @@ const Game = {
             App.recordGlossaryDiscovery("players", player.weaponClass);
         }
         player.skillReadyAt = saved.skillRemainingMs > 0 ? performance.now() + saved.skillRemainingMs : 0;
+        player.skill2ReadyAt = saved.skill2RemainingMs > 0 ? performance.now() + saved.skill2RemainingMs : 0;
+        player.strategicTactic = saved.strategicTactic || "hit_and_run";
+        player.partnerManualStrategy = ["strategic", "sapu_bersih", "fokus"].includes(saved.partnerManualStrategy)
+            ? saved.partnerManualStrategy
+            : "strategic";
+        player.partnerManualTactic = saved.partnerManualTactic || "guard_escort";
+        player.strategicItemPrefs = {
+            enabled: true,
+            heal: true,
+            buff: true,
+            debuff: true,
+            permanent: true,
+            ...(saved.strategicItemPrefs || {}),
+        };
         player.reflectUntil = 0;
+        player.barrierHp = 0;
+        player.barrierUntil = 0;
         player.skillSpeedBoostUntil = 0;
-        player.parryChance = saved.parryChance || 0;
+        player.evoSpeedBonus = savedEvo && savedEvo.bonusSpeed ? savedEvo.bonusSpeed : 0;
+        player.parryChance = saved.parryChance || player.parryChance || 0;
         player.statusImmune = Boolean(saved.statusImmune);
         if (savedEvo) {
             player.attackCooldown = savedEvo.attackCooldown || 320;
@@ -825,6 +1262,20 @@ const Game = {
         player.enemiesDefeatedCount = saved.enemiesDefeatedCount ?? player.enemiesDefeatedCount ?? 0;
         player.applesEatenCount = saved.applesEatenCount ?? player.applesEatenCount ?? 0;
         this.syncEvolutionReady(player);
+    },
+
+    reattachPlayerMarkerChildren(player) {
+        if (!player || !player.marker) return;
+        if (player.overheadStack) {
+            player.marker.appendChild(player.overheadStack);
+        } else if (player.hpBarHolder) {
+            player.marker.appendChild(player.hpBarHolder);
+        }
+        if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
+        if (player.evoReadyPill && this.isEvolutionReady(player)) {
+            if (player.overheadStack) player.overheadStack.prepend(player.evoReadyPill);
+            else player.marker.appendChild(player.evoReadyPill);
+        }
     },
 
     refreshBonuses() {
@@ -844,8 +1295,7 @@ const Game = {
                         player.weaponClass,
                     ),
                 );
-                if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
-                if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
+                this.reattachPlayerMarkerChildren(player);
                 player.lastRenderedBackpack = backpackTier;
             }
         });
@@ -855,15 +1305,21 @@ const Game = {
     init(options = {}) {
         this.initPerformanceListeners();
         this.stopTimer();
+        this.isCinematicPaused = false;
         const requestedPlayerCount =
             options.playerCount !== undefined
                 ? options.playerCount
                 : window.App && App.progress && App.progress.playerCount !== undefined
                   ? App.progress.playerCount
                   : this.playerCount;
-        this.playerCount = requestedPlayerCount === 2 ? 2 : 1;
         this.gameMode = options.mode || (window.App && App.progress && App.progress.gameMode) || "time_trial";
-        this.coopMode = Boolean(options.coop && this.playerCount === 2);
+        const explicitCategory = options.endlessCategory || options.endlessSubMode || null;
+        const isSoloEndless =
+            this.gameMode === "endless" &&
+            (explicitCategory === "solo" || (!explicitCategory && requestedPlayerCount !== 2));
+        this.endlessSoloPartner = Boolean(isSoloEndless);
+        this.playerCount = this.gameMode === "endless" ? 2 : requestedPlayerCount === 2 ? 2 : 1;
+        this.coopMode = this.endlessSoloPartner ? true : Boolean(options.coop && this.playerCount === 2);
         this.timerLimitMinutes = options.timerMinutes || (window.App && App.progress && App.progress.timerMinutes) || 5;
         this.targetStages = options.targetStages || (window.App && App.progress && App.progress.targetStages) || 5;
         this.difficultyStars = Math.max(
@@ -881,9 +1337,15 @@ const Game = {
         this.sharedItems = null;
         this.preloadItemSprites();
 
-        // Endless Save Mode tracking
-        this.p2Type = options.p2Type || (window.App && App.progress && App.progress.p2Type) || this.p2Type || "human";
-        this.endlessCategory = options.endlessCategory || options.endlessSubMode || (this.playerCount === 2 ? (this.coopMode ? "coop" : "versus") : "solo");
+        // Endless Save Mode tracking (mandatory 2 characters in Endless: Solo spawns Player + AI Partner)
+        if (this.endlessSoloPartner) {
+            this.p2Type = "cpu";
+            this.endlessCategory = "solo";
+        } else {
+            this.p2Type = options.p2Type || (window.App && App.progress && App.progress.p2Type) || this.p2Type || "human";
+            this.endlessCategory =
+                explicitCategory || (this.playerCount === 2 ? (this.coopMode ? "coop" : "versus") : "solo");
+        }
         this.endlessSlotIndex = options.endlessSlotIndex !== undefined ? options.endlessSlotIndex : 0;
         this.endlessSavedData = options.endlessSavedData || null;
         if (this.endlessSavedData && this.endlessSavedData.coopSessionCoins !== undefined) {
@@ -896,10 +1358,13 @@ const Game = {
                 this.controlMode = savedMode;
             }
         } catch (_) {}
+        this.autoLooting = false;
+        this.syncEndlessAutoFromSession(false);
         this.createPlayers();
         this.render();
         this.syncControlModeUI();
         this.timerInterval = window.setInterval(() => {
+            if (this.isCinematicPaused) return;
             this.timerSeconds += 1;
             this.updateStats();
 
@@ -912,7 +1377,13 @@ const Game = {
 
     serializeSessionData() {
         const p1 = this.Players.P1;
-        const stageNum = p1 ? (p1.level || 1) : 1;
+        const p2 = this.Players.P2;
+        const stageNum =
+            !this.coopMode && !this.endlessSoloPartner && p1 && p2
+                ? Math.max(p1.level || 1, p2.level || 1)
+                : p1
+                  ? p1.level || 1
+                  : 1;
         const tierSpan = (typeof GameData !== "undefined" && GameData.ENEMY_TIER_STAGE_SPAN) || 3;
         const tierInfo =
             typeof GameData !== "undefined" && typeof GameData.getEnemyTierInfo === "function"
@@ -927,7 +1398,7 @@ const Game = {
         const now = performance.now();
         const sessionData = {
             schemaVersion: (typeof GameData !== "undefined" && GameData.SAVE_SCHEMA_VERSION) || 4,
-            appVersion: (typeof GameData !== "undefined" && GameData.APP_VERSION) || "2.12.0",
+            appVersion: (typeof GameData !== "undefined" && GameData.APP_VERSION) || "2.34.0",
             stageNumber: stageNum,
             enemyCycleTier: cycleTier,
             enemyEvoStage: evoStage,
@@ -946,15 +1417,21 @@ const Game = {
         const serializeOnePlayer = (p, includeCpu = false) => {
             const buffs = p.activeBuffs || {};
             const state = {
+                stage: p.level || 1,
                 charLevel: p.charLevel || 1,
                 exp: p.exp || 0,
                 evolved: Boolean(p.evolved),
+                evoTier: p.evoTier || (p.evolved ? 1 : 0),
                 weaponClass: p.weaponClass || null,
                 _evolutionPromptedAt15: Boolean(p._evolutionPromptedAt15),
                 hp: p.hp,
                 maxHp: p.maxHp,
                 atk: p.atk,
                 def: p.def,
+                levelBaseHp: p.levelBaseHp ?? 100,
+                levelBaseEnergy: p.levelBaseEnergy ?? 100,
+                levelBaseAtk: p.levelBaseAtk ?? 14,
+                levelBaseDef: p.levelBaseDef ?? 4,
                 baseHp: p.baseHp,
                 baseEnergy: p.baseEnergy,
                 baseAtk: p.baseAtk,
@@ -962,7 +1439,11 @@ const Game = {
                 fruit: p.fruit || 0,
                 maxFruit: p.maxFruit || 3,
                 bonusStats: structuredClone(p.bonusStats || {}),
-                evoBonuses: structuredClone(p.evoBonuses || { hp: 0, atk: 0, def: 0 }),
+                evoBonuses: structuredClone(
+                    p.evoBonuses || { hp: 0, atk: 0, def: 0, energy: 0, atkSpeedBonus: 0, skillHasteBonus: 0 },
+                ),
+                baseAtkSpeed: p.baseAtkSpeed || 1,
+                baseSkillHaste: p.baseSkillHaste || 0,
                 itemUpgrades: structuredClone(
                     p.itemUpgrades || { speed: 0, bagCapacity: 0, hp: 0, energy: 0, atk: 0, def: 0, atkSpeed: 0, skillHaste: 0 },
                 ),
@@ -987,9 +1468,18 @@ const Game = {
                     neutralizeCounter: Math.max(0, Math.round((buffs.neutralizeCounterUntil || 0) - now)),
                 },
                 skillRemainingMs: Math.max(0, Math.round((p.skillReadyAt || 0) - now)),
+                skill2RemainingMs: Math.max(0, Math.round((p.skill2ReadyAt || 0) - now)),
+                strategicTactic: p.strategicTactic || "hit_and_run",
+                partnerManualStrategy: p.partnerManualStrategy || "strategic",
+                partnerManualTactic: p.partnerManualTactic || "guard_escort",
+                strategicItemPrefs: structuredClone(
+                    p.strategicItemPrefs || { enabled: true, heal: true, buff: true, debuff: true, permanent: true },
+                ),
                 bag: structuredClone(p.bag || {}),
             };
-            if (includeCpu) state.isCpu = Boolean(p.isCpu);
+            if (includeCpu) {
+                state.isCpu = this.endlessSoloPartner && p.id === "P2" ? true : Boolean(p.isCpu);
+            }
             return state;
         };
 
@@ -1007,7 +1497,9 @@ const Game = {
     saveCurrentEndlessSession() {
         if (this.gameMode !== "endless") return;
         const sessionData = this.serializeSessionData();
-        const category = this.endlessCategory || (this.playerCount === 2 ? (this.coopMode ? "coop" : "versus") : "solo");
+        const category = this.endlessSoloPartner
+            ? "solo"
+            : this.endlessCategory || (this.playerCount === 2 ? (this.coopMode ? "coop" : "versus") : "solo");
         GameData.saveSessionSlot(category, this.endlessSlotIndex, sessionData);
     },
 
@@ -1045,11 +1537,14 @@ const Game = {
         for (const dir of directions) {
             if (dir.x > 0 && dir.x < size - 1 && dir.y > 0 && dir.y < size - 1) {
                 const idx = dir.y * size + dir.x;
+                const tile = maze.tiles ? maze.tiles[idx] : null;
                 const isNonRiver =
-                    !maze.tiles ||
-                    (maze.tiles[idx].type !== "river" &&
-                        maze.tiles[idx].category !== "f" &&
-                        maze.tiles[idx].category !== "g");
+                    !tile ||
+                    (tile.type !== "river" &&
+                        tile.type !== "river-branch" &&
+                        !tile.solid &&
+                        tile.category !== "f" &&
+                        tile.category !== "g");
                 const isWalkable = Boolean(maze.walkable[idx]);
                 const canOccupy = this.canOccupy(maze, (dir.x + 0.5) * 42, (dir.y + 0.5) * 42);
                 if (isWalkable && isNonRiver && canOccupy) {
@@ -1065,11 +1560,14 @@ const Game = {
             const curr = queue.shift();
             if (curr.dist > 0) {
                 const idx = curr.y * size + curr.x;
+                const tile = maze.tiles ? maze.tiles[idx] : null;
                 const isNonRiver =
-                    !maze.tiles ||
-                    (maze.tiles[idx].type !== "river" &&
-                        maze.tiles[idx].category !== "f" &&
-                        maze.tiles[idx].category !== "g");
+                    !tile ||
+                    (tile.type !== "river" &&
+                        tile.type !== "river-branch" &&
+                        !tile.solid &&
+                        tile.category !== "f" &&
+                        tile.category !== "g");
                 const isWalkable = Boolean(maze.walkable[idx]);
                 const canOccupy = this.canOccupy(maze, (curr.x + 0.5) * 42, (curr.y + 0.5) * 42);
                 if (isWalkable && isNonRiver && canOccupy) {
@@ -1103,6 +1601,7 @@ const Game = {
         const bonuses = this.getUpgradeBonuses();
         const colors = { P1: "red", P2: "blue" };
         this.Players = {};
+        this.soloPovOwner = "P1";
         this.sharedBag = this.createEmptyBag();
         this.sharedBagCapacityBonus = 0;
 
@@ -1110,12 +1609,18 @@ const Game = {
             coopMode: this.coopMode,
             gameMode: this.gameMode,
             difficultyStars: this.difficultyStars,
+            disableSavePortal: this.isSplitViewportMode(),
         };
 
         const startLevel = (this.gameMode === "endless" && this.endlessSavedData && this.endlessSavedData.stageNumber) ? this.endlessSavedData.stageNumber : 1;
 
         if (this.coopMode) {
-            this.sharedMaze = GameData.generateThemedMaze(startLevel, Math.floor(Math.random() * 0xffffffff), 30, mazeOpts);
+            this.sharedMaze = GameData.generateThemedMaze(
+                startLevel,
+                Math.floor(Math.random() * 0xffffffff),
+                GameData.getStageGridSize(startLevel),
+                mazeOpts,
+            );
             this.sharedItems = this.createWorldItemsFromMaze(this.sharedMaze);
             ["P1", "P2"].forEach((id, idx) => {
                 const p = new PlayerState(id, colors[id], startLevel, this.sharedMaze, bonuses);
@@ -1136,12 +1641,24 @@ const Game = {
             this.spawnEnemiesForStage(startLevel, this.sharedMaze, this.Players.P1);
         } else {
             ["P1", "P2"].slice(0, this.playerCount).forEach(id => {
-                const maze = GameData.generateThemedMaze(startLevel, Math.floor(Math.random() * 0xffffffff), 30, mazeOpts);
-                const p = new PlayerState(id, colors[id], startLevel, maze, bonuses);
+                const savedPState =
+                    this.gameMode === "endless" && this.endlessSavedData
+                        ? id === "P1"
+                            ? this.endlessSavedData.player1State
+                            : this.endlessSavedData.player2State
+                        : null;
+                const pStage = (savedPState && savedPState.stage) || startLevel;
+                const maze = GameData.generateThemedMaze(
+                    pStage,
+                    Math.floor(Math.random() * 0xffffffff),
+                    GameData.getStageGridSize(pStage),
+                    mazeOpts,
+                );
+                const p = new PlayerState(id, colors[id], pStage, maze, bonuses);
                 if (id === "P2") {
                     p.isCpu = (this.p2Type === "cpu");
                 }
-                this.spawnEnemiesForStage(startLevel, maze, p);
+                this.spawnEnemiesForStage(pStage, maze, p);
                 this.Players[id] = p;
             });
         }
@@ -1170,6 +1687,14 @@ const Game = {
                     p2.isCpu = Boolean(saved.player2State.isCpu);
                 }
             }
+            if (this.isSplitCoopEndless() && this.sharedBag && this.Players.P1) {
+                for (const [k, count] of Object.entries(this.sharedBag)) {
+                    if ((Number(count) || 0) > 0 && !this.isTeamCoopItem(k)) {
+                        this.Players.P1.bag[k] = (this.Players.P1.bag[k] || 0) + Number(count);
+                        this.sharedBag[k] = 0;
+                    }
+                }
+            }
             if (saved.coopSessionCoins !== undefined) {
                 this.coopSessionCoins = saved.coopSessionCoins;
                 if (
@@ -1186,10 +1711,13 @@ const Game = {
             if (this.Players.P1) this.syncEvolutionReady(this.Players.P1);
             if (this.Players.P2) this.syncEvolutionReady(this.Players.P2);
         }
+        if (this.gameMode === "endless" && this.Players.P2 && this.Players.P2.isCpu) {
+            this.syncPartnerAiLevelWithPlayer();
+        }
     },
 
     syncViewportLayout() {
-        const isTwoPlayer = this.playerCount === 2;
+        const isTwoPlayer = this.isSplitViewportMode();
         const layoutSetting = this.getEffectiveTwoPlayerLayout();
         const isStackedMirror = isTwoPlayer && layoutSetting === "stacked-mirror";
         const activityScreen = document.getElementById("screen-activity");
@@ -1261,7 +1789,7 @@ const Game = {
             this.createPlayers();
         }
 
-        const isTwoPlayer = this.playerCount === 2;
+        const isTwoPlayer = this.isSplitViewportMode();
         const layoutSetting = this.getEffectiveTwoPlayerLayout();
         const isStackedMirror = isTwoPlayer && layoutSetting === "stacked-mirror";
 
@@ -1285,7 +1813,11 @@ const Game = {
                 ? `arena-split-container ${isStackedMirror ? "split-stacked-mirror" : "split-side-by-side"}`
                 : "arena-solo-container",
         });
-        Object.values(this.Players).forEach(player => arena.appendChild(this.renderPlayer(player)));
+        const viewPlayers =
+            this.gameMode === "endless" && this.endlessSoloPartner && this.Players.P1
+                ? [this.Players.P1]
+                : Object.values(this.Players);
+        viewPlayers.forEach(player => arena.appendChild(this.renderPlayer(player)));
         content.appendChild(arena);
         section.appendChild(content);
         if (typeof ResizeObserver === "function") {
@@ -1312,7 +1844,7 @@ const Game = {
                 setChildren.push(
                     Dom.el("span", { className: "player-badge-pill" }, [
                         Sprites.catKnight(player.color, "idle", 16, "down", backpackTier),
-                        Dom.el("strong", {}, player.id),
+                        Dom.el("strong", {}, player.isCpu ? `${player.id} AI` : player.id),
                     ]),
                 );
             }
@@ -1334,17 +1866,30 @@ const Game = {
                     coinStat,
                 ]),
             );
-            header.appendChild(
-                Dom.el(
-                    "div",
-                    {
-                        className: `player-stat-set player-stat-${player.color}`,
-                        dataset: { owner: player.id },
-                    },
-                    setChildren,
-                ),
+            const statSetEl = Dom.el(
+                "div",
+                {
+                    className: `player-stat-set player-stat-${player.color}${this.isEvolutionReady(player) ? " evolution-ready-badge" : ""}`,
+                    dataset: { owner: player.id, evoOwner: player.id },
+                    title: this.isEvolutionReady(player)
+                        ? `Ksatria ${player.id} siap berevolusi! Sentuh untuk memilih evolusi.`
+                        : undefined,
+                },
+                setChildren,
             );
+            this.bindFastTap(
+                statSetEl,
+                () => {
+                    if (this.isCinematicPaused) return;
+                    if (this.isEvolutionReady(player)) {
+                        this.triggerPlayerEvolution(player);
+                    }
+                },
+                { dedupeMs: 280 },
+            );
+            header.appendChild(statSetEl);
             player.hudRefs = {
+                statSetEl,
                 levelStat,
                 coinStat,
                 fruitStat: null,
@@ -1370,6 +1915,10 @@ const Game = {
         const coopTeamCoins = this.coopMode ? this.getCoopTeamCoins() : 0;
         const now = performance.now();
         Object.values(this.Players).forEach(player => {
+            const actor =
+                this.gameMode === "endless" && this.endlessSoloPartner && player.id === "P1"
+                    ? this.getSoloPovPlayer() || player
+                    : player;
             const refs = player.hudRefs;
             const stats =
                 refs && refs.levelStat && refs.levelStat.isConnected
@@ -1399,75 +1948,86 @@ const Game = {
                 const diffLabel = `Bintang ${this.difficultyStars}`;
                 if (diffStat && diffStat.textContent !== diffLabel) diffStat.textContent = diffLabel;
             }
-            const energy = player.energyHud;
-            if (energy) {
-                const ratio = Math.max(0, Math.min(1, player.energy / player.maxEnergy));
-                const nextScale = `scaleX(${ratio.toFixed(4)})`;
-                if (energy.fill.style.transform !== nextScale) energy.fill.style.transform = nextScale;
-                const roundedEnergy = String(Math.round(player.energy));
-                if (energy.bar.getAttribute("aria-valuenow") !== roundedEnergy) {
-                    energy.bar.setAttribute("aria-valuenow", roundedEnergy);
-                }
-                const energyText = `${Math.ceil(player.energy)} / ${player.maxEnergy}`;
-                if (energy.value.textContent !== energyText) energy.value.textContent = energyText;
-                const isLow = ratio <= 0.25 && ratio > 0.1;
-                const isCrit = ratio <= 0.1;
-                if (energy.isLow !== isLow) {
-                    energy.isLow = isLow;
-                    energy.bar.classList.toggle("energy-low", isLow);
-                }
-                if (energy.isCrit !== isCrit) {
-                    energy.isCrit = isCrit;
-                    energy.bar.classList.toggle("energy-critical", isCrit);
-                }
-                const warningText = player.depleted
-                    ? "Energi habis"
-                    : isCrit
-                      ? "Energi kritis"
-                      : isLow
-                        ? "Energi lemah"
-                        : "";
-                if (energy.warning.textContent !== warningText) energy.warning.textContent = warningText;
-            }
-            if (player.isStatusOpen && player.viewport) {
-                const attributes = player.viewport.querySelector(".status-attributes-grid");
+            if (player.isStatusOpen && player.viewport && player.statusBackdrop) {
+                const statusTarget = (player._statusTargetId && this.Players[player._statusTargetId]) || player;
+                const attributes = player.statusBackdrop.querySelector(".status-attributes-grid");
                 if (attributes) {
-                    ["hp", "energy", "atk", "def"].forEach(stat => {
+                    ["hp", "energy", "atk", "def", "atkSpeed", "skillHaste"].forEach(stat => {
                         const value = attributes.querySelector(`[data-stat="${stat}"] strong`);
-                        const formatted = this.formatPlayerStat(player, stat);
+                        const formatted = this.formatPlayerStat(statusTarget, stat);
                         if (value && value.textContent !== formatted) value.textContent = formatted;
                     });
                     const speed = attributes.querySelector('[data-stat="spd"] strong');
-                    const speedFormatted = this.formatPlayerStat(player, "speed");
+                    const speedFormatted = this.formatPlayerStat(statusTarget, "speed");
                     if (speed && speed.textContent !== speedFormatted) speed.textContent = speedFormatted;
                 }
-            }
-            this.updateActiveItemsDock(player, now);
-            if (player.eatButton) {
-                const eatDisabled = Boolean(player.depleted || player.isDowned);
-                if (player.eatButton.disabled !== eatDisabled) {
-                    player.eatButton.disabled = Boolean(player.depleted || player.isDowned);
+                const liveHpVal = player.statusBackdrop.querySelector('[data-status-bar="hp"] .meter-value');
+                const liveHpFill = player.statusBackdrop.querySelector('[data-status-bar="hp"] .meter-bar-fill');
+                if (liveHpVal && liveHpFill) {
+                    const stHpText = `${Math.round(statusTarget.hp || 0)} / ${statusTarget.maxHp || 100}`;
+                    if (liveHpVal.textContent !== stHpText) liveHpVal.textContent = stHpText;
+                    const stHpRatio = Math.max(0, Math.min(1, (statusTarget.hp || 0) / Math.max(1, statusTarget.maxHp || 100)));
+                    liveHpFill.style.transform = `scaleX(${stHpRatio.toFixed(4)})`;
                 }
-                const eatLabel = `Makan buah apel ${player.id}, tersimpan ${player.fruit || 0} dari ${player.maxFruit || 3} apel`;
+                const liveBarrierBlock = player.statusBackdrop.querySelector('[data-status-bar="barrier"]');
+                if (liveBarrierBlock) {
+                    const hasBar = (statusTarget.barrierHp || 0) > 0 && (statusTarget.barrierUntil || 0) > now;
+                    liveBarrierBlock.style.display = hasBar ? "flex" : "none";
+                    if (hasBar) {
+                        const bVal = liveBarrierBlock.querySelector(".meter-value");
+                        const bFill = liveBarrierBlock.querySelector(".meter-bar-fill");
+                        const bText = `${Math.round(statusTarget.barrierHp)} Perisai (${Math.max(1, Math.ceil((statusTarget.barrierUntil - now) / 1000))}d)`;
+                        if (bVal && bVal.textContent !== bText) bVal.textContent = bText;
+                        if (bFill) {
+                            const bRatio = Math.max(0, Math.min(1, statusTarget.barrierHp / Math.max(1, (statusTarget.maxHp || 100) * 0.45)));
+                            bFill.style.transform = `scaleX(${bRatio.toFixed(4)})`;
+                        }
+                    }
+                }
+                const liveEnVal = player.statusBackdrop.querySelector('[data-status-bar="energy"] .meter-value');
+                const liveEnFill = player.statusBackdrop.querySelector('[data-status-bar="energy"] .meter-bar-fill');
+                if (liveEnVal && liveEnFill) {
+                    const stEnText = `${Math.round(statusTarget.energy || 0)} / ${statusTarget.maxEnergy || 100}`;
+                    if (liveEnVal.textContent !== stEnText) liveEnVal.textContent = stEnText;
+                    const stEnRatio = Math.max(0, Math.min(1, (statusTarget.energy || 0) / Math.max(1, statusTarget.maxEnergy || 100)));
+                    liveEnFill.style.transform = `scaleX(${stEnRatio.toFixed(4)})`;
+                }
+                const liveExpBlock = player.statusBackdrop.querySelector('[data-status-bar="exp"]');
+                if (liveExpBlock) {
+                    const currentExp = Math.max(0, statusTarget.exp || 0);
+                    const maxExp = Math.max(1, this.getMaxExpForLevel(statusTarget.charLevel || 1));
+                    const expValue = liveExpBlock.querySelector(".meter-value");
+                    const expFill = liveExpBlock.querySelector(".meter-bar-fill");
+                    const expLevel = liveExpBlock.querySelector(".meter-label span");
+                    const expText = `${currentExp} / ${maxExp} EXP`;
+                    if (expValue && expValue.textContent !== expText) expValue.textContent = expText;
+                    if (expFill) {
+                        expFill.style.transform = `scaleX(${Math.max(0, Math.min(1, currentExp / maxExp)).toFixed(4)})`;
+                    }
+                    const levelText = `Level ${statusTarget.charLevel || 1}`;
+                    if (expLevel && expLevel.textContent !== levelText) expLevel.textContent = levelText;
+                }
+            }
+            this.updateActiveItemsDock(actor, now, player.activeTimerDock);
+            if (player.eatButton) {
+                const eatDisabled = Boolean(actor.depleted || actor.isDowned);
+                if (player.eatButton.disabled !== eatDisabled) {
+                    player.eatButton.disabled = eatDisabled;
+                }
+                const eatLabel = `Makan buah apel ${actor.id}, tersimpan ${actor.fruit || 0} dari ${actor.maxFruit || 3} apel`;
                 if (player.eatButton.getAttribute("aria-label") !== eatLabel) {
                     player.eatButton.setAttribute("aria-label", eatLabel);
                 }
                 const fruitBadge =
                     player.fruitBadgeEl || (player.fruitBadgeEl = player.eatButton.querySelector("[data-fruit-count]"));
-                const fruitCountText = `${player.fruit || 0}/${player.maxFruit || 3}`;
+                const fruitCountText = `${actor.fruit || 0}/${actor.maxFruit || 3}`;
                 if (fruitBadge && fruitBadge.textContent !== fruitCountText) fruitBadge.textContent = fruitCountText;
             }
             if (player.bagButton) {
-                const bagDisabled = Boolean(player.depleted || player.isDowned);
+                const bagDisabled = Boolean(actor.depleted || actor.isDowned);
                 if (player.bagButton.disabled !== bagDisabled) player.bagButton.disabled = bagDisabled;
-                const bag = this.coopMode ? this.sharedBag : player.bag;
-                let totalBagItems = 0;
-                if (bag) {
-                    for (const k in bag) {
-                        if (k !== "buah-apel" && bag[k] > 0) totalBagItems += bag[k];
-                    }
-                }
-                const bagLabel = `Buka Tas Petualang ${player.id}, tersimpan ${totalBagItems} dari ${this.getBagCapacity(player)} item bekal`;
+                const totalBagItems = this.getTotalBagItems(actor);
+                const bagLabel = `Buka Tas Petualang ${actor.id}, tersimpan ${totalBagItems} dari ${this.getBagCapacity(actor)} item bekal`;
                 if (player.bagButton.getAttribute("aria-label") !== bagLabel) {
                     player.bagButton.setAttribute("aria-label", bagLabel);
                 }
@@ -1477,16 +2037,17 @@ const Game = {
                 if (bagBadge && bagBadge.textContent !== bagCountText) bagBadge.textContent = bagCountText;
             }
             if (player.skillButton) {
-                const canShowSkill = this.gameMode === "endless" && Boolean(player.evolved && player.weaponClass);
-                const evoSpec = canShowSkill && typeof GameData !== "undefined" && GameData.PLAYER_EVOLUTIONS
-                    ? GameData.PLAYER_EVOLUTIONS[player.weaponClass]
-                    : null;
-                const skill = evoSpec && evoSpec.skill ? evoSpec.skill : null;
-                const remMs = Math.max(0, (player.skillReadyAt || 0) - now);
+                const canShowSkill = this.gameMode === "endless" && Boolean(actor.evolved && actor.weaponClass);
+                const evoTier = actor.evoTier || (actor.evolved ? 1 : 0);
+                const skill =
+                    canShowSkill && typeof GameData !== "undefined" && typeof GameData.getEvolutionSkillSpec === "function"
+                        ? GameData.getEvolutionSkillSpec(actor.weaponClass, evoTier, 1)
+                        : null;
+                const remMs = Math.max(0, (actor.skillReadyAt || 0) - now);
                 const remSec = remMs > 0 ? Math.ceil(remMs / 1000) : 0;
-                const lowEnergy = skill ? player.energy < skill.energyCost : true;
-                const skillDisabled = Boolean(!canShowSkill || player.depleted || player.isDowned);
-                const visualKey = `${canShowSkill}_${remSec}_${lowEnergy}_${Boolean(player.depleted || player.isDowned)}`;
+                const lowEnergy = skill ? actor.energy < skill.energyCost : true;
+                const skillDisabled = Boolean(!canShowSkill || actor.depleted || actor.isDowned);
+                const visualKey = `${actor.id}_${canShowSkill}_${evoTier}_${remSec}_${lowEnergy}_${Boolean(actor.depleted || actor.isDowned)}`;
                 if (player.skillButton.dataset.visualKey !== visualKey) {
                     player.skillButton.dataset.visualKey = visualKey;
                     player.skillButton.style.display = canShowSkill ? "inline-flex" : "none";
@@ -1496,27 +2057,64 @@ const Game = {
                     const cdBadge = player.skillCdEl || (player.skillCdEl = player.skillButton.querySelector("[data-skill-cd]"));
                     const cdText = remSec > 0 ? `${remSec}d` : skill ? `${skill.energyCost}E` : "Siap";
                     if (cdBadge && cdBadge.textContent !== cdText) cdBadge.textContent = cdText;
-                    const skillTitle = skill ? `${skill.name} (${skill.energyCost} Energi): ${skill.desc}` : "Skill Evolusi";
+                    const skillTitle = skill ? `${skill.name} Lv.Evo ${evoTier} (${skill.energyCost} Energi): ${skill.desc}` : "Skill Evolusi";
                     if (player.skillButton.title !== skillTitle) player.skillButton.title = skillTitle;
-                    player.skillButton.setAttribute("aria-label", skill ? `${skill.name} ${player.id}, ${remSec > 0 ? `jeda ${remSec} detik` : "siap digunakan"}` : `Skill ${player.id}`);
+                    player.skillButton.setAttribute(
+                        "aria-label",
+                        skill ? `${skill.name} ${actor.id}, ${remSec > 0 ? `jeda ${remSec} detik` : "siap digunakan"}` : `Skill ${actor.id}`,
+                    );
                 }
             }
-            if (player.hpBarHolder) {
-                const showHp = this.gameMode === "endless" || (player.hp && player.hp < player.maxHp);
-                const hpVisualKey = showHp
-                    ? `show_${Math.round(player.hp || 0)}_${Math.round(player.maxHp || 100)}`
-                    : "hidden";
-                if (player.hpBarHolder.dataset.visualKey !== hpVisualKey) {
-                    player.hpBarHolder.dataset.visualKey = hpVisualKey;
-                    Dom.clear(player.hpBarHolder);
-                    if (showHp) {
-                        player.hpBarHolder.appendChild(
-                            Sprites.entityHpBar(player.hp, player.maxHp, 108, 10, ""),
-                        );
-                    }
+            if (player.skill2Button) {
+                const evoTier = actor.evoTier || (actor.evolved ? 1 : 0);
+                const canShowSkill2 =
+                    this.gameMode === "endless" &&
+                    Boolean(actor.evolved && actor.weaponClass) &&
+                    evoTier >= 2;
+                const skill2 =
+                    canShowSkill2 && typeof GameData !== "undefined" && typeof GameData.getEvolutionSkillSpec === "function"
+                        ? GameData.getEvolutionSkillSpec(actor.weaponClass, evoTier, 2)
+                        : null;
+                const remMs2 = Math.max(0, (actor.skill2ReadyAt || 0) - now);
+                const remSec2 = remMs2 > 0 ? Math.ceil(remMs2 / 1000) : 0;
+                const lowEnergy2 = skill2 ? actor.energy < skill2.energyCost : true;
+                const skill2Disabled = Boolean(!canShowSkill2 || actor.depleted || actor.isDowned);
+                const visualKey2 = `${actor.id}_${canShowSkill2}_${evoTier}_${remSec2}_${lowEnergy2}_${Boolean(actor.depleted || actor.isDowned)}`;
+                if (player.skill2Button.dataset.visualKey !== visualKey2) {
+                    player.skill2Button.dataset.visualKey = visualKey2;
+                    player.skill2Button.style.display = canShowSkill2 ? "inline-flex" : "none";
+                    player.skill2Button.disabled = skill2Disabled;
+                    player.skill2Button.classList.toggle("on-cooldown", remSec2 > 0);
+                    player.skill2Button.classList.toggle("skill-low-energy", remSec2 === 0 && lowEnergy2);
+                    const cdBadge2 = player.skill2CdEl || (player.skill2CdEl = player.skill2Button.querySelector("[data-skill2-cd]"));
+                    const cdText2 = remSec2 > 0 ? `${remSec2}d` : skill2 ? `${skill2.energyCost}E` : "Siap";
+                    if (cdBadge2 && cdBadge2.textContent !== cdText2) cdBadge2.textContent = cdText2;
+                    const skill2Title = skill2 ? `${skill2.name} (${skill2.energyCost} Energi): ${skill2.desc}` : "Skill 2 Evolusi Lanjutan";
+                    if (player.skill2Button.title !== skill2Title) player.skill2Button.title = skill2Title;
+                    player.skill2Button.setAttribute(
+                        "aria-label",
+                        skill2 ? `${skill2.name} ${actor.id}, ${remSec2 > 0 ? `jeda ${remSec2} detik` : "siap digunakan"}` : `Skill 2 ${actor.id}`,
+                    );
                 }
             }
-            this.syncPlayerMetaBadge(player);
+            if (player.povSwitchBtn) {
+                const showPov = this.gameMode === "endless" && Boolean(this.endlessSoloPartner) && Boolean(this.Players.P2);
+                const isPartnerPov = showPov && this.soloPovOwner === "P2";
+                const povKey = `${showPov}_${isPartnerPov}_${Boolean(actor.depleted)}_${actor.charLevel || 1}`;
+                if (player.povSwitchBtn.dataset.visualKey !== povKey) {
+                    player.povSwitchBtn.dataset.visualKey = povKey;
+                    player.povSwitchBtn.style.display = showPov ? "inline-flex" : "none";
+                    player.povSwitchBtn.classList.toggle("pov-partner-active", isPartnerPov);
+                    player.povSwitchBtn.setAttribute(
+                        "aria-label",
+                        isPartnerPov ? "Kamera & Kontrol di Partner P2. Ketuk untuk kembali ke P1." : "Kamera & Kontrol di P1. Ketuk untuk kendalikan Partner P2.",
+                    );
+                    const lbl = player.povSwitchBtn.querySelector(".pov-switch-label");
+                    if (lbl) lbl.textContent = isPartnerPov ? "POV: Partner (P2)" : "POV: P1";
+                }
+            }
+            this.syncPlayerOverheadHud(player.hpBarHolder, player.energyHud, actor);
+            if (actor === player) this.syncPlayerMetaBadge(player);
             this.syncEvolutionReady(player);
             if (player.bossHud) {
                 const activeBoss = (this.getEnemies(player) || []).find(e => e && e.isBoss && e.hp > 0);
@@ -1567,14 +2165,28 @@ const Game = {
                 const nextNotice = now < player.noticeUntil ? player.notice : "";
                 if (player.feedback.textContent !== nextNotice) player.feedback.textContent = nextNotice;
             }
+            this.syncPlayerPortalVisibility(player);
         });
+    },
+
+    syncPlayerPortalVisibility(player) {
+        if (!player || !player.marker) return;
+        const hidden = Boolean(player.enteredPortal);
+        if (player.marker.classList.contains("is-in-portal") !== hidden) {
+            player.marker.classList.toggle("is-in-portal", hidden);
+            player.marker.setAttribute("aria-hidden", hidden ? "true" : "false");
+        }
+        if (hidden) {
+            player.marker.style.pointerEvents = "none";
+        } else if (player.marker.style.pointerEvents === "none") {
+            player.marker.style.pointerEvents = "";
+        }
     },
 
     isEvolutionReady(player) {
         return Boolean(
             player &&
             this.gameMode === "endless" &&
-            !player.isCpu &&
             !player.evolved &&
             Number(player.charLevel || 1) >= 15 &&
             !player.depleted &&
@@ -1586,12 +2198,75 @@ const Game = {
         if (!player || !marker) return false;
         const ready = this.isEvolutionReady(player);
         marker.classList.toggle("evolution-ready", ready);
+        if (ready) {
+            marker.style.pointerEvents = "auto";
+            marker.style.cursor = "pointer";
+        } else if (marker.classList.contains("maze-player-partner")) {
+            marker.style.pointerEvents = "";
+            marker.style.cursor = "";
+        }
+
+        const pillHost = marker.querySelector(".player-overhead-stack") || marker;
+        let pill = marker.querySelector(".evo-ready-call-pill");
+        if (ready) {
+            if (!pill) {
+                pill = Dom.el(
+                    "span",
+                    {
+                        className: "evo-ready-call-pill",
+                        dataset: { evoOwner: player.id },
+                        title: `Ksatria ${player.id} siap berevolusi! Sentuh untuk memilih evolusi.`,
+                    },
+                    "EVOLUSI!",
+                );
+                this.bindFastTap(
+                    pill,
+                    event => {
+                        if (event && typeof event.stopPropagation === "function") event.stopPropagation();
+                        if (!this.isCinematicPaused && this.isEvolutionReady(player)) {
+                            this.triggerPlayerEvolution(player);
+                        }
+                    },
+                    { dedupeMs: 280 },
+                );
+                if (typeof pillHost.prepend === "function") pillHost.prepend(pill);
+                else if (typeof pillHost.appendChild === "function") pillHost.appendChild(pill);
+            } else {
+                pill.dataset.evoOwner = player.id;
+                if (pill.parentNode !== pillHost && typeof pillHost.prepend === "function") {
+                    pillHost.prepend(pill);
+                }
+            }
+        } else if (pill) {
+            pill.remove();
+            pill = null;
+        }
         if (marker === player.marker) {
-            const expectedLabel = ready
-                ? `Ksatria ${player.id} siap berevolusi! Sentuh untuk memilih evolusi.`
-                : `Ksatria ${player.id}. Sentuh untuk melihat Status Ksatria.`;
-            if (marker.getAttribute("aria-label") !== expectedLabel) {
-                marker.setAttribute("aria-label", expectedLabel);
+            player.evoReadyPill = ready ? pill : null;
+        }
+
+        const expectedLabel = ready
+            ? `Ksatria ${player.id} siap berevolusi! Sentuh untuk memilih evolusi.`
+            : marker === player.marker
+              ? `Ksatria ${player.id}. Sentuh untuk melihat Status Ksatria.`
+              : `Partner ${player.id}`;
+        if (marker.getAttribute("aria-label") !== expectedLabel) {
+            marker.setAttribute("aria-label", expectedLabel);
+        }
+
+        const headerStatSet =
+            (player.hudRefs && player.hudRefs.statSetEl && player.hudRefs.statSetEl.isConnected
+                ? player.hudRefs.statSetEl
+                : null) ||
+            (typeof document !== "undefined"
+                ? document.querySelector(`.player-stat-set[data-owner="${player.id}"]`)
+                : null);
+        if (headerStatSet) {
+            headerStatSet.classList.toggle("evolution-ready-badge", ready);
+            if (ready) {
+                headerStatSet.title = `Ksatria ${player.id} siap berevolusi! Sentuh untuk memilih evolusi.`;
+            } else if (headerStatSet.title) {
+                headerStatSet.removeAttribute("title");
             }
         }
         return ready;
@@ -1604,12 +2279,17 @@ const Game = {
             "great-sword": "Pedang Besar",
             "spear-sword": "Pedang Tongkat",
             archer: "Pemanah",
+            "mage-staff": "Penyihir",
+            "scythe-blade": "Sabit Bulan",
+            "hammer-guardian": "Palu Bastion",
         };
         return (player && player.weaponClass && labels[player.weaponClass]) || "Ksatria";
     },
 
     createPlayerMetaBadgeElement(player) {
-        const label = `${this.getPlayerShortClassLabel(player)} Lv.${(player && player.charLevel) || 1}`;
+        const evoTier = player && player.evolved ? Math.max(1, player.evoTier || 1) : 0;
+        const tierSuffix = evoTier >= 2 ? ` • E${evoTier}` : "";
+        const label = `${this.getPlayerShortClassLabel(player)} Lv.${(player && player.charLevel) || 1}${tierSuffix}`;
         return Dom.el("div", { className: "player-meta-badge-holder" }, [
             Dom.el("span", { className: "player-meta-pill" }, label),
         ]);
@@ -1619,14 +2299,94 @@ const Game = {
         if (!player || !player.metaBadgeHolder) return;
         const shortClass = this.getPlayerShortClassLabel(player);
         const charLevel = player.charLevel || 1;
-        const badgeKey = `${shortClass}_${charLevel}`;
+        const evoTier = player.evolved ? Math.max(1, player.evoTier || 1) : 0;
+        const tierSuffix = evoTier >= 2 ? ` • E${evoTier}` : "";
+        const badgeKey = `${shortClass}_${charLevel}_${evoTier}`;
         if (player.metaBadgeHolder.dataset.visualKey !== badgeKey) {
             player.metaBadgeHolder.dataset.visualKey = badgeKey;
             Dom.clear(player.metaBadgeHolder);
             player.metaBadgeHolder.appendChild(
-                Dom.el("span", { className: "player-meta-pill" }, `${shortClass} Lv.${charLevel}`),
+                Dom.el("span", { className: "player-meta-pill" }, `${shortClass} Lv.${charLevel}${tierSuffix}`),
             );
         }
+    },
+
+    createPlayerEnergyHud(player, label = `Energi ${player.id}`) {
+        const maxEnergy = Math.max(1, player.maxEnergy || 100);
+        const element = Dom.el("div", {
+            className: "player-energy-hud",
+            role: "group",
+            "aria-label": label,
+        });
+        const value = Dom.el("span", { className: "energy-value" }, `${maxEnergy} / ${maxEnergy}`);
+        const bar = Dom.el("div", {
+            className: "energy-bar",
+            role: "progressbar",
+            "aria-label": "Energi",
+            "aria-valuemin": "0",
+            "aria-valuemax": String(maxEnergy),
+            "aria-valuenow": String(maxEnergy),
+        });
+        const fill = Dom.el("span", { className: "energy-bar-fill" });
+        bar.appendChild(fill);
+        const warning = Dom.el("span", { className: "energy-warning", "aria-live": "polite" });
+        element.append(value, bar, warning);
+        return { element, bar, fill, value, warning, isLow: false, isCrit: false };
+    },
+
+    syncPlayerOverheadHud(hpBarHolder, energyHud, actor) {
+        if (!actor) return;
+        if (hpBarHolder) {
+            const showHp = this.gameMode === "endless" || Boolean(actor.hp && actor.hp < actor.maxHp);
+            const hpVisualKey = showHp
+                ? `show_${Math.round(actor.hp || 0)}_${Math.round(actor.maxHp || 100)}`
+                : "hidden";
+            if (hpBarHolder.dataset.visualKey !== hpVisualKey) {
+                hpBarHolder.dataset.visualKey = hpVisualKey;
+                Dom.clear(hpBarHolder);
+                if (showHp) {
+                    hpBarHolder.appendChild(Sprites.entityHpBar(actor.hp, actor.maxHp, 108, 10, ""));
+                }
+            }
+        }
+        if (!energyHud) return;
+
+        const maxEnergy = Math.max(1, actor.maxEnergy || 100);
+        const currentEnergy = Math.max(0, actor.energy || 0);
+        const ratio = Math.max(0, Math.min(1, currentEnergy / maxEnergy));
+        const nextScale = `scaleX(${ratio.toFixed(4)})`;
+        if (energyHud.fill.style.transform !== nextScale) energyHud.fill.style.transform = nextScale;
+        const roundedEnergy = String(Math.round(currentEnergy));
+        if (energyHud.bar.getAttribute("aria-valuenow") !== roundedEnergy) {
+            energyHud.bar.setAttribute("aria-valuenow", roundedEnergy);
+        }
+        if (energyHud.bar.getAttribute("aria-valuemax") !== String(maxEnergy)) {
+            energyHud.bar.setAttribute("aria-valuemax", String(maxEnergy));
+        }
+        const energyText = `${Math.ceil(currentEnergy)} / ${maxEnergy}`;
+        if (energyHud.value.textContent !== energyText) energyHud.value.textContent = energyText;
+        const energyLabel = `Energi ${actor.id}`;
+        if (energyHud.element.getAttribute("aria-label") !== energyLabel) {
+            energyHud.element.setAttribute("aria-label", energyLabel);
+        }
+        const isLow = ratio <= 0.25 && ratio > 0.1;
+        const isCrit = ratio <= 0.1;
+        if (energyHud.isLow !== isLow) {
+            energyHud.isLow = isLow;
+            energyHud.bar.classList.toggle("energy-low", isLow);
+        }
+        if (energyHud.isCrit !== isCrit) {
+            energyHud.isCrit = isCrit;
+            energyHud.bar.classList.toggle("energy-critical", isCrit);
+        }
+        const warningText = actor.depleted
+            ? "Energi habis"
+            : isCrit
+              ? "Energi kritis"
+              : isLow
+                ? "Energi lemah"
+                : "";
+        if (energyHud.warning.textContent !== warningText) energyHud.warning.textContent = warningText;
     },
 
     formatTime(totalSeconds) {
@@ -1650,6 +2410,10 @@ const Game = {
         player.lastRenderedFacing = player.facing;
         player.lastRenderedState = "idle";
         player.lastRenderedBackpack = backpackTier;
+        const focusSpriteSlot = Dom.el("div", {
+            className: "maze-player-focus-sprite-slot",
+            "aria-hidden": "true",
+        });
         const marker = Dom.el(
             "div",
             {
@@ -1658,16 +2422,20 @@ const Game = {
                 tabIndex: 0,
                 "aria-label": `Ksatria ${player.id}. Sentuh untuk melihat Status Ksatria.`,
             },
-            Sprites.catKnight(player.color, "idle", 38, player.facing, backpackTier),
+            [Sprites.catKnight(player.color, "idle", 38, player.facing, backpackTier), focusSpriteSlot],
         );
         marker.style.cursor = "pointer";
         const handleMarkerTap = () => {
             if (player.isShopOpen) return;
-            if (this.isEvolutionReady(player)) {
-                this.triggerPlayerEvolution(player);
+            const focusActor =
+                this.gameMode === "endless" && this.endlessSoloPartner && player.id === "P1"
+                    ? this.getSoloPovPlayer()
+                    : player;
+            if (this.isEvolutionReady(focusActor)) {
+                this.triggerPlayerEvolution(focusActor);
                 return;
             }
-            this.toggleStatusOverlay(player);
+            this.toggleStatusOverlay(focusActor);
         };
         this.bindFastTap(marker, handleMarkerTap, { dedupeMs: 280 });
         marker.addEventListener("keydown", event => {
@@ -1676,24 +2444,8 @@ const Game = {
                 handleMarkerTap();
             }
         });
-        const energyHud = Dom.el("div", {
-            className: "player-energy-hud",
-            role: "group",
-            "aria-label": `Energi ${player.id}`,
-        });
-        const energyValue = Dom.el("span", { className: "energy-value" }, `${player.maxEnergy} / ${player.maxEnergy}`);
-        const energyBar = Dom.el("div", {
-            className: "energy-bar",
-            role: "progressbar",
-            "aria-label": "Energi",
-            "aria-valuemin": "0",
-            "aria-valuemax": String(player.maxEnergy),
-            "aria-valuenow": String(player.maxEnergy),
-        });
-        const energyFill = Dom.el("span", { className: "energy-bar-fill" });
-        energyBar.appendChild(energyFill);
-        const energyWarning = Dom.el("span", { className: "energy-warning", "aria-live": "polite" });
-        energyHud.append(energyValue, energyBar, energyWarning);
+        const energyHud = this.createPlayerEnergyHud(player);
+        const activeTimerDock = this.createActiveItemsDock(player);
         const feedback = Dom.el("div", {
             className: "player-feedback",
             role: "status",
@@ -1711,7 +2463,12 @@ const Game = {
             className: "player-exit-arrow-indicator",
             style: "display: none;",
         });
-        marker.appendChild(hpBarHolder);
+        const overheadStack = Dom.el("div", { className: "player-overhead-stack" }, [
+            hpBarHolder,
+            energyHud.element,
+            activeTimerDock,
+        ]);
+        marker.appendChild(overheadStack);
         marker.appendChild(metaBadgeHolder);
 
         const context = canvas.getContext("2d");
@@ -1722,21 +2479,82 @@ const Game = {
             "aria-label": `Status Stage Boss ${player.id}`,
             style: "display: none;",
         });
-        stage.append(canvas, marker, hintBubble, exitArrow, energyHud, bossHud, feedback);
+        stage.append(canvas, marker, hintBubble, exitArrow, bossHud, feedback);
         player.bossHud = bossHud;
 
-        // Co-op 100% Vector Parity Partner Marker
+        // Co-op 100% Vector & HUD Parity Partner Marker (interaktif hanya di Solo Endless + AI; visual saja di 2P Co-op)
         if (this.coopMode) {
-            const partnerMarker = Dom.el("div", {
-                className: "maze-player maze-player-partner",
-                style: "display: none;",
-            });
+            const partnerSpriteSlot = Dom.el("div", { className: "partner-sprite-slot" });
+            const partnerVfxSlot = Dom.el("div", { className: "partner-vfx-slot" });
+            const partnerDownedBadge = Dom.el(
+                "span",
+                { className: "partner-downed-badge", style: "display: none;" },
+                "SEKARAT!",
+            );
+            const partnerHpBarHolder = Dom.el("div", { className: "player-hp-bar-holder" });
+            const partnerEnergyHud = this.createPlayerEnergyHud(player, "Energi Rekan");
+            const partnerActor = this.getPartnerDisplayedPlayer(player) || this.Players.P2;
+            const partnerActiveTimerDock = this.createActiveItemsDock(
+                partnerActor,
+                `Timer Item Aktif Partner ${partnerActor ? partnerActor.id : "P2"}`,
+            );
+            const partnerOverheadStack = Dom.el("div", { className: "player-overhead-stack" }, [
+                partnerDownedBadge,
+                partnerHpBarHolder,
+                partnerEnergyHud.element,
+                partnerActiveTimerDock,
+            ]);
+            const partnerMetaBadgeHolder = Dom.el("div", { className: "player-meta-badge-holder" });
+            const partnerAttrs = this.endlessSoloPartner
+                ? {
+                      className: "maze-player maze-player-partner",
+                      role: "button",
+                      tabIndex: 0,
+                      "aria-label": "Partner Tim. Sentuh untuk memeriksa status atau evolusi.",
+                      style: "display: none;",
+                  }
+                : {
+                      className: "maze-player maze-player-partner partner-visual-only",
+                      "aria-hidden": "true",
+                      style: "display: none;",
+                  };
+            const partnerMarker = Dom.el("div", partnerAttrs, [
+                partnerSpriteSlot,
+                partnerVfxSlot,
+                partnerOverheadStack,
+                partnerMetaBadgeHolder,
+            ]);
+            if (this.endlessSoloPartner) {
+                this.bindFastTap(
+                    partnerMarker,
+                    () => {
+                        const other = this.getPartnerDisplayedPlayer(player);
+                        if (!other) return;
+                        if (this.isEvolutionReady(other)) {
+                            this.triggerPlayerEvolution(other);
+                            return;
+                        }
+                        this.toggleStatusOverlay(other);
+                    },
+                    { dedupeMs: 280 },
+                );
+            }
             stage.appendChild(partnerMarker);
             player.partnerMarker = partnerMarker;
+            player.partnerMarkerRefs = {
+                spriteSlot: partnerSpriteSlot,
+                vfxSlot: partnerVfxSlot,
+                downedBadge: partnerDownedBadge,
+                hpBarHolder: partnerHpBarHolder,
+                energyHud: partnerEnergyHud,
+                activeTimerDock: partnerActiveTimerDock,
+                metaBadgeHolder: partnerMetaBadgeHolder,
+            };
         }
 
         player.stage = stage;
         player.marker = marker;
+        player.overheadStack = overheadStack;
         player.hpBarHolder = hpBarHolder;
         player.metaBadgeHolder = metaBadgeHolder;
         this.syncPlayerMetaBadge(player);
@@ -1745,24 +2563,37 @@ const Game = {
         player.exitArrow = exitArrow;
         player.canvas = canvas;
         player.context = context;
-        player.energyHud = { bar: energyBar, fill: energyFill, value: energyValue, warning: energyWarning };
+        player.focusSpriteSlot = focusSpriteSlot;
+        player.energyHud = energyHud;
         player.feedback = feedback;
         const dock = this.renderControlDock(player, viewport);
         player.dock = dock;
         if (player.isCpu) {
             dock.style.display = "none";
         }
-        const activeTimerDock = Dom.el("div", {
-            className: "active-items-timer-dock",
-            dataset: { owner: player.id },
-            style: "display: none;",
-            role: "region",
-            "aria-label": `Timer Item Aktif ${player.id}`,
-        });
         player.activeTimerDock = activeTimerDock;
-        viewport.append(stage, dock, activeTimerDock);
+        viewport.append(stage, dock);
 
         if (this.gameMode === "endless" && !player.isCpu) {
+            if (this.endlessSoloPartner && player.id === "P1" && this.Players.P2) {
+                const povSwitchBtn = Dom.el(
+                    "button",
+                    {
+                        type: "button",
+                        className: "pov-switch-floating-btn",
+                        dataset: { owner: player.id },
+                        title: "Ganti POV Kamera & Kontrol Manual (Tab / P)",
+                        "aria-label": "Ganti POV antara P1 dan Partner P2",
+                    },
+                    [
+                        Sprites.icon("compass", 15, "#fde047"),
+                        Dom.el("span", { className: "pov-switch-label" }, "POV: P1"),
+                    ],
+                );
+                this.bindFastTap(povSwitchBtn, () => this.switchSoloPov(), { dedupeMs: 240 });
+                viewport.appendChild(povSwitchBtn);
+                player.povSwitchBtn = povSwitchBtn;
+            }
             const interactStack = Dom.el("div", {
                 className: "viewport-interact-stack",
                 dataset: { owner: player.id },
@@ -1771,57 +2602,285 @@ const Game = {
                 "button",
                 {
                     type: "button",
-                    className: "merchant-interact-btn",
+                    className: "merchant-interact-btn merchant-bubble-chat",
                     dataset: { owner: player.id },
                     style: "display: none;",
-                    "aria-label": `Buka Toko Pedagang ${player.id}`,
+                    "aria-label": `Sewa Mercenary ${player.id}`,
                 },
                 [
-                    Sprites.merchantNpcBadge(22),
-                    Dom.el("span", {}, this.playerCount === 2 ? `Buka Toko (${player.id})` : "Buka Toko"),
+                    Sprites.merchantNpcBadge(18),
+                    Dom.el("span", { className: "merchant-bubble-label" }, "Sewa Mercenary"),
+                    Dom.el("span", { className: "merchant-bubble-tail", "aria-hidden": "true" }),
                 ],
             );
             this.bindFastTap(
                 merchantBtn,
                 () => {
+                    const buyerId =
+                        this.endlessSoloPartner && player.id === "P1" ? this.getActiveManualOwner() : player.id;
                     if (player.isShopOpen) {
                         this.closeEndlessShop(player);
                     } else {
-                        this.openEndlessShop(player.id);
+                        this.openEndlessShop(buyerId);
                     }
                 },
                 { dedupeMs: 280 },
             );
+            stage.appendChild(merchantBtn);
 
-            const savePortalBtn = Dom.el(
-                "button",
-                {
-                    type: "button",
-                    className: "save-portal-interact-btn",
-                    dataset: { owner: player.id },
-                    style: "display: none;",
-                    "aria-label": `Simpan Progres di Portal ${player.id}`,
-                },
-                [
-                    Sprites.icon("compass", 18, "#082f49"),
-                    Dom.el("span", {}, this.playerCount === 2 ? `Simpan Progres (${player.id})` : "Simpan Progres"),
-                ],
-            );
-            this.bindFastTap(
-                savePortalBtn,
-                () => {
-                    if (this.gameMode !== "endless" || player.depleted || player.isDowned) return;
-                    AudioManager.playSuccess();
-                    this.openInGameSaveSlotOverlay(player);
-                },
-                { dedupeMs: 300 },
-            );
-
-            interactStack.append(merchantBtn, savePortalBtn);
+            let savePortalBtn = null;
+            if (this.isSavePortalEnabled()) {
+                savePortalBtn = Dom.el(
+                    "button",
+                    {
+                        type: "button",
+                        className: "save-portal-interact-btn",
+                        dataset: { owner: player.id },
+                        style: "display: none;",
+                        "aria-label": `Simpan Progres di Portal ${player.id}`,
+                    },
+                    [
+                        Sprites.icon("compass", 18, "#082f49"),
+                        Dom.el("span", {}, "Simpan Progres"),
+                    ],
+                );
+                this.bindFastTap(
+                    savePortalBtn,
+                    () => {
+                        if (!this.isSavePortalEnabled() || player.depleted || player.isDowned) return;
+                        AudioManager.playSuccess();
+                        this.openInGameSaveSlotOverlay(player);
+                    },
+                    { dedupeMs: 300 },
+                );
+                interactStack.append(savePortalBtn);
+            }
             viewport.appendChild(interactStack);
             player.interactStack = interactStack;
             player.merchantButton = merchantBtn;
             player.savePortalButton = savePortalBtn;
+
+            // Floating Partner / Team Tactics & Auto-Item Selector
+            const tacticsCatalog =
+                typeof GameData !== "undefined" && Array.isArray(GameData.STRATEGIC_TACTICS)
+                    ? GameData.STRATEGIC_TACTICS
+                    : [];
+            const activeTacticSpec =
+                tacticsCatalog.find(t => t.id === (player.partnerManualTactic || "guard_escort")) || tacticsCatalog[0];
+            const tacticsBtn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: "strategic-tactics-floating-btn",
+                    dataset: { owner: player.id },
+                    "aria-haspopup": "true",
+                    "aria-expanded": "false",
+                    "aria-label": `Pilih Strategi Partner & Taktik Tim ${player.id}`,
+                },
+                [
+                    Sprites.icon(activeTacticSpec ? activeTacticSpec.icon : "shield", 15, "#e0f2fe"),
+                    Dom.el(
+                        "span",
+                        { className: "strategic-tactics-btn-label" },
+                        `Partner: ${activeTacticSpec ? activeTacticSpec.shortName : "Guard"}`,
+                    ),
+                ],
+            );
+            const itemPrefs = player.strategicItemPrefs || {
+                enabled: true,
+                heal: true,
+                buff: true,
+                debuff: true,
+                permanent: true,
+            };
+            const autoItemMasterBtn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: `strategic-auto-item-btn ${itemPrefs.enabled !== false ? "is-on" : "is-off"}`,
+                    dataset: { owner: player.id },
+                    "aria-pressed": String(itemPrefs.enabled !== false),
+                    "aria-label": `Pengaturan Auto Item Strategic ${player.id}`,
+                    title: "Nyalakan atau matikan penggunaan item otomatis untuk Partner / mode Strategic",
+                },
+                [
+                    Sprites.icon("backpack", 14, itemPrefs.enabled !== false ? "#86efac" : "#fca5a5"),
+                    Dom.el(
+                        "span",
+                        { className: "strategic-auto-item-label" },
+                        itemPrefs.enabled !== false ? "Auto Item: ON" : "Auto Item: OFF",
+                    ),
+                ],
+            );
+            this.bindFastTap(
+                autoItemMasterBtn,
+                () => {
+                    const actor = this.getActiveManualActor(player) || player;
+                    const cur = !(actor.strategicItemPrefs && actor.strategicItemPrefs.enabled === false);
+                    this.setPlayerStrategicItemPref(actor.id, "enabled", !cur);
+                },
+                { dedupeMs: 180 },
+            );
+
+            const partnerModeDefs = [
+                { id: "strategic", label: "Strategic", icon: "shield" },
+                { id: "sapu_bersih", label: "Sapu Bersih", icon: "sword" },
+                { id: "fokus", label: "Fokus", icon: "coin" },
+            ];
+            const partnerModeBtns = {};
+            const partnerModeSection = Dom.el("div", { className: "partner-manual-strategy-section" }, [
+                Dom.el("div", { className: "strategic-item-prefs-heading" }, "Strategi Partner (Saat Manual):"),
+                Dom.el(
+                    "div",
+                    {
+                        className: "partner-manual-strategy-chips",
+                        role: "group",
+                        "aria-label": `Pilih Mode Strategi Partner ${player.id}`,
+                    },
+                    partnerModeDefs.map(def => {
+                        const isActive = (player.partnerManualStrategy || "strategic") === def.id;
+                        const modeBtn = Dom.el(
+                            "button",
+                            {
+                                type: "button",
+                                className: `partner-manual-mode-chip ${isActive ? "active" : ""}`,
+                                dataset: { partnerMode: def.id, owner: player.id },
+                                "aria-pressed": String(isActive),
+                            },
+                            [Sprites.icon(def.icon, 13, isActive ? "#fde047" : "#cbd5e1"), Dom.el("span", {}, def.label)],
+                        );
+                        this.bindFastTap(
+                            modeBtn,
+                            () => this.setPartnerManualStrategy(player.id, def.id),
+                            { allowScroll: true, dedupeMs: 180 },
+                        );
+                        partnerModeBtns[def.id] = modeBtn;
+                        return modeBtn;
+                    }),
+                ),
+            ]);
+
+            const tacticCards = {};
+            const itemCategoryBtns = {};
+            const itemCatDefs = [
+                { key: "heal", label: "Pulih" },
+                { key: "buff", label: "Buff" },
+                { key: "debuff", label: "Debuff" },
+                { key: "permanent", label: "Permanen" },
+            ];
+            const itemCatRow = Dom.el("div", { className: "strategic-item-prefs-section" }, [
+                Dom.el("div", { className: "strategic-item-prefs-heading" }, "Otomatis Pakai Item:"),
+                Dom.el(
+                    "div",
+                    { className: "strategic-item-prefs-chips", role: "group", "aria-label": "Kategori Auto Item Strategic" },
+                    itemCatDefs.map(def => {
+                        const checked = itemPrefs[def.key] !== false;
+                        const chipBtn = Dom.el(
+                            "button",
+                            {
+                                type: "button",
+                                className: `strategic-item-pref-chip ${checked ? "active" : ""}`,
+                                dataset: { prefKey: def.key, owner: player.id },
+                                "aria-pressed": String(checked),
+                            },
+                            def.label,
+                        );
+                        this.bindFastTap(
+                            chipBtn,
+                            () => {
+                                const actor = this.getActiveManualActor(player) || player;
+                                const liveVal = !(actor.strategicItemPrefs && actor.strategicItemPrefs[def.key] === false);
+                                this.setPlayerStrategicItemPref(actor.id, def.key, !liveVal);
+                            },
+                            { allowScroll: true, dedupeMs: 160 },
+                        );
+                        itemCategoryBtns[def.key] = chipBtn;
+                        return chipBtn;
+                    }),
+                ),
+            ]);
+
+            const tacticsListContainer = Dom.el(
+                "div",
+                { className: "strategic-tactics-list" },
+                tacticsCatalog.map(tSpec => {
+                    const isSelected = (player.strategicTactic || "hit_and_run") === tSpec.id;
+                    const optBtn = Dom.el(
+                        "button",
+                        {
+                            type: "button",
+                            role: "menuitemradio",
+                            className: `strategic-tactic-option ${isSelected ? "selected" : ""}`,
+                            dataset: { tactic: tSpec.id, owner: player.id },
+                            "aria-checked": String(isSelected),
+                        },
+                        [
+                            Sprites.icon(tSpec.icon, 16, isSelected ? "#fde047" : "#38bdf8"),
+                            Dom.el("div", { className: "strategic-tactic-text" }, [
+                                Dom.el("strong", {}, tSpec.name),
+                                Dom.el("small", {}, tSpec.desc),
+                            ]),
+                        ],
+                    );
+                    this.bindFastTap(
+                        optBtn,
+                        () => {
+                            this.setPlayerStrategicTactic(player.id, tSpec.id);
+                        },
+                        { allowScroll: true, dedupeMs: 200 },
+                    );
+                    tacticCards[tSpec.id] = optBtn;
+                    return optBtn;
+                }),
+            );
+
+            const tacticsPopover = Dom.el(
+                "div",
+                {
+                    className: "strategic-tactics-popover ui-scroll-hidden",
+                    dataset: { owner: player.id },
+                    style: "display: none;",
+                    role: "menu",
+                    "aria-label": `Pengaturan Strategi Partner & Taktik ${player.id}`,
+                },
+                [partnerModeSection, tacticsListContainer, itemCatRow],
+            );
+            this.bindIndependentScroll(tacticsPopover, {
+                axis: "y",
+                mirrored: this.isPlayerViewportMirrored(player),
+                fadeHost: tacticsPopover,
+            });
+            this.bindFastTap(
+                tacticsBtn,
+                () => {
+                    player.strategicPopoverOpen = !player.strategicPopoverOpen;
+                    this.syncStrategicTacticUI(player);
+                },
+                { dedupeMs: 200 },
+            );
+            const tacticsBarRow = Dom.el("div", { className: "strategic-tactics-bar-row" }, [
+                tacticsBtn,
+                autoItemMasterBtn,
+            ]);
+            const tacticsWrap = Dom.el(
+                "div",
+                {
+                    className: "strategic-tactics-wrap",
+                    dataset: { owner: player.id },
+                    style: "display: none;",
+                },
+                [tacticsPopover, tacticsBarRow],
+            );
+            viewport.appendChild(tacticsWrap);
+            player.strategicTacticsWrap = tacticsWrap;
+            player.strategicTacticsBtn = tacticsBtn;
+            player.strategicAutoItemBtn = autoItemMasterBtn;
+            player.strategicItemPrefBtns = itemCategoryBtns;
+            player.strategicTacticsPopover = tacticsPopover;
+            player.strategicTacticOptions = tacticCards;
+            player.partnerModeSection = partnerModeSection;
+            player.partnerModeBtns = partnerModeBtns;
+            player.strategicTacticsList = tacticsListContainer;
         }
 
         // CPU Badge on Viewport
@@ -1867,66 +2926,68 @@ const Game = {
         );
         this.bindJoystick(player, stick);
 
-        // Tombol Serang (Sword Attack)
+        // Tombol Serang (Sword Attack - Primary D-Pad Slot)
         const attackButton = Dom.el(
             "button",
             {
-                className: "action-btn action-attack-btn",
+                className: "action-btn action-attack-btn dpad-slot-attack",
                 type: "button",
                 dataset: { owner: player.id },
                 "aria-label": `Serang dengan pedang ${player.id}`,
             },
-            [Sprites.icon("sword", 19), Dom.el("span", {}, "Serang")],
+            [Sprites.icon("sword", 20), Dom.el("span", {}, "Serang")],
         );
-        this.bindFastTap(attackButton, () => this.attackSword(player.id), { dedupeMs: 140 });
+        this.bindFastTap(attackButton, () => this.attackSword(this.getControlTargetOwner(player.id)), { dedupeMs: 140 });
         player.attackButton = attackButton;
 
-        // Tombol Makan (Eat Fruit) - Separated from Bag
+        // Tombol Makan (Eat Fruit - Floating Above Action D-Pad)
         const eatButton = Dom.el(
             "button",
             {
-                className: "action-btn eat-fruit-button action-eat-btn",
+                className: "action-btn eat-fruit-button action-eat-btn action-eat-floating-btn",
                 type: "button",
                 dataset: { owner: player.id },
                 "aria-label": `Makan buah apel ${player.id}`,
             },
             [
-                Sprites.icon("apple", 19),
-                Dom.el("span", {}, "Makan"),
+                Sprites.icon("apple", 18),
+                Dom.el("span", {}, "Apel"),
                 Dom.el("strong", { dataset: { fruitCount: "" } }, `${player.fruit || 0}/${player.maxFruit || 3}`),
             ],
         );
-        this.bindFastTap(eatButton, () => this.eatFruit(player.id), { dedupeMs: 220 });
+        this.bindFastTap(eatButton, () => this.eatFruit(this.getControlTargetOwner(player.id)), { dedupeMs: 220 });
         player.eatButton = eatButton;
 
-        // Tombol Tas / Bekal (Bag Inventory) - Endless Mode Only
-        const bag = this.coopMode ? this.sharedBag : player.bag;
-        const totalBagItems = Object.entries(bag || {})
-            .filter(([k]) => k !== "buah-apel")
-            .reduce((sum, [, count]) => sum + count, 0);
+        // Tombol Tas / Bekal (Bag Inventory - D-Pad Up Slot, Endless Mode Only)
+        const totalBagItems = this.getTotalBagItems(player);
 
         const bagButton = Dom.el(
             "button",
             {
-                className: "action-btn action-bag-btn",
+                className: "action-btn action-bag-btn action-bag-floating-btn",
                 type: "button",
                 dataset: { owner: player.id },
+                style: this.gameMode === "endless" ? "display: inline-flex;" : "display: none;",
                 "aria-label": `Buka Tas Petualang ${player.id}`,
             },
             [
-                Sprites.itemIcon("tas-petualang", 19),
+                Sprites.itemIcon("tas-petualang", 18),
                 Dom.el("span", {}, "Tas"),
                 Dom.el("strong", { dataset: { bagCount: "" } }, String(totalBagItems)),
             ],
         );
-        this.bindFastTap(bagButton, () => this.toggleBagPopover(player), { dedupeMs: 260 });
+        this.bindFastTap(
+            bagButton,
+            () => this.toggleBagPopover(this.Players[this.getControlTargetOwner(player.id)] || player),
+            { dedupeMs: 260 },
+        );
         player.bagButton = bagButton;
 
-        // Tombol Skill Evolusi (Khusus Endless Mode setelah Evolusi)
+        // Tombol Skill 1 Evolusi (D-Pad Left Slot, Khusus Endless Mode setelah Evolusi)
         const skillButton = Dom.el(
             "button",
             {
-                className: "action-btn action-skill-btn",
+                className: "action-btn action-skill-btn dpad-slot-left",
                 type: "button",
                 dataset: { owner: player.id },
                 style: this.gameMode === "endless" && player.evolved ? "display: inline-flex;" : "display: none;",
@@ -1934,39 +2995,127 @@ const Game = {
             },
             [
                 Sprites.icon("bolt", 18, "#fde047"),
-                Dom.el("span", {}, "Skill"),
+                Dom.el("span", {}, "Skill 1"),
                 Dom.el("strong", { className: "skill-cd-pill", dataset: { skillCd: "" } }, "Siap"),
             ],
         );
-        this.bindFastTap(skillButton, () => this.useEvolutionSkill(player.id), { dedupeMs: 200 });
+        this.bindFastTap(skillButton, () => this.useEvolutionSkill(this.getControlTargetOwner(player.id)), { dedupeMs: 200 });
         player.skillButton = skillButton;
         player.skillCdEl = skillButton.querySelector("[data-skill-cd]");
 
-        // Stage-Configured & Mode-Specific Dock Controls:
-        // Non-Endless: Dock has joystick + Tombol Serang + Tombol Makan
-        // Endless: Dock has joystick + Tombol Serang + Tombol Skill (jika berevolusi) + Tombol Makan + Tombol Tas
+        // Tombol Skill 2 Evolusi Lanjutan (D-Pad Top Slot, Khusus Endless Mode Tier 2+ / Lv.30+)
+        const evoTierNow = player.evoTier || (player.evolved ? 1 : 0);
+        const skill2Button = Dom.el(
+            "button",
+            {
+                className: "action-btn action-skill2-btn dpad-slot-top",
+                type: "button",
+                dataset: { owner: player.id },
+                style: this.gameMode === "endless" && player.evolved && evoTierNow >= 2 ? "display: inline-flex;" : "display: none;",
+                "aria-label": `Skill 2 Evolusi Lanjutan ${player.id}`,
+            },
+            [
+                Sprites.icon("flag", 17, "#f0abfc"),
+                Dom.el("span", {}, "Skill 2"),
+                Dom.el("strong", { className: "skill-cd-pill skill2-cd-pill", dataset: { skill2Cd: "" } }, "Siap"),
+            ],
+        );
+        this.bindFastTap(
+            skill2Button,
+            () => this.useEvolutionSecondarySkill(this.getControlTargetOwner(player.id)),
+            { dedupeMs: 200 },
+        );
+        player.skill2Button = skill2Button;
+        player.skill2CdEl = skill2Button.querySelector("[data-skill2-cd]");
+
+        // Auto Strategy Bar (Endless Mode Only, unlocked via CTRL+ALT+G)
+        const strategyDefs = [
+            { id: "fokus", label: "Fokus", icon: "coin", title: "Otomatis kumpulkan koin stage lalu ke portal" },
+            { id: "sapu_bersih", label: "Sapu Bersih", icon: "sword", title: "Kalahkan semua musuh & retreat saat HP tipis" },
+            { id: "strategic", label: "Strategic", icon: "bolt", title: "Optimalkan skill, kombo & item cerdas" },
+            { id: "manual", label: "Manual", icon: "compass", title: "Kembali ke kontrol manual normal" },
+        ];
+        const autoButtons = {};
+        const strategyNodes = strategyDefs.map(def => {
+            const btn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: `auto-strategy-btn ${(player.autoStrategy || "manual") === def.id ? "active" : ""}`,
+                    dataset: { strategy: def.id, owner: player.id },
+                    title: def.title,
+                    "aria-pressed": String((player.autoStrategy || "manual") === def.id),
+                },
+                [Sprites.icon(def.icon, 14), Dom.el("span", {}, def.label)],
+            );
+            this.bindFastTap(btn, () => this.setPlayerAutoStrategy(player.id, def.id), { dedupeMs: 180 });
+            autoButtons[def.id] = btn;
+            return btn;
+        });
+        const isLootingNow = Boolean(player.autoLooting || (!this.isSplitViewportMode() && this.autoLooting));
+        const lootingBtn = Dom.el(
+            "button",
+            {
+                type: "button",
+                className: `auto-strategy-btn auto-looting-toggle-btn ${isLootingNow ? "active" : ""}`,
+                dataset: { lootingToggle: "1", owner: player.id },
+                title: "Aktifkan/matikan mode Looting agar karakter mengumpulkan seluruh koin, drop item, dan apel di arena",
+                "aria-pressed": String(isLootingNow),
+            },
+            [Sprites.icon("coin", 14), Dom.el("span", {}, isLootingNow ? "Looting ON" : "Looting")],
+        );
+        this.bindFastTap(lootingBtn, () => this.toggleAutoLooting(player.id), { dedupeMs: 180 });
+        const autoStrategyPanel = Dom.el(
+            "div",
+            {
+                className: "auto-strategy-panel",
+                dataset: { owner: player.id },
+                style: "display: none;",
+                role: "group",
+                "aria-label": `Strategi Auto ${player.id}`,
+            },
+            [...strategyNodes, lootingBtn],
+        );
+        player.autoStrategyPanel = autoStrategyPanel;
+        player.autoStrategyButtons = autoButtons;
+        player.autoLootingButton = lootingBtn;
+
         const playerEnemies = this.getEnemies(player);
         const hasEnemiesInStage =
             this.gameMode === "endless" || this.difficultyStars >= 2 || (playerEnemies && playerEnemies.length > 0);
-        const dockLabel = Dom.el("span", { className: "dock-player-label" }, this.playerCount === 2 ? player.id : "Gerak");
+        const dockLabel = Dom.el(
+            "span",
+            { className: "dock-player-label" },
+            this.isSplitViewportMode() ? player.id : "Gerak",
+        );
         const moveCluster = Dom.el("div", { className: "dock-move-cluster" }, [handle, dockLabel, stick]);
 
-        if (this.gameMode === "endless") {
-            dock.append(
-                moveCluster,
-                Dom.el("div", { className: "dock-actions-group" }, [attackButton, eatButton, bagButton, skillButton]),
-            );
-        } else if (hasEnemiesInStage) {
-            dock.append(
-                moveCluster,
-                Dom.el("div", { className: "dock-actions-group" }, [attackButton, eatButton]),
-            );
-        } else {
-            dock.append(
-                moveCluster,
-                Dom.el("div", { className: "dock-actions-group" }, [attackButton, eatButton]),
-            );
-        }
+        const dpadHub = Dom.el("div", { className: "action-dpad-hub", "aria-hidden": "true" });
+        const dpadPad = Dom.el(
+            "div",
+            { className: "action-dpad-pad" },
+            this.gameMode === "endless"
+                ? [dpadHub, skill2Button, skillButton, attackButton]
+                : hasEnemiesInStage
+                  ? [dpadHub, attackButton]
+                  : [dpadHub],
+        );
+        player.dpadPad = dpadPad;
+
+        const floatingQuickCluster = Dom.el(
+            "div",
+            {
+                className: "dock-floating-quick-cluster",
+                dataset: { owner: player.id },
+            },
+            [bagButton, eatButton],
+        );
+        player.floatingQuickCluster = floatingQuickCluster;
+
+        const actionsGroup = Dom.el("div", { className: "dock-actions-group dock-actions-dpad-cluster" }, [
+            dpadPad,
+        ]);
+        dock.append(moveCluster, autoStrategyPanel, floatingQuickCluster, actionsGroup);
         return dock;
     },
 
@@ -1978,15 +3127,333 @@ const Game = {
         this.syncControlModeUI();
     },
 
+    syncEndlessAutoFromSession(updateUi = true) {
+        let unlocked = false;
+        try {
+            unlocked = window.sessionStorage?.getItem(this.ENDLESS_AUTO_KEY) === "1";
+        } catch (_err) {
+            unlocked = false;
+        }
+        this.setEndlessAutoUnlocked(unlocked, false, updateUi);
+    },
+
+    setEndlessAutoUnlocked(unlocked, showNotice = false, updateUi = true) {
+        const nextState = Boolean(unlocked);
+        this.endlessAutoUnlocked = nextState;
+        try {
+            if (window.sessionStorage) {
+                if (nextState) window.sessionStorage.setItem(this.ENDLESS_AUTO_KEY, "1");
+                else window.sessionStorage.removeItem(this.ENDLESS_AUTO_KEY);
+            }
+        } catch (_err) {
+            // Ignore private storage restriction
+        }
+        if (!nextState) {
+            this.autoLooting = false;
+            Object.values(this.Players || {}).forEach(p => {
+                if (!p) return;
+                p.autoStrategy = "manual";
+                p.autoLooting = false;
+                p.strategicPopoverOpen = false;
+                if (!p.isCpu) {
+                    p.keys.clear();
+                    p.input = { x: 0, y: 0 };
+                }
+            });
+        }
+        if (updateUi) {
+            this.syncControlModeUI();
+        }
+        if (showNotice && window.App) {
+            App.showToast(
+                nextState
+                    ? "Mode Auto Endless diaktifkan (Fokus / Sapu Bersih / Strategic / Looting / Manual)."
+                    : "Mode Auto Endless disembunyikan (Kontrol Manual aktif).",
+            );
+        }
+    },
+
+    toggleEndlessAutoUnlock() {
+        if (this.gameMode !== "endless" || !this.isPlaying) {
+            if (window.App) App.showToast("Fitur Auto (CTRL+ALT+G / tahan jam) hanya dapat digunakan pada Mode Endless.");
+            return false;
+        }
+        AudioManager.playPop();
+        this.setEndlessAutoUnlocked(!this.endlessAutoUnlocked, true, true);
+        return this.endlessAutoUnlocked;
+    },
+
+    getPlayerAutoLooting(player) {
+        if (this.isSplitViewportMode()) {
+            return Boolean(player && player.autoLooting);
+        }
+        return Boolean(this.autoLooting);
+    },
+
+    toggleAutoLooting(owner = "P1") {
+        if (this.gameMode !== "endless" || !this.endlessAutoUnlocked) return false;
+        if (this.isSplitViewportMode()) {
+            const target = this.Players[owner] || this.Players.P1;
+            if (!target) return false;
+            target.autoLooting = !target.autoLooting;
+            target._botTargetTile = null;
+            target.cpuCurrentTarget = null;
+            target.autoDecisionTimer = 1;
+            target.cpuDecisionTimer = 1;
+            AudioManager.playPop();
+            this.syncControlModeUI();
+            this.showPlayerNotice(
+                target,
+                target.autoLooting
+                    ? `Mode Looting ${target.id} Aktif!`
+                    : `Mode Looting ${target.id} Dimatikan.`,
+            );
+            return target.autoLooting;
+        }
+        this.autoLooting = !this.autoLooting;
+        Object.values(this.Players || {}).forEach(p => {
+            if (!p) return;
+            p.autoLooting = this.autoLooting;
+            p._botTargetTile = null;
+            p.cpuCurrentTarget = null;
+            p.autoDecisionTimer = 1;
+            p.cpuDecisionTimer = 1;
+        });
+        AudioManager.playPop();
+        this.syncControlModeUI();
+        if (window.App) {
+            App.showToast(
+                this.autoLooting
+                    ? "Mode Looting Aktif: kedua karakter mengambil semua koin & drop di arena!"
+                    : "Mode Looting Dimatikan: kembali ke rute strategi standar.",
+            );
+        }
+        return this.autoLooting;
+    },
+
+    getSoloPovPlayer() {
+        if (this.gameMode === "endless" && this.endlessSoloPartner && this.Players.P2 && this.soloPovOwner === "P2") {
+            return this.Players.P2;
+        }
+        return this.Players.P1 || Object.values(this.Players || {})[0] || null;
+    },
+
+    getActiveManualOwner() {
+        if (this.gameMode === "endless" && this.endlessSoloPartner && this.Players.P2 && this.soloPovOwner === "P2") {
+            return "P2";
+        }
+        return "P1";
+    },
+
+    getControlTargetOwner(dockOwnerId) {
+        if (this.gameMode === "endless" && this.endlessSoloPartner && dockOwnerId === "P1") {
+            return this.getActiveManualOwner();
+        }
+        return dockOwnerId || "P1";
+    },
+
+    getActiveManualActor(fallbackPlayer) {
+        if (this.gameMode === "endless" && this.endlessSoloPartner && (!fallbackPlayer || fallbackPlayer.id === "P1")) {
+            return this.getSoloPovPlayer() || fallbackPlayer;
+        }
+        return fallbackPlayer;
+    },
+
+    getPartnerDisplayedPlayer(viewportPlayer) {
+        if (!viewportPlayer) return null;
+        if (this.gameMode === "endless" && this.endlessSoloPartner && viewportPlayer.id === "P1") {
+            const focus = this.getSoloPovPlayer();
+            return focus && focus.id === "P2" ? this.Players.P1 : this.Players.P2;
+        }
+        return this.Players[viewportPlayer.id === "P1" ? "P2" : "P1"] || null;
+    },
+
+    switchSoloPov(targetOwner = null) {
+        if (this.gameMode !== "endless" || !this.endlessSoloPartner || !this.Players.P1 || !this.Players.P2) {
+            return null;
+        }
+        const p1 = this.Players.P1;
+        const p2 = this.Players.P2;
+        const nextOwner =
+            targetOwner === "P1" || targetOwner === "P2"
+                ? targetOwner
+                : this.soloPovOwner === "P1"
+                  ? "P2"
+                  : "P1";
+        [p1, p2].forEach(unit => {
+            unit.keys.clear();
+            unit.input = { x: 0, y: 0 };
+            unit.touchMovePointerId = null;
+            unit.lastTouchPos = null;
+            unit._botTargetTile = null;
+            unit.cpuCurrentTarget = null;
+            unit._botSteerActive = false;
+        });
+        const knob = p1.dock?.querySelector(".analog-stick-knob");
+        if (knob) knob.style.transform = "";
+
+        this.soloPovOwner = nextOwner;
+        p1.isCpu = nextOwner === "P2";
+        p2.isCpu = nextOwner === "P1";
+        const newFocus = nextOwner === "P2" ? p2 : p1;
+        p1.camera = { x: newFocus.x, y: newFocus.y };
+        if (p1.marker) p1.marker.dataset.visualKey = "";
+        if (p1.partnerMarker) p1.partnerMarker.dataset.visualKey = "";
+        this.syncControlModeUI();
+        this.markStatsDirty();
+        this.updateStats();
+        AudioManager.playPop();
+        this.showPlayerNotice(
+            p1,
+            nextOwner === "P2"
+                ? `Kontrol & POV di Partner (P2)! P1 dijaga AI.`
+                : `Kontrol & POV kembali ke Ksatria P1!`,
+        );
+        return nextOwner;
+    },
+
+    setPlayerStrategicItemPref(playerId, prefKey, value) {
+        const player = this.Players[playerId] || this.Players.P1;
+        if (!player) return;
+        const prefs = player.strategicItemPrefs || (player.strategicItemPrefs = {
+            enabled: true,
+            heal: true,
+            buff: true,
+            debuff: true,
+            permanent: true,
+        });
+        if (!["enabled", "heal", "buff", "debuff", "permanent"].includes(prefKey)) return;
+        prefs[prefKey] = Boolean(value);
+        if (this.endlessSoloPartner) {
+            if (this.Players.P1 && this.Players.P1 !== player) {
+                this.Players.P1.strategicItemPrefs = { ...prefs };
+            }
+            if (this.Players.P2 && this.Players.P2 !== player) {
+                this.Players.P2.strategicItemPrefs = { ...prefs };
+            }
+        }
+        const uiTarget = this.endlessSoloPartner ? this.Players.P1 || player : player;
+        this.syncStrategicTacticUI(uiTarget);
+        const labels = {
+            enabled: `Auto Item: ${prefs.enabled ? "AKTIF" : "MATI"}`,
+            heal: `Auto Item Pulih: ${prefs.heal ? "ON" : "OFF"}`,
+            buff: `Auto Item Buff: ${prefs.buff ? "ON" : "OFF"}`,
+            debuff: `Auto Item Debuff: ${prefs.debuff ? "ON" : "OFF"}`,
+            permanent: `Auto Item Permanen: ${prefs.permanent ? "ON" : "OFF"}`,
+        };
+        this.showPlayerNotice(uiTarget, labels[prefKey]);
+        this.scheduleEndlessSave(600);
+    },
+
+    setPlayerAutoStrategy(playerId, strategy) {
+        if (this.gameMode !== "endless" || !this.endlessAutoUnlocked) return;
+        const player = this.Players[playerId];
+        if (!player) return;
+        const valid = ["fokus", "sapu_bersih", "strategic", "manual"].includes(strategy) ? strategy : "manual";
+        player.autoStrategy = valid;
+        if (valid !== "strategic" && valid !== "manual") {
+            player.strategicPopoverOpen = false;
+        }
+        player.autoDecisionTimer = 0.3;
+        player._autoRetreating = false;
+        player._botTargetTile = null;
+        player._botUnstickTarget = null;
+        player._botStuckTime = 0;
+        player._botSteerActive = false;
+        const targetActor = this.getActiveManualActor(player);
+        if (targetActor && targetActor !== player) {
+            targetActor.autoStrategy = valid;
+            targetActor.autoDecisionTimer = 0.3;
+            targetActor._botTargetTile = null;
+            targetActor._botSteerActive = false;
+        }
+        if (this.endlessSoloPartner) {
+            [this.Players.P1, this.Players.P2].filter(Boolean).forEach(unit => {
+                unit.autoStrategy = valid;
+                if (unit.isCpu) {
+                    unit.cpuDecisionTimer = 1;
+                    unit.cpuCurrentTarget = null;
+                    unit._autoRetreating = false;
+                }
+            });
+        }
+        if (valid === "manual") {
+            [player, targetActor].filter(Boolean).forEach(u => {
+                u.keys.clear();
+                u.input = { x: 0, y: 0 };
+                u.touchMovePointerId = null;
+                u.lastTouchPos = null;
+            });
+            const knob = player.dock?.querySelector(".analog-stick-knob");
+            if (knob) knob.style.transform = "";
+            const viewportPlayer = this.endlessSoloPartner ? this.Players.P1 || player : player;
+            const focusActor = this.getActiveManualActor(viewportPlayer) || targetActor || viewportPlayer;
+            viewportPlayer.cameraManuallyPositioned = false;
+            viewportPlayer.cameraPanPointer = null;
+            viewportPlayer.cameraPanMaze = null;
+            viewportPlayer.camera.x = focusActor.x;
+            viewportPlayer.camera.y = focusActor.y;
+            if (viewportPlayer.marker) {
+                viewportPlayer.marker.style.left = "50%";
+                viewportPlayer.marker.style.top = "50%";
+            }
+        }
+        this.syncControlModeUI();
+        const labelMap = {
+            fokus: "Auto: Fokus Koin",
+            sapu_bersih: "Auto: Sapu Bersih",
+            strategic: "Auto: Strategic",
+            manual: "Kontrol Manual Aktif",
+        };
+        this.showPlayerNotice(player, labelMap[valid] || "Kontrol Manual Aktif");
+    },
+
     syncControlModeUI() {
         const isTouch = this.controlMode === "touch";
+        const autoBarAvailable = this.gameMode === "endless" && Boolean(this.endlessAutoUnlocked);
         Object.values(this.Players).forEach(player => {
             if (!player.dock) return;
+            const actor = this.getActiveManualActor(player);
+            const activeAutoStrat = (actor && actor.autoStrategy) || player.autoStrategy || "manual";
             const stick = player.dock.querySelector(".analog-stick");
             const label = player.dock.querySelector(".dock-player-label");
             const bagBtn = player.dock.querySelector(".action-bag-btn");
             const skillBtn = player.dock.querySelector(".action-skill-btn");
-            const showSkill = this.gameMode === "endless" && Boolean(player.evolved && player.weaponClass);
+            const skill2Btn = player.dock.querySelector(".action-skill2-btn");
+            const evoTier = (actor && (actor.evoTier || (actor.evolved ? 1 : 0))) || 0;
+            const showSkill = this.gameMode === "endless" && Boolean(actor && actor.evolved && actor.weaponClass);
+            const showSkill2 = showSkill && evoTier >= 2;
+            const showBag = this.gameMode === "endless";
+            const showAutoBar = autoBarAvailable && (!player.isCpu || (this.endlessSoloPartner && player.id === "P1"));
+            const isAutoRunning = showAutoBar && activeAutoStrat !== "manual";
+
+            const lootingActive = this.getPlayerAutoLooting(actor || player);
+            player.dock.classList.toggle("auto-bar-visible", showAutoBar);
+            player.dock.classList.toggle("auto-mode-active", Boolean(isAutoRunning));
+            player.dock.classList.toggle("auto-looting-active", Boolean(showAutoBar && lootingActive));
+
+            if (player.autoStrategyPanel) {
+                player.autoStrategyPanel.style.display = showAutoBar ? "flex" : "none";
+                if (player.autoStrategyButtons) {
+                    Object.entries(player.autoStrategyButtons).forEach(([id, btn]) => {
+                        const isActive = activeAutoStrat === id;
+                        btn.classList.toggle("active", isActive);
+                        btn.setAttribute("aria-pressed", String(isActive));
+                    });
+                }
+                if (player.autoLootingButton) {
+                    player.autoLootingButton.classList.toggle("active", lootingActive);
+                    player.autoLootingButton.setAttribute("aria-pressed", String(lootingActive));
+                    const labelEl = player.autoLootingButton.querySelector("span");
+                    if (labelEl) labelEl.textContent = lootingActive ? "Looting ON" : "Looting";
+                }
+            }
+
+            if (player.dpadPad) {
+                player.dpadPad.classList.toggle("dpad-has-bag", showBag);
+                player.dpadPad.classList.toggle("dpad-has-skill", showSkill);
+                player.dpadPad.classList.toggle("dpad-has-skill2", showSkill2);
+            }
 
             if (isTouch) {
                 player.dock.classList.add("dock-touch-mode");
@@ -1995,6 +3462,7 @@ const Game = {
                 if (label) label.style.display = "none";
                 if (bagBtn) bagBtn.style.display = this.gameMode === "endless" ? "inline-flex" : "none";
                 if (skillBtn) skillBtn.style.display = showSkill ? "inline-flex" : "none";
+                if (skill2Btn) skill2Btn.style.display = showSkill2 ? "inline-flex" : "none";
             } else {
                 player.dock.classList.remove("dock-touch-mode");
                 player.dock.classList.add("dock-gamepad-mode");
@@ -2002,16 +3470,250 @@ const Game = {
                 if (label) label.style.display = "";
                 if (bagBtn) bagBtn.style.display = this.gameMode === "endless" ? "inline-flex" : "none";
                 if (skillBtn) skillBtn.style.display = showSkill ? "inline-flex" : "none";
+                if (skill2Btn) skill2Btn.style.display = showSkill2 ? "inline-flex" : "none";
             }
             if (typeof player.reclampDock === "function") {
                 player.reclampDock();
             }
+            this.syncStrategicTacticUI(player);
         });
+    },
+
+    getHumanPartnerForCpu(cpuPlayer) {
+        if (!this.Players) return null;
+        if (this.endlessSoloPartner) {
+            const activeManual = this.getSoloPovPlayer();
+            if (activeManual && activeManual !== cpuPlayer && !activeManual.isCpu) return activeManual;
+        }
+        return (
+            Object.values(this.Players).find(p => p && p !== cpuPlayer && !p.isCpu) ||
+            this.Players.P1 ||
+            null
+        );
+    },
+
+    getEffectivePartnerStrategy(cpuPlayer) {
+        const human = this.getHumanPartnerForCpu(cpuPlayer);
+        if (
+            this.endlessAutoUnlocked &&
+            human &&
+            human.autoStrategy &&
+            human.autoStrategy !== "manual"
+        ) {
+            return human.autoStrategy;
+        }
+        const raw =
+            (cpuPlayer && cpuPlayer.partnerManualStrategy) ||
+            (human && human.partnerManualStrategy) ||
+            "strategic";
+        return ["strategic", "sapu_bersih", "fokus"].includes(raw) ? raw : "strategic";
+    },
+
+    getEffectivePartnerTactic(cpuPlayer) {
+        const strat = this.getEffectivePartnerStrategy(cpuPlayer);
+        if (strat !== "strategic") return null;
+        const human = this.getHumanPartnerForCpu(cpuPlayer);
+        if (this.endlessAutoUnlocked && human && human.autoStrategy === "strategic") {
+            return human.strategicTactic || "hit_and_run";
+        }
+        return (
+            (cpuPlayer && cpuPlayer.partnerManualTactic) ||
+            (human && human.partnerManualTactic) ||
+            "guard_escort"
+        );
+    },
+
+    getActiveTeamTactic(player) {
+        if (player && player.isCpu) {
+            return this.getEffectivePartnerTactic(player);
+        }
+        const refPlayer = this.getActiveManualActor(player) || player;
+        if (!refPlayer) return "hit_and_run";
+        if (!this.endlessAutoUnlocked || !refPlayer.autoStrategy || refPlayer.autoStrategy !== "strategic") {
+            return null;
+        }
+        return refPlayer.strategicTactic || "hit_and_run";
+    },
+
+    setPartnerManualStrategy(playerId, strategy) {
+        const player = this.Players[playerId] || this.Players.P1;
+        if (!player) return;
+        const valid = ["strategic", "sapu_bersih", "fokus"].includes(strategy) ? strategy : "strategic";
+        [this.Players.P1, this.Players.P2].filter(Boolean).forEach(unit => {
+            unit.partnerManualStrategy = valid;
+            if (unit.isCpu) {
+                unit.cpuDecisionTimer = 1;
+                unit.cpuCurrentTarget = null;
+                unit._autoRetreating = false;
+            }
+        });
+        if (valid !== "strategic") {
+            player.strategicPopoverOpen = false;
+        }
+        this.syncStrategicTacticUI(this.Players.P1 || player);
+        const labelMap = {
+            strategic: "Partner: Strategic (Taktik Tim)",
+            sapu_bersih: "Partner: Sapu Bersih Arena",
+            fokus: "Partner: Fokus Koin",
+        };
+        this.showPlayerNotice(this.Players.P1 || player, labelMap[valid] || "Strategi Partner diperbarui!");
+        this.scheduleEndlessSave(600);
+    },
+
+    setPlayerStrategicTactic(playerId, tacticId) {
+        const player = this.Players[playerId] || this.Players.P1;
+        if (!player) return;
+        const catalog =
+            typeof GameData !== "undefined" && Array.isArray(GameData.STRATEGIC_TACTICS)
+                ? GameData.STRATEGIC_TACTICS
+                : [];
+        const match = catalog.find(t => t.id === tacticId);
+        if (!match) return;
+        const actor = this.getActiveManualActor(player) || player;
+        const isManualMode =
+            !this.endlessAutoUnlocked || !actor.autoStrategy || actor.autoStrategy === "manual";
+        player.strategicPopoverOpen = false;
+        if (isManualMode && this.endlessSoloPartner) {
+            [this.Players.P1, this.Players.P2].filter(Boolean).forEach(unit => {
+                unit.partnerManualStrategy = "strategic";
+                unit.partnerManualTactic = match.id;
+                if (unit.isCpu) {
+                    unit.cpuDecisionTimer = 1;
+                    unit.cpuCurrentTarget = null;
+                }
+            });
+            this.syncStrategicTacticUI(this.Players.P1 || player);
+            this.showPlayerNotice(this.Players.P1 || player, `Strategi Partner: ${match.name}!`);
+        } else {
+            player.strategicTactic = match.id;
+            player.autoDecisionTimer = 0.3;
+            player._botTargetTile = null;
+            if (this.endlessSoloPartner) {
+                [this.Players.P1, this.Players.P2].filter(Boolean).forEach(unit => {
+                    unit.strategicTactic = match.id;
+                    if (unit.isCpu) {
+                        unit.cpuDecisionTimer = 1;
+                        unit.cpuCurrentTarget = null;
+                    }
+                });
+            }
+            const uiHost = this.endlessSoloPartner ? this.Players.P1 || player : player;
+            this.syncStrategicTacticUI(uiHost);
+            this.showPlayerNotice(
+                uiHost,
+                this.endlessSoloPartner ? `Taktik Tim: ${match.name}!` : `Taktik ${player.id}: ${match.name}!`,
+            );
+        }
+        this.scheduleEndlessSave(600);
+    },
+
+    syncStrategicTacticUI(player) {
+        if (!player || !player.strategicTacticsWrap) return;
+        const actor = this.getActiveManualActor(player) || player;
+        const isAutoStrategicMode =
+            this.gameMode === "endless" &&
+            Boolean(this.endlessAutoUnlocked) &&
+            actor.autoStrategy === "strategic";
+        const isSoloManualMode =
+            this.gameMode === "endless" &&
+            Boolean(this.endlessSoloPartner) &&
+            player.id === "P1" &&
+            (!this.endlessAutoUnlocked || !actor.autoStrategy || actor.autoStrategy === "manual");
+        const showTactics =
+            this.gameMode === "endless" &&
+            (!player.isCpu || (this.endlessSoloPartner && player.id === "P1")) &&
+            (isAutoStrategicMode || isSoloManualMode);
+        player.strategicTacticsWrap.style.display = showTactics ? "flex" : "none";
+        if (!showTactics) {
+            player.strategicPopoverOpen = false;
+        }
+        const catalog =
+            typeof GameData !== "undefined" && Array.isArray(GameData.STRATEGIC_TACTICS)
+                ? GameData.STRATEGIC_TACTICS
+                : [];
+        const cpuPartner = this.endlessSoloPartner
+            ? this.Players.P2 && this.Players.P2.isCpu
+                ? this.Players.P2
+                : this.Players.P1 && this.Players.P1.isCpu
+                  ? this.Players.P1
+                  : player
+            : player;
+        const partnerStrat = (cpuPartner && cpuPartner.partnerManualStrategy) || actor.partnerManualStrategy || "strategic";
+        const activeId = isAutoStrategicMode
+            ? actor.strategicTactic || "hit_and_run"
+            : (cpuPartner && cpuPartner.partnerManualTactic) || actor.partnerManualTactic || "guard_escort";
+        const activeSpec = catalog.find(t => t.id === activeId) || catalog[0];
+
+        if (player.strategicTacticsBtn) {
+            player.strategicTacticsBtn.setAttribute("aria-expanded", String(Boolean(player.strategicPopoverOpen)));
+            const labelEl = player.strategicTacticsBtn.querySelector(".strategic-tactics-btn-label");
+            let nextLabel = `Taktik: ${activeSpec ? activeSpec.shortName : "Hit & Run"}`;
+            if (isSoloManualMode) {
+                nextLabel =
+                    partnerStrat === "fokus"
+                        ? "Partner: Fokus"
+                        : partnerStrat === "sapu_bersih"
+                          ? "Partner: Sapu Bersih"
+                          : `Partner: ${activeSpec ? activeSpec.shortName : "Guard"}`;
+            }
+            if (labelEl && labelEl.textContent !== nextLabel) labelEl.textContent = nextLabel;
+        }
+
+        if (player.partnerModeSection) {
+            player.partnerModeSection.style.display = isSoloManualMode ? "flex" : "none";
+        }
+        if (player.partnerModeBtns) {
+            Object.entries(player.partnerModeBtns).forEach(([id, btn]) => {
+                const isActive = partnerStrat === id;
+                btn.classList.toggle("active", isActive);
+                btn.setAttribute("aria-pressed", String(isActive));
+            });
+        }
+        if (player.strategicTacticsList) {
+            const showTacticList = isAutoStrategicMode || (isSoloManualMode && partnerStrat === "strategic");
+            player.strategicTacticsList.style.display = showTacticList ? "flex" : "none";
+        }
+
+        const prefsSource = isSoloManualMode ? cpuPartner : actor;
+        const itemPrefs = (prefsSource && prefsSource.strategicItemPrefs) || {
+            enabled: true,
+            heal: true,
+            buff: true,
+            debuff: true,
+            permanent: true,
+        };
+        const masterOn = itemPrefs.enabled !== false;
+        if (player.strategicAutoItemBtn) {
+            player.strategicAutoItemBtn.classList.toggle("is-on", masterOn);
+            player.strategicAutoItemBtn.classList.toggle("is-off", !masterOn);
+            player.strategicAutoItemBtn.setAttribute("aria-pressed", String(masterOn));
+            const itemLbl = player.strategicAutoItemBtn.querySelector(".strategic-auto-item-label");
+            if (itemLbl) itemLbl.textContent = masterOn ? "Auto Item: ON" : "Auto Item: OFF";
+        }
+        if (player.strategicItemPrefBtns) {
+            Object.entries(player.strategicItemPrefBtns).forEach(([k, btn]) => {
+                const active = itemPrefs[k] !== false;
+                btn.classList.toggle("active", active);
+                btn.classList.toggle("master-muted", !masterOn);
+                btn.setAttribute("aria-pressed", String(active));
+            });
+        }
+        if (player.strategicTacticsPopover) {
+            player.strategicTacticsPopover.style.display = showTactics && player.strategicPopoverOpen ? "flex" : "none";
+        }
+        if (player.strategicTacticOptions) {
+            Object.entries(player.strategicTacticOptions).forEach(([id, btn]) => {
+                const selected = id === activeId;
+                btn.classList.toggle("selected", selected);
+                btn.setAttribute("aria-checked", String(selected));
+            });
+        }
     },
 
     bindDirectViewportInput(player, viewport) {
         const updateTouchVector = (clientX, clientY) => {
-            if (!player.marker || player.depleted || player.isDowned || player.isBagOpen || player.isStatusOpen || player.isShopOpen) return;
+            const actor = this.getActiveManualActor(player);
+            if (!player.marker || !actor || actor.depleted || actor.isDowned || actor.isBagOpen || actor.isStatusOpen || actor.isShopOpen) return;
             const rect = player.marker.getBoundingClientRect();
             const px = rect.left + rect.width / 2;
             const py = rect.top + rect.height / 2;
@@ -2026,20 +3728,24 @@ const Game = {
             if (dist > 18) {
                 const nx = dx / dist;
                 const ny = dy / dist;
-                player.input = { x: nx, y: ny };
+                actor.input = { x: nx, y: ny };
                 if (Math.abs(dx) > Math.abs(dy)) {
-                    player.facing = dx > 0 ? "right" : "left";
+                    actor.facing = dx > 0 ? "right" : "left";
                 } else {
-                    player.facing = dy > 0 ? "down" : "up";
+                    actor.facing = dy > 0 ? "down" : "up";
                 }
             } else {
-                player.input = { x: 0, y: 0 };
+                actor.input = { x: 0, y: 0 };
             }
         };
 
         const handlePointerDown = event => {
             if (
                 event.target.closest(".control-dock") ||
+                event.target.closest(".auto-strategy-panel") ||
+                event.target.closest(".strategic-tactics-wrap") ||
+                event.target.closest(".strategic-tactics-popover") ||
+                event.target.closest(".pov-switch-floating-btn") ||
                 event.target.closest(".viewport-interact-stack") ||
                 event.target.closest(".merchant-interact-btn") ||
                 event.target.closest(".save-portal-interact-btn") ||
@@ -2048,19 +3754,28 @@ const Game = {
                 event.target.closest(".bag-overlay-backdrop") ||
                 event.target.closest(".status-overlay-backdrop") ||
                 event.target.closest(".bag-custom-modal") ||
+                event.target.closest(".bag-modal-footer") ||
+                event.target.closest(".player-status-panel") ||
+                event.target.closest(".status-rpg-card") ||
+                event.target.closest(".status-modal-footer") ||
                 event.target.closest(".endless-shop-backdrop") ||
                 event.target.closest(".endless-shop-modal") ||
+                event.target.closest(".endless-shop-footer") ||
+                event.target.closest(".active-items-timer-dock") ||
                 event.target.closest(".modal-overlay") ||
-                event.target.closest(".player-retry-overlay")
+                event.target.closest(".player-retry-overlay") ||
+                event.target.closest("[data-independent-scroll]")
             ) {
                 return;
             }
+            const actor = this.getActiveManualActor(player);
             if (
                 this.gameMode === "endless" &&
                 player.maze &&
                 player.canvas &&
-                !player.depleted &&
-                !player.isDowned &&
+                actor &&
+                !actor.depleted &&
+                !actor.isDowned &&
                 this.isPlaying &&
                 !player.isBagOpen &&
                 !player.isStatusOpen &&
@@ -2072,19 +3787,49 @@ const Game = {
                 const localY = mirrored ? cRect.bottom - event.clientY : event.clientY - cRect.top;
                 const worldX = localX + (player.camera.x - cRect.width / 2);
                 const worldY = localY + (player.camera.y - cRect.height / 2);
+                if (!this.isCinematicPaused && this.gameMode === "endless") {
+                    const evoCandidates = this.endlessSoloPartner ? Object.values(this.Players) : [player];
+                    let bestReady = null;
+                    let bestReadyDist = Infinity;
+                    for (const candidate of evoCandidates) {
+                        if (!candidate || candidate.maze !== player.maze || !this.isEvolutionReady(candidate)) continue;
+                        const candDist = Math.hypot(worldX - candidate.x, worldY - candidate.y);
+                        if (
+                            candDist <= 38 &&
+                            (candDist < bestReadyDist - 0.01 ||
+                                (Math.abs(candDist - bestReadyDist) <= 0.01 && candidate.isCpu))
+                        ) {
+                            bestReady = candidate;
+                            bestReadyDist = candDist;
+                        }
+                    }
+                    if (bestReady) {
+                        event.preventDefault();
+                        this.triggerPlayerEvolution(bestReady);
+                        return;
+                    }
+                    if (this.endlessSoloPartner) {
+                        const partner = this.getPartnerDisplayedPlayer(player);
+                        if (partner && partner.maze === player.maze && Math.hypot(worldX - partner.x, worldY - partner.y) <= 28) {
+                            event.preventDefault();
+                            this.toggleStatusOverlay(partner);
+                            return;
+                        }
+                    }
+                }
                 if (player.maze.merchant) {
                     const mx = (player.maze.merchant.x + 0.5) * 42;
                     const my = (player.maze.merchant.y + 0.5) * 42;
-                    if (Math.hypot(worldX - mx, worldY - my) <= 30 && Math.hypot(player.x - mx, player.y - my) <= 84) {
+                    if (Math.hypot(worldX - mx, worldY - my) <= 30 && Math.hypot(actor.x - mx, actor.y - my) <= 84) {
                         event.preventDefault();
-                        this.openEndlessShop(player.id);
+                        this.openEndlessShop(actor.id);
                         return;
                     }
                 }
-                if (player.maze.savePortal) {
+                if (this.isSavePortalEnabled() && player.maze.savePortal) {
                     const sx = (player.maze.savePortal.x + 0.5) * 42;
                     const sy = (player.maze.savePortal.y + 0.5) * 42;
-                    if (Math.hypot(worldX - sx, worldY - sy) <= 32 && Math.hypot(player.x - sx, player.y - sy) <= 84) {
+                    if (Math.hypot(worldX - sx, worldY - sy) <= 32 && Math.hypot(actor.x - sx, actor.y - sy) <= 84) {
                         event.preventDefault();
                         AudioManager.playSuccess();
                         this.openInGameSaveSlotOverlay(player);
@@ -2092,8 +3837,44 @@ const Game = {
                     }
                 }
             }
+            if (
+                this.gameMode === "endless" &&
+                this.endlessAutoUnlocked &&
+                event.target === player.canvas &&
+                event.isPrimary !== false &&
+                (event.button === undefined || event.button === 0) &&
+                player.maze &&
+                this.isPlaying &&
+                !player.isBagOpen &&
+                !player.isStatusOpen &&
+                !player.isShopOpen
+            ) {
+                event.preventDefault();
+                event.stopPropagation();
+                player.cameraPanPointer = {
+                    pointerId: event.pointerId,
+                    startX: event.clientX,
+                    startY: event.clientY,
+                    startCameraX: player.camera.x,
+                    startCameraY: player.camera.y,
+                    maze: player.maze,
+                    mirrored: this.isPlayerViewportMirrored(player),
+                    moved: false,
+                };
+                viewport.setPointerCapture(event.pointerId);
+                event.stopPropagation();
+                return;
+            }
             if (this.controlMode !== "touch") return;
-            if (player.depleted || player.isDowned || !this.isPlaying || player.isBagOpen || player.isStatusOpen || player.isShopOpen) return;
+            if (
+                this.gameMode === "endless" &&
+                this.endlessAutoUnlocked &&
+                player.autoStrategy &&
+                player.autoStrategy !== "manual"
+            ) {
+                return;
+            }
+            if (!actor || actor.depleted || actor.isDowned || !this.isPlaying || player.isBagOpen || player.isStatusOpen || player.isShopOpen) return;
 
             event.preventDefault();
             player.touchMovePointerId = event.pointerId;
@@ -2105,6 +3886,25 @@ const Game = {
         };
 
         const handlePointerMove = event => {
+            const pan = player.cameraPanPointer;
+            if (pan && pan.pointerId === event.pointerId) {
+                const deltaX = event.clientX - pan.startX;
+                const deltaY = event.clientY - pan.startY;
+                if (Math.hypot(deltaX, deltaY) > 6) {
+                    pan.moved = true;
+                    player.cameraManuallyPositioned = true;
+                    player.cameraPanMaze = pan.maze;
+                    const worldSize = Math.max(1, pan.maze.gridSize || 1) * 42;
+                    const clampCenter = center => Math.max(0, Math.min(center, worldSize));
+                    const panX = pan.mirrored ? -deltaX : deltaX;
+                    const panY = pan.mirrored ? -deltaY : deltaY;
+                    player.camera.x = clampCenter(pan.startCameraX - panX);
+                    player.camera.y = clampCenter(pan.startCameraY - panY);
+                }
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+            }
             if (this.controlMode !== "touch") return;
             if (player.touchMovePointerId === event.pointerId) {
                 event.preventDefault();
@@ -2114,9 +3914,18 @@ const Game = {
         };
 
         const handlePointerEnd = event => {
+            if (player.cameraPanPointer && player.cameraPanPointer.pointerId === event.pointerId) {
+                player.cameraPanPointer = null;
+                if (viewport.hasPointerCapture(event.pointerId)) {
+                    viewport.releasePointerCapture(event.pointerId);
+                }
+                return;
+            }
             if (player.touchMovePointerId === event.pointerId) {
                 player.touchMovePointerId = null;
                 player.lastTouchPos = null;
+                const actor = this.getActiveManualActor(player);
+                if (actor) actor.input = { x: 0, y: 0 };
                 player.input = { x: 0, y: 0 };
                 try {
                     if (viewport.hasPointerCapture(event.pointerId)) {
@@ -2130,20 +3939,23 @@ const Game = {
         viewport.addEventListener("pointermove", handlePointerMove);
         viewport.addEventListener("pointerup", handlePointerEnd);
         viewport.addEventListener("pointercancel", handlePointerEnd);
+        viewport.addEventListener("lostpointercapture", handlePointerEnd);
     },
 
     attachDockDrag(player, dock, handle, viewport) {
         const getClampBounds = () => {
-            const isStackedMirror = this.playerCount === 2 && this.getEffectiveTwoPlayerLayout() === "stacked-mirror";
+            const isStackedMirror = this.isSplitViewportMode() && this.getEffectiveTwoPlayerLayout() === "stacked-mirror";
             const isGamepadRail = dock.classList.contains("dock-gamepad-mode");
             const margin = viewport.clientWidth <= 600 ? 6 : 8;
             const minTop = isStackedMirror ? 40 : 8;
+            const hasFloatingEat = Boolean(dock.querySelector(".dock-floating-quick-cluster") || (dock.querySelector(".action-eat-floating-btn") && isGamepadRail));
+            const effectiveMinTop = Math.min(Math.max(8, (viewport.clientHeight || 200) - 96), minTop + (hasFloatingEat ? 48 : 0));
             const dockW = dock.offsetWidth || 180;
             const dockH = dock.offsetHeight || 56;
             const minLeft = margin;
             const maxLeft = isGamepadRail ? margin : Math.max(margin, viewport.clientWidth - dockW - margin);
-            const maxTop = Math.max(minTop, viewport.clientHeight - dockH - margin);
-            return { minLeft, minTop, maxLeft, maxTop };
+            const maxTop = Math.max(effectiveMinTop, viewport.clientHeight - dockH - margin);
+            return { minLeft, minTop: effectiveMinTop, maxLeft, maxTop };
         };
 
         const clampPosition = (left, top) => {
@@ -2271,8 +4083,9 @@ const Game = {
     bindJoystick(player, stick) {
         const knob = stick.querySelector(".analog-stick-knob");
         const updateInput = event => {
-            if (player.isBagOpen || player.isStatusOpen || player.isShopOpen || document.getElementById("modal-overlay")?.classList.contains("active")) {
-                player.input = { x: 0, y: 0 };
+            const actor = this.getActiveManualActor(player);
+            if (!actor || player.isBagOpen || player.isStatusOpen || player.isShopOpen || document.getElementById("modal-overlay")?.classList.contains("active")) {
+                if (actor) actor.input = { x: 0, y: 0 };
                 knob.style.transform = "";
                 return;
             }
@@ -2289,7 +4102,7 @@ const Game = {
                 x = -x;
                 y = -y;
             }
-            player.input = { x, y };
+            actor.input = { x, y };
             knob.style.transform = `translate(-50%, -50%) translate(${x * radius}px, ${y * radius}px)`;
         };
         stick.addEventListener("pointerdown", event => {
@@ -2317,6 +4130,8 @@ const Game = {
                 console.debug("Ksatria Kucing: release pointer capture dilewati.", err && err.message);
             }
             player.activeStickPointerId = null;
+            const actor = this.getActiveManualActor(player);
+            if (actor) actor.input = { x: 0, y: 0 };
             player.input = { x: 0, y: 0 };
             knob.style.transform = "";
         };
@@ -2326,7 +4141,11 @@ const Game = {
     },
 
     setPlayerKey(owner, direction, pressed) {
-        const player = this.Players[owner];
+        const resolvedOwner =
+            this.gameMode === "endless" && this.endlessSoloPartner && owner === "P1"
+                ? this.getActiveManualOwner()
+                : owner;
+        const player = this.Players[resolvedOwner];
         if (!player || player.depleted || !this.isPlaying || player.isBagOpen || player.isStatusOpen || player.isShopOpen) return;
         if (pressed) player.keys.add(direction);
         else player.keys.delete(direction);
@@ -2344,6 +4163,88 @@ const Game = {
         });
     },
 
+    syncViewportFocusMarker(hostPlayer, focusActor) {
+        if (!hostPlayer || !hostPlayer.marker || !focusActor) return;
+        const spriteSlot = hostPlayer.focusSpriteSlot;
+        if (!spriteSlot) return;
+        if (hostPlayer.overheadStack && hostPlayer.overheadStack.parentNode !== hostPlayer.marker) {
+            hostPlayer.marker.appendChild(hostPlayer.overheadStack);
+        }
+        if (hostPlayer.metaBadgeHolder && hostPlayer.metaBadgeHolder.parentNode !== hostPlayer.marker) {
+            hostPlayer.marker.appendChild(hostPlayer.metaBadgeHolder);
+        }
+        const markerAnchor =
+            hostPlayer.overheadStack && hostPlayer.overheadStack.parentNode === hostPlayer.marker
+                ? hostPlayer.overheadStack
+                : null;
+        if (spriteSlot.parentNode !== hostPlayer.marker) {
+            hostPlayer.marker.insertBefore(spriteSlot, markerAnchor);
+        }
+        const moving = Boolean(focusActor.isMoving || focusActor.lastMovedState);
+        const state = focusActor.isAttacking ? "attack" : moving ? "walk" : "idle";
+        const facing = focusActor.isAttacking ? focusActor.attackFacing || focusActor.facing : focusActor.facing;
+        const backpack = this.getBackpackTier();
+        const frame = focusActor.isAttacking
+            ? focusActor.lastRenderedAttackFrame || 0
+            : focusActor.lastRenderedFrame || 0;
+        const evoTier = focusActor.evoTier || (focusActor.evolved ? 1 : 0);
+        const focusKey = `${focusActor.id}_${focusActor.color}_${state}_${facing}_${backpack}_${frame}_${focusActor.weaponClass}_${evoTier}_${Boolean(focusActor.attackBlocked)}_${focusActor.attackStrikeDist || 42}`;
+        if (hostPlayer.marker.dataset.focusVisualKey !== focusKey || !spriteSlot.firstElementChild) {
+            hostPlayer.marker.dataset.focusVisualKey = focusKey;
+            spriteSlot.replaceChildren(
+                Sprites.catKnight(
+                    focusActor.color,
+                    state,
+                    38,
+                    facing,
+                    backpack,
+                    frame,
+                    focusActor.weaponClass,
+                    evoTier || 1,
+                ),
+            );
+        }
+        hostPlayer.marker.classList.add("pov-partner-focus");
+        if (focusActor.isAttacking && !focusActor.attackBlocked) {
+            const needsVfxUpdate =
+                hostPlayer.focusVfxKey !== focusKey ||
+                !hostPlayer.focusVfx ||
+                hostPlayer.focusVfx.parentNode !== hostPlayer.marker;
+            if (needsVfxUpdate) {
+                const vfx = Sprites.weaponAttackVfx(focusActor.weaponClass, facing, 38, focusActor.attackStrikeDist || 42);
+                if (hostPlayer.focusVfx && hostPlayer.focusVfx.parentNode === hostPlayer.marker) {
+                    hostPlayer.marker.replaceChild(vfx, hostPlayer.focusVfx);
+                } else {
+                    hostPlayer.marker.insertBefore(vfx, markerAnchor);
+                }
+                hostPlayer.focusVfx = vfx;
+                hostPlayer.focusVfxKey = focusKey;
+            }
+        } else if (hostPlayer.focusVfx) {
+            hostPlayer.focusVfx.remove();
+            hostPlayer.focusVfx = null;
+            hostPlayer.focusVfxKey = "";
+        }
+        hostPlayer.marker.classList.toggle("is-moving", moving);
+        const hidden = Boolean(focusActor.enteredPortal);
+        hostPlayer.marker.classList.toggle("is-in-portal", hidden);
+        this.syncPlayerOverheadHud(hostPlayer.hpBarHolder, hostPlayer.energyHud, focusActor);
+        if (hostPlayer.metaBadgeHolder) {
+            const shortClass = this.getPlayerShortClassLabel(focusActor);
+            const charLevel = focusActor.charLevel || 1;
+            const tierSuffix = evoTier >= 2 ? ` • E${evoTier}` : "";
+            const badgeKey = `${focusActor.id}_${shortClass}_${charLevel}_${evoTier}`;
+            if (hostPlayer.metaBadgeHolder.dataset.visualKey !== badgeKey) {
+                hostPlayer.metaBadgeHolder.dataset.visualKey = badgeKey;
+                Dom.clear(hostPlayer.metaBadgeHolder);
+                hostPlayer.metaBadgeHolder.appendChild(
+                    Dom.el("span", { className: "player-meta-pill" }, `${shortClass} Lv.${charLevel}${tierSuffix}`),
+                );
+            }
+        }
+        this.syncEvolutionReady(focusActor, hostPlayer.marker);
+    },
+
     renderWorld(player, timestamp = 0) {
         if (!this.isPlaying || !player.canvas.isConnected) return;
         const canvas = player.canvas;
@@ -2359,10 +4260,38 @@ const Game = {
         if (!width || !height) return;
         const delta = player.lastFrame ? Math.min((timestamp - player.lastFrame) / 1000, 0.05) : 0;
         player.lastFrame = timestamp;
-        this.updatePlayerBuffVfx(player);
-        this.updatePlayer(player, delta);
-        this.updateHints(player, delta);
-        if (player.id === "P1") this.updateEnemies(delta);
+        const isSoloPartnerView =
+            player.id === "P1" &&
+            this.gameMode === "endless" &&
+            Boolean(this.endlessSoloPartner) &&
+            Boolean(this.Players.P2) &&
+            (!this.Players.P2.canvas || !this.Players.P2.canvas.isConnected);
+        const focusActor = isSoloPartnerView ? this.getSoloPovPlayer() : player;
+        const companionActor = isSoloPartnerView ? this.getPartnerDisplayedPlayer(player) : null;
+        if (!this.isCinematicPaused) {
+            this.updatePlayerBuffVfx(focusActor, player.marker);
+            this.updatePlayer(player, delta);
+            if (isSoloPartnerView) {
+                this.updatePlayerBuffVfx(companionActor || this.Players.P2, player.partnerMarker);
+                this.updatePlayer(this.Players.P2, delta);
+            }
+            this.updateHints(focusActor, delta);
+            if (player.id === "P1") this.updateEnemies(delta);
+        }
+        if (isSoloPartnerView && focusActor !== player) {
+            this.syncViewportFocusMarker(player, focusActor);
+        } else if (player.marker && player.marker.dataset.focusVisualKey) {
+            player.marker.dataset.focusVisualKey = "";
+            player.marker.classList.remove("pov-partner-focus");
+            if (player.focusSpriteSlot) player.focusSpriteSlot.replaceChildren();
+            if (player.focusVfx && player.focusVfx.parentNode === player.marker) {
+                player.focusVfx.remove();
+            }
+            player.focusVfx = null;
+            player.focusVfxKey = "";
+            player.lastRenderedState = "";
+            this.syncPlayerMetaBadge(player);
+        }
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const targetW = Math.round(width * dpr);
         const targetH = Math.round(height * dpr);
@@ -2373,28 +4302,61 @@ const Game = {
         const context = player.context;
         context.setTransform(dpr, 0, 0, dpr, 0, 0);
         const cameraEase = this._reducedMotion ? 1 : 0.2;
-        player.camera.x += (player.x - player.camera.x) * cameraEase;
-        player.camera.y += (player.y - player.camera.y) * cameraEase;
+        const autoPanAvailable = this.gameMode === "endless" && this.endlessAutoUnlocked;
+        if (!autoPanAvailable || (player.cameraPanMaze && player.cameraPanMaze !== focusActor.maze)) {
+            player.cameraManuallyPositioned = false;
+            player.cameraPanMaze = null;
+            player.cameraPanPointer = null;
+            if (player.marker) {
+                player.marker.style.left = "50%";
+                player.marker.style.top = "50%";
+            }
+        }
+        if (!player.cameraManuallyPositioned) {
+            player.camera.x += (focusActor.x - player.camera.x) * cameraEase;
+            player.camera.y += (focusActor.y - player.camera.y) * cameraEase;
+        }
         const offsetX = player.camera.x - width / 2;
         const offsetY = player.camera.y - height / 2;
+        if (player.cameraManuallyPositioned && player.marker) {
+            player.marker.style.left = `${focusActor.x - offsetX}px`;
+            player.marker.style.top = `${focusActor.y - offsetY}px`;
+        }
         player.viewOffsetX = offsetX;
         player.viewOffsetY = offsetY;
         player.viewWidth = width;
         player.viewHeight = height;
+        if (focusActor !== player) {
+            focusActor.viewOffsetX = offsetX;
+            focusActor.viewOffsetY = offsetY;
+            focusActor.viewWidth = width;
+            focusActor.viewHeight = height;
+        }
         context.clearRect(0, 0, width, height);
         this.drawParallax(context, width, height, offsetX, offsetY);
         context.save();
         context.translate(-offsetX, -offsetY);
-        this.drawWorldTiles(context, player, offsetX, offsetY, width, height);
-        this.drawWorldItems(context, player);
-        this.drawMerchantNpc(context, player);
-        this.drawSavePortal(context, player);
-        this.drawPortal(context, player);
-        this.drawSkillTelegraphs(context, player);
-        this.drawEnemies(context, player);
-        this.drawProjectiles(context, player);
-        this.drawCombatPopups(context, player);
+        this.drawWorldTiles(context, focusActor, offsetX, offsetY, width, height);
+        this.drawWorldItems(context, focusActor);
+        this.drawMerchantNpc(context, { ...focusActor, isCpu: false });
+        this.drawSavePortal(context, focusActor);
+        this.drawPortal(context, focusActor);
+        this.drawSkillTelegraphs(context, focusActor);
+        this.drawEnemies(context, focusActor);
+        this.drawProjectiles(context, focusActor);
+        this.drawCombatPopups(context, focusActor);
         context.restore();
+        if (this.gameMode === "endless" && typeof this.syncMerchantBubblePosition === "function") {
+            if (isSoloPartnerView) {
+                this.syncMerchantBubblePosition({
+                    ...focusActor,
+                    merchantButton: player.merchantButton,
+                    isShopOpen: player.isShopOpen,
+                });
+            } else if (!player.isCpu) {
+                this.syncMerchantBubblePosition(player);
+            }
+        }
         if (this.coopMode) {
             this.updatePartnerMarker(player, offsetX, offsetY, { width, height });
         }
@@ -2409,9 +4371,428 @@ const Game = {
         marker.classList.toggle("buff-glow-haste", Boolean(player.activeBuffs && (player.activeBuffs.atkSpeedUntil > now || player.activeBuffs.skillCooldownUntil > now)));
         marker.classList.toggle("buff-glow-neutral", Boolean(player.activeBuffs && player.activeBuffs.neutralizeCounterUntil > now));
         marker.classList.toggle("skill-reflect-active", Boolean(player.reflectUntil && player.reflectUntil > now));
+        marker.classList.toggle("skill-barrier-active", Boolean((player.barrierHp || 0) > 0 && (player.barrierUntil || 0) > now));
+    },
+
+    computeCombatDamage(rawAtk, rawDef, multiplier = 1, minRatio = 0.24, floorMin = 1) {
+        const effectiveAtk = Math.max(1, Number(rawAtk) || 1);
+        const effectiveDef = Math.max(0, Number(rawDef) || 0);
+        const penFloor = Math.max(floorMin, Math.round(effectiveAtk * minRatio));
+        const baseDamage = Math.max(penFloor, effectiveAtk - effectiveDef);
+        return Math.max(floorMin, Math.round(baseDamage * (multiplier || 1)));
+    },
+
+    getTileElevation(maze, tx, ty) {
+        if (!maze || !maze.elevation || !maze.gridSize) return 0;
+        const size = maze.gridSize;
+        if (tx < 0 || tx >= size || ty < 0 || ty >= size) return 0;
+        const idx = ty * size + tx;
+        return Number(maze.elevation[idx]) || 0;
+    },
+
+    canStepBetweenTiles(maze, fromTx, fromTy, toTx, toTy) {
+        if (!maze || !maze.elevation || !maze.gridSize) return true;
+        const size = maze.gridSize;
+        if (fromTx < 0 || fromTx >= size || fromTy < 0 || fromTy >= size) return true;
+        if (toTx < 0 || toTx >= size || toTy < 0 || toTy >= size) return false;
+        if (fromTx === toTx && fromTy === toTy) return true;
+        const fromIdx = fromTy * size + fromTx;
+        const toIdx = toTy * size + toTx;
+        const e1 = Number(maze.elevation[fromIdx]) || 0;
+        const e2 = Number(maze.elevation[toIdx]) || 0;
+        if (e1 === e2) return true;
+        const t1 = maze.tiles ? maze.tiles[fromIdx] : null;
+        const t2 = maze.tiles ? maze.tiles[toIdx] : null;
+        if ((t1 && t1.type === "ramp") || (t2 && t2.type === "ramp")) return true;
+        if (fromTx !== toTx && fromTy !== toTy) {
+            const c1Idx = fromTy * size + toTx;
+            const c2Idx = toTy * size + fromTx;
+            const c1 = maze.tiles ? maze.tiles[c1Idx] : null;
+            const c2 = maze.tiles ? maze.tiles[c2Idx] : null;
+            const w1 = !maze.walkable || Boolean(maze.walkable[c1Idx]);
+            const w2 = !maze.walkable || Boolean(maze.walkable[c2Idx]);
+            if ((w1 && c1 && c1.type === "ramp") || (w2 && c2 && c2.type === "ramp")) {
+                return true;
+            }
+        }
+        return false;
+    },
+
+    getHighGroundCombatBonus(maze, attacker, defender) {
+        if (!maze || !maze.elevation || !attacker || !defender) {
+            return { hasHighGround: false, atkMultiplier: 1, reachBonus: 0 };
+        }
+        if (attacker.flying || defender.flying) {
+            return { hasHighGround: false, atkMultiplier: 1, reachBonus: 0 };
+        }
+        const attTx = Math.floor((attacker.x || 0) / 42);
+        const attTy = Math.floor((attacker.y || 0) / 42);
+        const defTx = Math.floor((defender.x || 0) / 42);
+        const defTy = Math.floor((defender.y || 0) / 42);
+        const attElev = this.getTileElevation(maze, attTx, attTy);
+        const defElev = this.getTileElevation(maze, defTx, defTy);
+        if (attElev > defElev) {
+            return { hasHighGround: true, atkMultiplier: 1.1, reachBonus: 0 };
+        }
+        return { hasHighGround: false, atkMultiplier: 1, reachBonus: 0 };
+    },
+
+    isTileNearElevationEdge(maze, tx, ty) {
+        if (!maze || !maze.elevation || !maze.gridSize) return false;
+        const size = maze.gridSize;
+        if (tx < 0 || tx >= size || ty < 0 || ty >= size) return false;
+        const baseIdx = ty * size + tx;
+        const baseTile = maze.tiles ? maze.tiles[baseIdx] : null;
+        if (baseTile && baseTile.type === "ramp") return true;
+        const baseElev = Number(maze.elevation[baseIdx]) || 0;
+        for (let dy = -1; dy <= 1; dy += 1) {
+            for (let dx = -1; dx <= 1; dx += 1) {
+                if (dx === 0 && dy === 0) continue;
+                const nx = tx + dx;
+                const ny = ty + dy;
+                if (nx < 0 || nx >= size || ny < 0 || ny >= size) continue;
+                const nIdx = ny * size + nx;
+                const nTile = maze.tiles ? maze.tiles[nIdx] : null;
+                if (nTile && nTile.type === "ramp") return true;
+                if ((Number(maze.elevation[nIdx]) || 0) !== baseElev) return true;
+            }
+        }
+        return false;
+    },
+
+    canMeleeAcrossElevation(maze, attacker, target) {
+        if (!maze || !maze.elevation || !maze.gridSize || !attacker || !target) return true;
+        if (attacker.flying || target.flying) return true;
+        const size = maze.gridSize;
+        const aTx = Math.max(0, Math.min(size - 1, Math.floor((attacker.x || 0) / 42)));
+        const aTy = Math.max(0, Math.min(size - 1, Math.floor((attacker.y || 0) / 42)));
+        const tTx = Math.max(0, Math.min(size - 1, Math.floor((target.x || 0) / 42)));
+        const tTy = Math.max(0, Math.min(size - 1, Math.floor((target.y || 0) / 42)));
+        const aElev = this.getTileElevation(maze, aTx, aTy);
+        const tElev = this.getTileElevation(maze, tTx, tTy);
+        if (aElev === tElev) return true;
+        const aTile = maze.tiles ? maze.tiles[aTy * size + aTx] : null;
+        const tTile = maze.tiles ? maze.tiles[tTy * size + tTx] : null;
+        if ((aTile && aTile.type === "ramp") || (tTile && tTile.type === "ramp")) return true;
+        return false;
+    },
+
+    evaluateProjectileCliffShot(maze, x1, y1, x2, y2, maxRange = 360, options = {}) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxRange) {
+            return { canHit: false, effectiveMaxRange: maxRange, firstCliffDist: null, reason: "out_of_range" };
+        }
+        const allowOverWater = options.allowOverWater !== undefined ? Boolean(options.allowOverWater) : true;
+        const clearance = options.clearanceRadius !== undefined ? Number(options.clearanceRadius) : 6;
+        if (maze && !this.hasLineOfSight(maze, x1, y1, x2, y2, allowOverWater, clearance)) {
+            return { canHit: false, effectiveMaxRange: 0, firstCliffDist: null, reason: "wall_blocked" };
+        }
+        if (!maze || !maze.elevation || !maze.gridSize || options.isFlying) {
+            return { canHit: true, effectiveMaxRange: maxRange, firstCliffDist: null, reason: "ok" };
+        }
+        const size = maze.gridSize;
+        const sTx = Math.max(0, Math.min(size - 1, Math.floor(x1 / 42)));
+        const sTy = Math.max(0, Math.min(size - 1, Math.floor(y1 / 42)));
+        const tTx = Math.max(0, Math.min(size - 1, Math.floor(x2 / 42)));
+        const tTy = Math.max(0, Math.min(size - 1, Math.floor(y2 / 42)));
+        const startElev = this.getTileElevation(maze, sTx, sTy);
+        const targetElev = this.getTileElevation(maze, tTx, tTy);
+        const startTile = maze.tiles ? maze.tiles[sTy * size + sTx] : null;
+        const startIsRamp = Boolean(startTile && startTile.type === "ramp");
+
+        if (options.groundHugging) {
+            if (!this.canMeleeAcrossElevation(maze, { x: x1, y: y1 }, { x: x2, y: y2 })) {
+                return { canHit: false, effectiveMaxRange: 0, firstCliffDist: 0, reason: "cliff_ground_blocked" };
+            }
+            if (dist > 2) {
+                const steps = Math.max(1, Math.ceil(dist / 8));
+                let prevTx = sTx;
+                let prevTy = sTy;
+                for (let i = 1; i <= steps; i += 1) {
+                    const ratio = i / steps;
+                    const curDist = dist * ratio;
+                    const cx = Math.max(0, Math.min(size - 1, Math.floor((x1 + dx * ratio) / 42)));
+                    const cy = Math.max(0, Math.min(size - 1, Math.floor((y1 + dy * ratio) / 42)));
+                    if (!this.canStepBetweenTiles(maze, prevTx, prevTy, cx, cy)) {
+                        return {
+                            canHit: false,
+                            effectiveMaxRange: curDist,
+                            firstCliffDist: curDist,
+                            reason: "cliff_ground_blocked",
+                        };
+                    }
+                    prevTx = cx;
+                    prevTy = cy;
+                }
+            }
+            return { canHit: true, effectiveMaxRange: maxRange, firstCliffDist: null, reason: "ok" };
+        }
+
+        // Downhill from top of hill/cliff: normal full range (Requirement 2b.2)
+        if (startElev > targetElev) {
+            return { canHit: true, effectiveMaxRange: maxRange, firstCliffDist: null, reason: "ok" };
+        }
+
+        // Raymarch in 6px increments to detect cliff wall or intermediate hill occlusion
+        if (dist <= 2) {
+            return { canHit: true, effectiveMaxRange: maxRange, firstCliffDist: null, reason: "ok" };
+        }
+        const stepSize = 6;
+        const steps = Math.max(1, Math.ceil(dist / stepSize));
+        let firstCliffDist = null;
+        for (let i = 1; i <= steps; i += 1) {
+            const curDist = Math.min(dist, i * stepSize);
+            const ratio = curDist / dist;
+            const px = x1 + dx * ratio;
+            const py = y1 + dy * ratio;
+            const cx = Math.max(0, Math.min(size - 1, Math.floor(px / 42)));
+            const cy = Math.max(0, Math.min(size - 1, Math.floor(py / 42)));
+            const cElev = this.getTileElevation(maze, cx, cy);
+            if (cElev > startElev) {
+                if (firstCliffDist === null) {
+                    firstCliffDist = curDist;
+                }
+            } else if (firstCliffDist !== null && cElev <= startElev) {
+                // Intermediate hill blocks low-ground shot across to the far side of the hill
+                return {
+                    canHit: false,
+                    effectiveMaxRange: firstCliffDist,
+                    firstCliffDist,
+                    reason: "cliff_occluded",
+                };
+            }
+        }
+
+        // Uphill from below hill/cliff: geometric penetration curve (Requirement 2b.1)
+        if (startElev < targetElev && !startIsRamp && firstCliffDist !== null) {
+            const maxHillPenetration = 32 + Math.max(0, firstCliffDist - 24) * 1.1;
+            const effectiveMaxRange = Math.min(maxRange, firstCliffDist + maxHillPenetration);
+            if (dist > effectiveMaxRange) {
+                return {
+                    canHit: false,
+                    effectiveMaxRange,
+                    firstCliffDist,
+                    reason: "cliff_steep",
+                };
+            }
+            return { canHit: true, effectiveMaxRange, firstCliffDist, reason: "ok" };
+        }
+
+        return { canHit: true, effectiveMaxRange: maxRange, firstCliffDist, reason: "ok" };
+    },
+
+    findUphillShotBackoffTile(maze, actor, target, maxRange = 360, options = {}) {
+        if (!maze || !maze.elevation || !maze.gridSize || !actor || !target) return null;
+        const size = maze.gridSize;
+        const ax = Math.max(0, Math.min(size - 1, Math.floor((actor.x || 0) / 42)));
+        const ay = Math.max(0, Math.min(size - 1, Math.floor((actor.y || 0) / 42)));
+        const tx = Math.max(0, Math.min(size - 1, Math.floor((target.x || 0) / 42)));
+        const ty = Math.max(0, Math.min(size - 1, Math.floor((target.y || 0) / 42)));
+        const aElev = this.getTileElevation(maze, ax, ay);
+        const tElev = this.getTileElevation(maze, tx, ty);
+        if (tElev <= aElev) return null;
+
+        const minRange = Number(options.minRange) || 0;
+        const awayDx = (actor.x || 0) - (target.x || 0);
+        const awayDy = (actor.y || 0) - (target.y || 0);
+        const awayLen = Math.hypot(awayDx, awayDy) || 1;
+        const ux = awayDx / awayLen;
+        const uy = awayDy / awayLen;
+
+        const canStepTile = (fromX, fromY, toX, toY) => {
+            if (toX <= 0 || toX >= size - 1 || toY <= 0 || toY >= size - 1) return false;
+            if (this.getTileElevation(maze, toX, toY) !== aElev) return false;
+            if (!this.isTilePassableForBot(maze, toX, toY)) return false;
+            return this.canStepBetweenTiles(maze, fromX, fromY, toX, toY);
+        };
+
+        const cardinals = [
+            { dx: 1, dy: 0 },
+            { dx: -1, dy: 0 },
+            { dx: 0, dy: 1 },
+            { dx: 0, dy: -1 },
+        ];
+        const reachableCandidates = [];
+        for (const d1 of cardinals) {
+            const n1x = ax + d1.dx;
+            const n1y = ay + d1.dy;
+            if (!canStepTile(ax, ay, n1x, n1y)) continue;
+            reachableCandidates.push({ x: n1x, y: n1y, steps: 1 });
+            for (const d2 of cardinals) {
+                const n2x = n1x + d2.dx;
+                const n2y = n1y + d2.dy;
+                if (n2x === ax && n2y === ay) continue;
+                if (!canStepTile(n1x, n1y, n2x, n2y)) continue;
+                if (!reachableCandidates.some(c => c.x === n2x && c.y === n2y)) {
+                    reachableCandidates.push({ x: n2x, y: n2y, steps: 2 });
+                }
+            }
+        }
+
+        let best = null;
+        let bestScore = -Infinity;
+        for (const cand of reachableCandidates) {
+            const cx = (cand.x + 0.5) * 42;
+            const cy = (cand.y + 0.5) * 42;
+            const distToTarget = Math.hypot(target.x - cx, target.y - cy);
+            if (distToTarget < minRange || distToTarget > maxRange) continue;
+            const shot = this.evaluateProjectileCliffShot(maze, cx, cy, target.x, target.y, maxRange, options);
+            if (!shot || !shot.canHit) continue;
+            const backoffAlign = ((cx - actor.x) * ux + (cy - actor.y) * uy) / 42;
+            const score = backoffAlign * 18 - cand.steps * 6;
+            if (score > bestScore) {
+                bestScore = score;
+                best = { x: cand.x, y: cand.y, tx: cand.x, ty: cand.y };
+            }
+        }
+        return best;
+    },
+
+    findReachableAquaticCells(maze) {
+        if (!maze || !maze.tiles || !maze.gridSize) return [];
+        const size = maze.gridSize;
+        const aquaticCells = [];
+        for (let y = 1; y < size - 1; y += 1) {
+            for (let x = 1; x < size - 1; x += 1) {
+                const idx = y * size + x;
+                const tile = maze.tiles[idx];
+                if (!tile || (tile.type !== "river" && tile.type !== "river-branch")) continue;
+                const nearDry = [
+                    [x + 1, y],
+                    [x - 1, y],
+                    [x, y + 1],
+                    [x, y - 1],
+                    [x + 2, y],
+                    [x - 2, y],
+                    [x, y + 2],
+                    [x, y - 2],
+                ].some(([nx, ny]) => {
+                    if (nx <= 0 || nx >= size - 1 || ny <= 0 || ny >= size - 1) return false;
+                    const nIdx = ny * size + nx;
+                    if (!maze.walkable || !maze.walkable[nIdx]) return false;
+                    const nTile = maze.tiles[nIdx];
+                    if (!nTile || nTile.solid) return false;
+                    return !maze.reachableMask || Boolean(maze.reachableMask[nIdx]);
+                });
+                if (nearDry) {
+                    aquaticCells.push({ x, y, idx });
+                }
+            }
+        }
+        return aquaticCells;
+    },
+
+    isTileWater(maze, x, y) {
+        if (!maze || !maze.tiles || !maze.gridSize) return false;
+        const tx = Math.max(0, Math.min(maze.gridSize - 1, Math.floor(x / 42)));
+        const ty = Math.max(0, Math.min(maze.gridSize - 1, Math.floor(y / 42)));
+        const tile = maze.tiles[ty * maze.gridSize + tx];
+        return Boolean(tile && (tile.type === "river" || tile.type === "river-branch") && tile.type !== "bridge");
+    },
+
+    getEnemyTerrainSpeedMult(enemy, maze) {
+        if (!enemy || !enemy.amphibious || !maze) return 1;
+        return this.isTileWater(maze, enemy.x, enemy.y) ? 1.1 : 0.9;
+    },
+
+    isTileAmphibiousPassable(maze, tx, ty) {
+        if (!maze || !maze.gridSize) return false;
+        const size = maze.gridSize;
+        if (tx < 0 || tx >= size || ty < 0 || ty >= size) return false;
+        const idx = ty * size + tx;
+        const tSpec = maze.tiles ? maze.tiles[idx] : null;
+        if (!tSpec || tSpec.outside || tSpec.type === "void") return false;
+        if (tSpec.type === "ramp") return false;
+        if (maze.elevation && (Number(maze.elevation[idx]) || 0) > 0) return false;
+        if (tSpec.type === "river" || tSpec.type === "river-branch" || tSpec.type === "bridge") {
+            return true;
+        }
+        if (maze.walkable && !maze.walkable[idx]) return false;
+        if (tSpec.solid) return false;
+        return true;
+    },
+
+    canEnemyOccupy(maze, x, y, enemy, fromX = null, fromY = null) {
+        if (!enemy) return this.canOccupy(maze, x, y, fromX, fromY);
+        if (!maze || !maze.tiles || !maze.gridSize) return true;
+        const size = maze.gridSize;
+        const radius = enemy.isBoss ? 14 : enemy.isMiniBoss ? 13 : 11;
+        const worldLimit = size * 42;
+        if (x - radius < 0 || x + radius > worldLimit || y - radius < 0 || y + radius > worldLimit) {
+            return false;
+        }
+        if (enemy.amphibious) {
+            const centerTx = Math.floor(x / 42);
+            const centerTy = Math.floor(y / 42);
+            if (!this.isTileAmphibiousPassable(maze, centerTx, centerTy)) {
+                return false;
+            }
+            const cornerRadius = radius * 0.65;
+            const corners = [
+                [x - cornerRadius, y - cornerRadius],
+                [x + cornerRadius, y - cornerRadius],
+                [x - cornerRadius, y + cornerRadius],
+                [x + cornerRadius, y + cornerRadius],
+            ];
+            for (const [cx, cy] of corners) {
+                const tx = Math.floor(cx / 42);
+                const ty = Math.floor(cy / 42);
+                if (!this.isTileAmphibiousPassable(maze, tx, ty)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (enemy.aquatic) {
+            const centerTx = Math.floor(x / 42);
+            const centerTy = Math.floor(y / 42);
+            if (centerTx < 0 || centerTx >= size || centerTy < 0 || centerTy >= size) return false;
+            const cTile = maze.tiles[centerTy * size + centerTx];
+            if (!cTile || (cTile.type !== "river" && cTile.type !== "river-branch") || cTile.type === "bridge") {
+                return false;
+            }
+            const corners = [
+                [x - radius * 0.65, y - radius * 0.65],
+                [x + radius * 0.65, y - radius * 0.65],
+                [x - radius * 0.65, y + radius * 0.65],
+                [x + radius * 0.65, y + radius * 0.65],
+            ];
+            for (const [cx, cy] of corners) {
+                const tx = Math.floor(cx / 42);
+                const ty = Math.floor(cy / 42);
+                if (tx < 0 || tx >= size || ty < 0 || ty >= size) return false;
+                const t = maze.tiles[ty * size + tx];
+                if (!t || (t.type !== "river" && t.type !== "river-branch")) return false;
+            }
+            return true;
+        }
+        if (enemy.flying) {
+            const corners = [
+                [x - radius * 0.72, y - radius * 0.72],
+                [x + radius * 0.72, y - radius * 0.72],
+                [x - radius * 0.72, y + radius * 0.72],
+                [x + radius * 0.72, y + radius * 0.72],
+            ];
+            for (const [cx, cy] of corners) {
+                const tx = Math.floor(cx / 42);
+                const ty = Math.floor(cy / 42);
+                if (tx < 0 || tx >= size || ty < 0 || ty >= size) return false;
+                const t = maze.tiles[ty * size + tx];
+                if (!t || t.outside || t.type === "void") return false;
+                if (t.solid && t.category === "b") return false;
+            }
+            return true;
+        }
+        return this.canOccupy(maze, x, y, fromX, fromY);
     },
 
     getCombatMatchup(player, enemy, isEnemyAttack = false) {
+        const combatMaze = (player && player.maze) || (enemy && enemy.maze) || this.sharedMaze || null;
+        const highGround = isEnemyAttack
+            ? this.getHighGroundCombatBonus(combatMaze, enemy, player)
+            : this.getHighGroundCombatBonus(combatMaze, player, enemy);
         if (
             this.gameMode !== "endless" ||
             !player ||
@@ -2422,9 +4803,14 @@ const Game = {
             typeof GameData === "undefined" ||
             typeof GameData.getCounterTypeMatchup !== "function"
         ) {
-            return { multiplier: 1, relation: "neutral", label: "Normal" };
+            return {
+                multiplier: highGround.atkMultiplier,
+                relation: "neutral",
+                label: highGround.hasHighGround ? "Normal (Dataran Tinggi)" : "Normal",
+                highGround: highGround.hasHighGround,
+            };
         }
-        const matchup = isEnemyAttack
+        let matchup = isEnemyAttack
             ? GameData.getCounterTypeMatchup(enemy.type, player.weaponClass, {
                   isBoss: Boolean(enemy.isBoss),
                   isEnemyAttack: true,
@@ -2436,11 +4822,17 @@ const Game = {
         const now = performance.now();
         if (player.activeBuffs && player.activeBuffs.neutralizeCounterUntil > now) {
             if (!isEnemyAttack && matchup.multiplier < 1) {
-                return { multiplier: 1, relation: "neutral", label: "Netral (Jimat)" };
+                matchup = { multiplier: 1, relation: "neutral", label: "Netral (Jimat)" };
+            } else if (isEnemyAttack && matchup.multiplier > 1) {
+                matchup = { multiplier: 1, relation: "neutral", label: "Netral (Jimat)" };
             }
-            if (isEnemyAttack && matchup.multiplier > 1) {
-                return { multiplier: 1, relation: "neutral", label: "Netral (Jimat)" };
-            }
+        }
+        if (highGround.hasHighGround) {
+            return {
+                ...matchup,
+                multiplier: Math.round((matchup.multiplier || 1) * highGround.atkMultiplier * 100) / 100,
+                highGround: true,
+            };
         }
         return matchup;
     },
@@ -2514,12 +4906,21 @@ const Game = {
     },
 
     updatePlayer(player, delta) {
-        if (!delta || player.depleted || player.transitioning || player.isDowned) return;
+        if (!delta || player.depleted || player.transitioning || player.enteredPortal || player.isDowned || this.isCinematicPaused) return;
+        const isAutoMode =
+            !player.isCpu &&
+            this.gameMode === "endless" &&
+            this.endlessAutoUnlocked &&
+            player.autoStrategy &&
+            player.autoStrategy !== "manual";
         if (player.isCpu) {
             this.updateCpuPlayer(player, delta);
+        } else if (isAutoMode && typeof this.updateAutoStrategyPlayer === "function") {
+            this.updateAutoStrategyPlayer(player, delta);
         }
         if (
             this.controlMode === "touch" &&
+            !isAutoMode &&
             player.touchMovePointerId != null &&
             player.lastTouchPos &&
             player.marker &&
@@ -2543,8 +4944,9 @@ const Game = {
                 player.input = { x: 0, y: 0 };
             }
         }
-        const keyX = Number(player.keys.has("RIGHT")) - Number(player.keys.has("LEFT"));
-        const keyY = Number(player.keys.has("DOWN")) - Number(player.keys.has("UP"));
+        const botSteering = (player.isCpu || isAutoMode) && player._botSteerActive;
+        const keyX = botSteering ? 0 : Number(player.keys.has("RIGHT")) - Number(player.keys.has("LEFT"));
+        const keyY = botSteering ? 0 : Number(player.keys.has("DOWN")) - Number(player.keys.has("UP"));
         let inputX = player.input.x + keyX;
         let inputY = player.input.y + keyY;
         const nowTime = performance.now();
@@ -2613,6 +5015,7 @@ const Game = {
                 speedMult *= 0.78;
             }
             speedMult *= this.getActiveBuffMultiplier(player, "speed");
+            speedMult *= 1 + (player.evoSpeedBonus || 0);
             speedMult *= 1 + ((player.bonusStats && player.bonusStats.speed) || 0);
             if (player.skillSpeedBoostUntil > nowTime) {
                 speedMult *= 1.35;
@@ -2620,8 +5023,28 @@ const Game = {
             const distance = 105 * delta * speedMult;
             const nextX = x + inputX * distance;
             const nextY = y + inputY * distance;
-            if (this.canOccupy(player.maze, nextX, y)) x = nextX;
-            if (this.canOccupy(player.maze, x, nextY)) y = nextY;
+            const startPX = x;
+            const startPY = y;
+            if (this.canOccupy(player.maze, nextX, y, x, y)) x = nextX;
+            if (this.canOccupy(player.maze, x, nextY, x, y)) y = nextY;
+            // Corner-center sliding: assist slipping cleanly around 42px tile corners instead of catching on edges
+            if (Math.hypot(x - startPX, y - startPY) < distance * 0.35 && distance > 0.05) {
+                const tileCenterX = (Math.floor(x / 42) + 0.5) * 42;
+                const tileCenterY = (Math.floor(y / 42) + 0.5) * 42;
+                if (Math.abs(inputX) >= Math.abs(inputY) && Math.abs(x - startPX) < distance * 0.25) {
+                    const offY = tileCenterY - y;
+                    if (Math.abs(offY) > 1.2) {
+                        const nudgeY = y + Math.sign(offY) * Math.min(Math.abs(offY), distance * 0.95);
+                        if (this.canOccupy(player.maze, x, nudgeY, x, y)) y = nudgeY;
+                    }
+                } else if (Math.abs(y - startPY) < distance * 0.25) {
+                    const offX = tileCenterX - x;
+                    if (Math.abs(offX) > 1.2) {
+                        const nudgeX = x + Math.sign(offX) * Math.min(Math.abs(offX), distance * 0.95);
+                        if (this.canOccupy(player.maze, nudgeX, y, x, y)) x = nudgeX;
+                    }
+                }
+            }
         }
         const moved = Math.hypot(x - player.x, y - player.y) > 0.01;
         player.x = x;
@@ -2632,7 +5055,12 @@ const Game = {
             const autoRange = moved
                 ? Math.max(68, Math.min(strikeSpec.engageRange, strikeSpec.maxForward + 18))
                 : strikeSpec.engageRange;
-            const aimTarget = this.findAutoAimTarget(player, autoRange, 0);
+            const aimTarget = this.findAutoAimTarget(
+                player,
+                autoRange,
+                0,
+                player.weaponClass === "archer" || player.weaponClass === "mage-staff",
+            );
             if (aimTarget) {
                 this.orientPlayerToward(player, aimTarget.x, aimTarget.y);
             }
@@ -2642,38 +5070,56 @@ const Game = {
             efficiency *= 0.65;
         }
         player.energy = Math.max(0, player.energy - (moved ? 2 : 0.2) * delta * efficiency);
+        player.isMoving = moved;
         if (player.lastMovedState !== moved) {
             player.lastMovedState = moved;
-            player.marker.classList.toggle("is-moving", moved);
+            if (player.marker) {
+                player.marker.classList.toggle("is-moving", moved);
+            }
         }
 
+        const canPaintOwnMarker = Boolean(
+            player.marker &&
+                (!this.endlessSoloPartner || player.id !== "P1" || this.getSoloPovPlayer() === player),
+        );
         if (player.isAttacking) {
             player.attackAnimTimer = (player.attackAnimTimer || 0) + delta;
             const attackFrame = Math.min(3, Math.floor((player.attackAnimTimer / 0.32) * 4));
             if (attackFrame !== player.lastRenderedAttackFrame) {
                 player.lastRenderedAttackFrame = attackFrame;
-                const backpack = this.getBackpackTier();
-                Dom.clear(player.marker);
-                player.marker.appendChild(
-                    Sprites.catKnight(
-                        player.color,
-                        "attack",
-                        38,
-                        player.attackFacing || player.facing,
-                        backpack,
-                        attackFrame,
-                        player.weaponClass,
-                    ),
-                );
-                if (!player.attackBlocked) {
-                    player.marker.appendChild(Sprites.weaponAttackVfx(player.weaponClass, player.attackFacing || player.facing, 38));
+                if (canPaintOwnMarker) {
+                    const backpack = this.getBackpackTier();
+                    const evoTier = player.evoTier || (player.evolved ? 1 : 0);
+                    Dom.clear(player.marker);
+                    player.marker.appendChild(
+                        Sprites.catKnight(
+                            player.color,
+                            "attack",
+                            38,
+                            player.attackFacing || player.facing,
+                            backpack,
+                            attackFrame,
+                            player.weaponClass,
+                            evoTier || 1,
+                        ),
+                    );
+                    if (!player.attackBlocked) {
+                        player.marker.appendChild(
+                            Sprites.weaponAttackVfx(
+                                player.weaponClass,
+                                player.attackFacing || player.facing,
+                                38,
+                                player.attackStrikeDist || 42,
+                            ),
+                        );
+                    }
+                    this.reattachPlayerMarkerChildren(player);
                 }
-                if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
-                if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
             }
         } else {
             const state = moved ? "walk" : "idle";
             const backpack = this.getBackpackTier();
+            const evoTier = player.evoTier || (player.evolved ? 1 : 0);
             player.animTimer = (player.animTimer || 0) + delta;
             const fps = moved ? 8 : 2.5;
             const frameIndex = Math.floor(player.animTimer * fps) % 4;
@@ -2683,19 +5129,31 @@ const Game = {
                 state !== player.lastRenderedState ||
                 backpack !== player.lastRenderedBackpack ||
                 frameIndex !== player.lastRenderedFrame ||
-                player.weaponClass !== player.lastRenderedWeaponClass
+                player.weaponClass !== player.lastRenderedWeaponClass ||
+                evoTier !== player.lastRenderedEvoTier
             ) {
                 player.lastRenderedFacing = player.facing;
                 player.lastRenderedState = state;
                 player.lastRenderedBackpack = backpack;
                 player.lastRenderedFrame = frameIndex;
                 player.lastRenderedWeaponClass = player.weaponClass;
-                Dom.clear(player.marker);
-                player.marker.appendChild(
-                    Sprites.catKnight(player.color, state, 38, player.facing, backpack, frameIndex, player.weaponClass),
-                );
-                if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
-                if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
+                player.lastRenderedEvoTier = evoTier;
+                if (canPaintOwnMarker) {
+                    Dom.clear(player.marker);
+                    player.marker.appendChild(
+                        Sprites.catKnight(
+                            player.color,
+                            state,
+                            38,
+                            player.facing,
+                            backpack,
+                            frameIndex,
+                            player.weaponClass,
+                            evoTier || 1,
+                        ),
+                    );
+                    this.reattachPlayerMarkerChildren(player);
+                }
             }
         }
 
@@ -2810,7 +5268,7 @@ const Game = {
 
     attackSword(owner) {
         const player = this.Players[owner];
-        if (!player || !this.isPlaying || player.depleted || player.isDowned || player.isAttacking || player.isBagOpen || player.isStatusOpen || player.isShopOpen)
+        if (!player || !this.isPlaying || player.depleted || player.isDowned || player.enteredPortal || player.transitioning || player.isAttacking || player.isBagOpen || player.isStatusOpen || player.isShopOpen)
             return;
         const now = performance.now();
 
@@ -2825,13 +5283,23 @@ const Game = {
             return;
         }
 
-        const strikeSpec = this.getWeaponStrikeSpec(player.weaponClass);
-        const isArcher = player.weaponClass === "archer";
+        const weaponClass = player.weaponClass;
+        const evoTier = player.evolved ? Math.max(1, player.evoTier || 1) : 0;
+        const strikeSpec = this.getWeaponStrikeSpec(player.weaponClass, evoTier);
+        const isArcher = weaponClass === "archer";
+        const isMageStaff = weaponClass === "mage-staff";
+        const isScytheBlade = weaponClass === "scythe-blade";
+        const isHammerGuardian = weaponClass === "hammer-guardian";
+        const isRangedShooter = isArcher || isMageStaff;
+        const isDualSword = weaponClass === "dual-sword";
+        const isShieldSword = weaponClass === "shield-sword";
+        const isGreatSword = weaponClass === "great-sword";
+        const isSpearSword = weaponClass === "spear-sword";
         const autoAimTarget = this.findAutoAimTarget(
             player,
             strikeSpec.maxForward,
             Math.max(0, strikeSpec.minForward),
-            isArcher,
+            isRangedShooter,
         );
         if (autoAimTarget) {
             this.orientPlayerToward(player, autoAimTarget.x, autoAimTarget.y);
@@ -2851,16 +5319,17 @@ const Game = {
         const px = player.x;
         const py = player.y;
 
-        // Attack duration based on weapon class + permanent & buff attack speed
-        let attackDuration = 320;
-        if (player.weaponClass === "dual-sword") attackDuration = 190;
-        else if (player.weaponClass === "great-sword") attackDuration = 440;
-        else if (player.weaponClass === "spear-sword") attackDuration = 410;
-        else if (isArcher) attackDuration = 320;
+        // Attack duration synced directly to single source of truth in GameData.PLAYER_EVOLUTIONS + atkSpeed
+        const evoSpec =
+            typeof GameData !== "undefined" && GameData.PLAYER_EVOLUTIONS && weaponClass
+                ? GameData.PLAYER_EVOLUTIONS[weaponClass]
+                : null;
+        let attackDuration = (evoSpec && evoSpec.attackCooldown) || 320;
 
-        const permAtkSpeed = (player.bonusStats && player.bonusStats.atkSpeed) || 0;
+        const baseAtkSpdMult = player.baseAtkSpeed || 1 + (player.evoAtkSpeedBonus || 0);
+        const itemAtkSpeed = (player.bonusStats && player.bonusStats.atkSpeed) || 0;
         const timedAtkSpeed = this.getActiveBuffMultiplier(player, "atkSpeed", now);
-        const totalAtkSpeedMult = Math.max(1, (1 + permAtkSpeed) * timedAtkSpeed);
+        const totalAtkSpeedMult = Math.max(1, (baseAtkSpdMult + itemAtkSpeed) * timedAtkSpeed);
         attackDuration = Math.max(95, Math.round(attackDuration / totalAtkSpeedMult));
 
         if (player.slowAttackUntil > now) {
@@ -2871,15 +5340,15 @@ const Game = {
         const { minForward, maxForward, maxLateral } = strikeSpec;
 
         // Wall check
-        const wallCheckDist = isArcher ? 20 : 14;
-        const immediateWall = isArcher
+        const wallCheckDist = isRangedShooter ? 20 : 14;
+        const immediateWall = isRangedShooter
             ? !this.isProjectileTilePassable(player.maze, px + dx * wallCheckDist, py + dy * wallCheckDist)
-            : !this.canOccupy(player.maze, px + dx * wallCheckDist, py + dy * wallCheckDist);
+            : !this.canOccupy(player.maze, px + dx * wallCheckDist, py + dy * wallCheckDist, px, py);
 
         const hitEnemies = [];
         let closestHitDist = maxForward;
 
-        if (!isArcher) {
+        if (!isRangedShooter) {
             (this.getEnemies(player) || []).forEach(enemy => {
                 if (enemy.hp <= 0) return;
                 const ex = enemy.x;
@@ -2889,12 +5358,21 @@ const Game = {
 
                 const forwardDist = relX * dx + relY * dy;
                 const lateralDist = Math.abs(relX * -dy + relY * dx);
+                const highGround = this.getHighGroundCombatBonus(player.maze, player, enemy);
+                const bonusReach = (enemy.aquatic ? 14 : 0) + highGround.reachBonus;
+                const latBonus = enemy.aquatic ? 6 : 0;
+                const allowOverWaterLos = Boolean(enemy.aquatic || enemy.flying);
 
                 if (
-                    (forwardDist >= -6 && forwardDist <= 42 && !player.weaponClass && lateralDist <= 22) ||
-                    (forwardDist >= minForward && forwardDist <= maxForward && lateralDist <= maxLateral)
+                    (forwardDist >= -6 && forwardDist <= 42 + bonusReach && !weaponClass && lateralDist <= 22 + latBonus) ||
+                    (forwardDist >= minForward &&
+                        forwardDist <= maxForward + bonusReach &&
+                        lateralDist <= maxLateral + latBonus)
                 ) {
-                    if (this.hasLineOfSight(player.maze, px, py, ex, ey)) {
+                    if (
+                        this.canMeleeAcrossElevation(player.maze, player, enemy) &&
+                        this.hasLineOfSight(player.maze, px, py, ex, ey, allowOverWaterLos)
+                    ) {
                         hitEnemies.push({ enemy, forwardDist });
                         if (forwardDist > 0 && forwardDist < closestHitDist) {
                             closestHitDist = forwardDist;
@@ -2904,39 +5382,61 @@ const Game = {
             });
         }
 
-        const dynamicStrikeDist = isArcher
+        const defaultSwingReach = isSpearSword
+            ? maxForward
+            : isGreatSword || isScytheBlade
+              ? 36
+              : Math.min(38, maxForward);
+        const dynamicStrikeDist = isRangedShooter
             ? 24
-            : hitEnemies.length > 0
-              ? Math.max(14, Math.min(maxForward, closestHitDist))
-              : immediateWall
-                ? 14
-                : Math.min(38, maxForward);
-        const attackBlocked = hitEnemies.length === 0 && immediateWall && !isArcher;
+            : isSpearSword
+              ? immediateWall && hitEnemies.length === 0
+                  ? 24
+                  : maxForward
+              : hitEnemies.length > 0
+                ? Math.max(18, Math.min(maxForward + 26, closestHitDist))
+                : immediateWall
+                  ? 14
+                  : defaultSwingReach;
+        const attackBlocked = hitEnemies.length === 0 && immediateWall && !isRangedShooter;
         player.attackBlocked = attackBlocked;
+        player.attackStrikeDist = dynamicStrikeDist;
         player.attackAnimTimer = 0;
         player.lastRenderedAttackFrame = 0;
         player.attackUntil = now + attackDuration;
         AudioManager.playSwordSwing();
 
         const backpack = this.getBackpackTier();
-        Dom.clear(player.marker);
-        player.marker.appendChild(Sprites.catKnight(player.color, "attack", 38, player.attackFacing, backpack, 0, player.weaponClass));
-        if (!attackBlocked) {
-            player.marker.appendChild(Sprites.weaponAttackVfx(player.weaponClass, player.attackFacing, 38, dynamicStrikeDist));
+        const spriteMarker =
+            player.marker ||
+            (this.endlessSoloPartner && this.Players.P1 && this.getSoloPovPlayer() === player
+                ? this.Players.P1.marker
+                : null);
+        const spriteOwnerHost = player.marker ? player : this.Players.P1 || player;
+        if (spriteMarker) {
+            Dom.clear(spriteMarker);
+            spriteMarker.appendChild(
+                Sprites.catKnight(player.color, "attack", 38, player.attackFacing, backpack, 0, weaponClass, evoTier || 1),
+            );
+            if (!attackBlocked) {
+                spriteMarker.appendChild(
+                    Sprites.weaponAttackVfx(weaponClass, player.attackFacing, 38, dynamicStrikeDist),
+                );
+            }
+            this.reattachPlayerMarkerChildren(spriteOwnerHost);
         }
-        if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
-        if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
 
         setTimeout(() => {
             player.isAttacking = false;
             player.attackBlocked = false;
-            if (player.marker) {
-                Dom.clear(player.marker);
+            if (spriteMarker && (!this.endlessSoloPartner || this.getSoloPovPlayer() === player)) {
+                Dom.clear(spriteMarker);
                 player.lastRenderedState = "idle";
                 player.lastRenderedFrame = 0;
-                player.marker.appendChild(Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass));
-                if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
-                if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
+                spriteMarker.appendChild(
+                    Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass, evoTier || 1),
+                );
+                this.reattachPlayerMarkerChildren(spriteOwnerHost);
             }
         }, attackDuration);
 
@@ -2957,9 +5457,58 @@ const Game = {
                 aimX = tx / tLen;
                 aimY = ty / tLen;
             }
+            const targetDist = autoAimTarget ? Math.hypot(autoAimTarget.x - px, autoAimTarget.y - py) : Infinity;
+            const isCloseSnapshot = Boolean(
+                autoAimTarget &&
+                    targetDist < 126 &&
+                    this.evaluateProjectileCliffShot(
+                        player.maze,
+                        px,
+                        py,
+                        autoAimTarget.x,
+                        autoAimTarget.y,
+                        strikeSpec.maxForward || 420,
+                        { isFlying: Boolean(autoAimTarget.flying), clearanceRadius: 6 },
+                    ).canHit,
+            );
+            if (isCloseSnapshot && autoAimTarget.hp > 0) {
+                // Close-range defensive quick-shot + pushback kick to keep optimal 3-10 grid range
+                const enemyDef = Math.round((autoAimTarget.def || 0) * (autoAimTarget.defBuffUntil > now ? 1.5 : 1));
+                const matchup = this.getCombatMatchup(player, autoAimTarget, false);
+                const snapDmg = this.computeCombatDamage(Math.max(2, Math.round(atk * 0.78)), enemyDef, matchup.multiplier, 0.24, 1);
+                autoAimTarget.hp = Math.max(0, autoAimTarget.hp - snapDmg);
+                this.addCombatPopup(autoAimTarget.x, autoAimTarget.y, "enemyDamage", snapDmg, player.id, matchup.relation);
+                AudioManager.playEnemyHit();
+                autoAimTarget.aggroTarget = player;
+                const kbX = autoAimTarget.x + aimX * 30;
+                const kbY = autoAimTarget.y + aimY * 30;
+                if (this.canEnemyOccupy(player.maze, kbX, autoAimTarget.y, autoAimTarget, autoAimTarget.x, autoAimTarget.y)) {
+                    autoAimTarget.x = kbX;
+                }
+                if (this.canEnemyOccupy(player.maze, autoAimTarget.x, kbY, autoAimTarget, autoAimTarget.x, autoAimTarget.y)) {
+                    autoAimTarget.y = kbY;
+                }
+                this.skillTelegraphs.push({
+                    kind: "hero-arrow-fan",
+                    faction: "player",
+                    maze: player.maze,
+                    x: px,
+                    y: py,
+                    dirX: aimX,
+                    dirY: aimY,
+                    radius: 44,
+                    color: "#a3e635",
+                    createdAt: now,
+                    expiresAt: now + 220,
+                });
+                if (autoAimTarget.hp === 0) {
+                    this.defeatEnemy(autoAimTarget, player);
+                }
+                return;
+            }
             const spawnX = px + aimX * 16;
             const spawnY = py + aimY * 16;
-            const clearSpawn = this.hasLineOfSight(player.maze, px, py, spawnX, spawnY, true);
+            const clearSpawn = this.hasLineOfSight(player.maze, px, py, spawnX, spawnY, true, 8);
             this.spawnProjectile({
                 kind: "archer-arrow",
                 assetId: "panah-ksatria",
@@ -2972,26 +5521,204 @@ const Game = {
                 checkOriginY: py,
                 dirX: aimX,
                 dirY: aimY,
-                speed: 560,
-                maxRange: 420,
-                hitRadius: 20,
-                size: 28,
+                speed: 580 + (evoTier >= 2 ? 60 : 0),
+                maxRange: strikeSpec.maxForward || 420,
+                hitRadius: 20 + (evoTier >= 2 ? 3 : 0),
+                size: evoTier >= 2 ? 32 : 28,
                 atk,
+                pierce: (strikeSpec.pierceCount || 0) > 0,
+                maxHits: 1 + (strikeSpec.pierceCount || 0),
                 aggroOnHit: Boolean(player.aggroOnHit || isArcher),
             });
             return;
         }
 
+        if (isMageStaff) {
+            let aimX = dx;
+            let aimY = dy;
+            if (autoAimTarget) {
+                const tx = autoAimTarget.x - px;
+                const ty = autoAimTarget.y - py;
+                const tLen = Math.hypot(tx, ty) || 1;
+                aimX = tx / tLen;
+                aimY = ty / tLen;
+            }
+            const targetDist = autoAimTarget ? Math.hypot(autoAimTarget.x - px, autoAimTarget.y - py) : Infinity;
+            const isCloseBlast = Boolean(
+                autoAimTarget &&
+                    targetDist < 72 &&
+                    autoAimTarget.hp > 0 &&
+                    this.evaluateProjectileCliffShot(
+                        player.maze,
+                        px,
+                        py,
+                        autoAimTarget.x,
+                        autoAimTarget.y,
+                        strikeSpec.maxForward || 252,
+                        { isFlying: Boolean(autoAimTarget.flying), clearanceRadius: 6 },
+                    ).canHit,
+            );
+            if (isCloseBlast) {
+                const enemyDef = Math.round((autoAimTarget.def || 0) * (autoAimTarget.defBuffUntil > now ? 1.5 : 1));
+                const matchup = this.getCombatMatchup(player, autoAimTarget, false);
+                const blastDmg = this.computeCombatDamage(Math.max(2, Math.round(atk * 0.88)), enemyDef, matchup.multiplier, 0.24, 1);
+                autoAimTarget.hp = Math.max(0, autoAimTarget.hp - blastDmg);
+                this.addCombatPopup(autoAimTarget.x, autoAimTarget.y, "enemyDamage", blastDmg, player.id, matchup.relation);
+                AudioManager.playEnemyHit();
+                autoAimTarget.aggroTarget = player;
+                const kbX = autoAimTarget.x + aimX * 26;
+                const kbY = autoAimTarget.y + aimY * 26;
+                if (this.canEnemyOccupy(player.maze, kbX, autoAimTarget.y, autoAimTarget, autoAimTarget.x, autoAimTarget.y)) {
+                    autoAimTarget.x = kbX;
+                }
+                if (this.canEnemyOccupy(player.maze, autoAimTarget.x, kbY, autoAimTarget, autoAimTarget.x, autoAimTarget.y)) {
+                    autoAimTarget.y = kbY;
+                }
+                this.skillTelegraphs.push({
+                    kind: "hero-mage-nova",
+                    faction: "player",
+                    maze: player.maze,
+                    x: autoAimTarget.x,
+                    y: autoAimTarget.y,
+                    radius: 56,
+                    color: "#c084fc",
+                    createdAt: now,
+                    expiresAt: now + 260,
+                });
+                if (autoAimTarget.hp === 0) {
+                    this.defeatEnemy(autoAimTarget, player);
+                }
+                return;
+            }
+            const spawnX = px + aimX * 16;
+            const spawnY = py + aimY * 16;
+            const clearSpawn = this.hasLineOfSight(player.maze, px, py, spawnX, spawnY, true, 8);
+            this.spawnProjectile({
+                kind: "mage-orb",
+                assetId: "bola-sihir",
+                faction: "player",
+                owner: player,
+                maze: player.maze,
+                x: clearSpawn ? spawnX : px,
+                y: clearSpawn ? spawnY : py,
+                checkOriginX: px,
+                checkOriginY: py,
+                dirX: aimX,
+                dirY: aimY,
+                speed: 520 + (evoTier >= 2 ? 45 : 0),
+                maxRange: strikeSpec.maxForward || 252,
+                hitRadius: 20 + (evoTier >= 2 ? 3 : 0),
+                size: evoTier >= 2 ? 30 : 26,
+                atk,
+                pierce: (strikeSpec.pierceCount || 0) > 0,
+                maxHits: 1 + (strikeSpec.pierceCount || 0),
+                aoeRadius: 68 + Math.max(0, evoTier - 1) * 10,
+                aoeAtkMult: 0.55,
+                aggroOnHit: true,
+            });
+            return;
+        }
+
+        // Distinctive melee canvas burst VFX matching weapon class
+        if (isGreatSword) {
+            this.skillTelegraphs.push({
+                kind: "hero-cleave",
+                faction: "player",
+                maze: player.maze,
+                x: px,
+                y: py,
+                dirX: dx,
+                dirY: dy,
+                radius: 68,
+                color: "#f97316",
+                createdAt: now,
+                expiresAt: now + 240,
+            });
+        } else if (isScytheBlade) {
+            this.skillTelegraphs.push({
+                kind: "hero-scythe-arc",
+                faction: "player",
+                maze: player.maze,
+                x: px,
+                y: py,
+                dirX: dx,
+                dirY: dy,
+                radius: 68,
+                color: "#fb7185",
+                createdAt: now,
+                expiresAt: now + 240,
+            });
+        } else if (isHammerGuardian) {
+            this.skillTelegraphs.push({
+                kind: "hero-hammer-slam",
+                faction: "player",
+                maze: player.maze,
+                x: px + dx * 26,
+                y: py + dy * 26,
+                radius: 52,
+                color: "#38bdf8",
+                createdAt: now,
+                expiresAt: now + 240,
+            });
+        } else if (isSpearSword) {
+            this.skillTelegraphs.push({
+                kind: "hero-spear-thrust",
+                faction: "player",
+                maze: player.maze,
+                x: px,
+                y: py,
+                dirX: dx,
+                dirY: dy,
+                radius: dynamicStrikeDist,
+                color: "#34d399",
+                createdAt: now,
+                expiresAt: now + 240,
+            });
+        } else if (isDualSword && hitEnemies.length > 0) {
+            this.skillTelegraphs.push({
+                kind: "hero-cross-slash",
+                faction: "player",
+                maze: player.maze,
+                x: px + dx * 26,
+                y: py + dy * 26,
+                radius: 36,
+                color: "#2dd4bf",
+                createdAt: now,
+                expiresAt: now + 210,
+            });
+        } else if (isShieldSword && hitEnemies.length > 0) {
+            this.skillTelegraphs.push({
+                kind: "hero-shield-parry",
+                faction: "player",
+                maze: player.maze,
+                x: px + dx * 24,
+                y: py + dy * 24,
+                radius: 36,
+                color: "#facc15",
+                createdAt: now,
+                expiresAt: now + 220,
+            });
+        }
+
+        const kbDistance = isGreatSword || isShieldSword || isHammerGuardian ? 32 : 20;
+        const strikeToken = this.sessionToken;
+        let totalDamageDealt = 0;
+
         hitEnemies.forEach(({ enemy }) => {
             const enemyDef = Math.round((enemy.def || 0) * (enemy.defBuffUntil > now ? 1.5 : 1));
             const matchup = this.getCombatMatchup(player, enemy, false);
-            const damage = Math.max(1, Math.round(Math.max(1, atk - enemyDef) * (matchup.multiplier || 1)));
+            const firstHitAtk = isDualSword ? Math.max(2, Math.round(atk * 0.46)) : atk;
+            const damage = this.computeCombatDamage(firstHitAtk, enemyDef, matchup.multiplier, 0.24, 1);
             enemy.hp = Math.max(0, enemy.hp - damage);
+            totalDamageDealt += damage;
             this.addCombatPopup(enemy.x, enemy.y, "enemyDamage", damage, player.id, matchup.relation);
             AudioManager.playEnemyHit();
 
-            // Archer special effect: hit enemies continually follow the player
-            if (player.aggroOnHit || player.weaponClass === "archer") {
+            if (isHammerGuardian && enemy.hp > 0 && Math.random() < 0.2) {
+                enemy.rootUntil = Math.max(enemy.rootUntil || 0, now + 1300);
+            }
+
+            if (player.aggroOnHit || isArcher) {
                 enemy.aggroTarget = player;
             }
 
@@ -2999,33 +5726,65 @@ const Game = {
             const kbDirY = enemy.y - player.y;
             const kbLen = Math.hypot(kbDirX, kbDirY) || 1;
             const targetMaze = player.maze;
-            const kbX = enemy.x + (kbDirX / kbLen) * 22;
-            const kbY = enemy.y + (kbDirY / kbLen) * 22;
-            if (this.canOccupy(targetMaze, kbX, enemy.y)) enemy.x = kbX;
-            if (this.canOccupy(targetMaze, enemy.x, kbY)) enemy.y = kbY;
+            const kbX = enemy.x + (kbDirX / kbLen) * kbDistance;
+            const kbY = enemy.y + (kbDirY / kbLen) * kbDistance;
+            if (this.canEnemyOccupy(targetMaze, kbX, enemy.y, enemy, enemy.x, enemy.y)) enemy.x = kbX;
+            if (this.canEnemyOccupy(targetMaze, enemy.x, kbY, enemy, enemy.x, enemy.y)) enemy.y = kbY;
 
             if (enemy.hp === 0) {
                 this.defeatEnemy(enemy, player);
+                return;
+            }
+
+            if (isDualSword) {
+                const secondHitAtk = Math.max(2, Math.round(atk * 0.46));
+                window.setTimeout(() => {
+                    if (!this.isPlaying || this.sessionToken !== strikeToken || this.isCinematicPaused) return;
+                    if (!enemy || enemy.hp <= 0 || player.depleted || player.enteredPortal || player.transitioning) return;
+                    const tNow = performance.now();
+                    const curDef = Math.round((enemy.def || 0) * (enemy.defBuffUntil > tNow ? 1.5 : 1));
+                    const m2 = this.getCombatMatchup(player, enemy, false);
+                    const dmg2 = this.computeCombatDamage(secondHitAtk, curDef, m2.multiplier, 0.24, 1);
+                    enemy.hp = Math.max(0, enemy.hp - dmg2);
+                    this.addCombatPopup(enemy.x + 6, enemy.y - 8, "enemyDamage", dmg2, player.id, m2.relation);
+                    AudioManager.playSwordSwing();
+                    if (enemy.hp === 0) {
+                        this.defeatEnemy(enemy, player);
+                    }
+                }, 70);
             }
         });
+        if (isScytheBlade && totalDamageDealt > 0 && player.hp < player.maxHp) {
+            const lifestealAmt = Math.max(2, Math.round(totalDamageDealt * 0.09));
+            player.hp = Math.min(player.maxHp || 100, (player.hp || 0) + lifestealAmt);
+            this.addCombatPopup(player.x, player.y, "hp", lifestealAmt, player.id);
+        }
     },
 
     useEvolutionSkill(owner) {
         if (this.gameMode !== "endless") return false;
         const player = this.Players[owner];
-        if (!player || !this.isPlaying || player.depleted || player.isDowned || player.isBagOpen || player.isStatusOpen || player.isShopOpen) {
+        if (!player || !this.isPlaying || player.depleted || player.isDowned || player.enteredPortal || player.transitioning || player.isBagOpen || player.isStatusOpen || player.isShopOpen) {
             return false;
         }
         if (!player.evolved || !player.weaponClass) return false;
-        const evoSpec =
-            typeof GameData !== "undefined" && GameData.PLAYER_EVOLUTIONS
-                ? GameData.PLAYER_EVOLUTIONS[player.weaponClass]
-                : null;
-        const skill = evoSpec && evoSpec.skill;
+        const evoTier = Math.max(1, player.evoTier || 1);
+        const skill =
+            typeof GameData !== "undefined" && typeof GameData.getEvolutionSkillSpec === "function"
+                ? GameData.getEvolutionSkillSpec(player.weaponClass, evoTier, 1)
+                : GameData.PLAYER_EVOLUTIONS &&
+                  GameData.PLAYER_EVOLUTIONS[player.weaponClass] &&
+                  GameData.PLAYER_EVOLUTIONS[player.weaponClass].skill;
         if (!skill) return false;
 
         const now = performance.now();
-        if (player.paralyzeUntil > now || (player.rootUntil > now && player.weaponClass !== "shield-sword" && player.weaponClass !== "archer")) {
+        if (
+            player.paralyzeUntil > now ||
+            (player.rootUntil > now &&
+                player.weaponClass !== "shield-sword" &&
+                player.weaponClass !== "hammer-guardian" &&
+                player.weaponClass !== "archer")
+        ) {
             AudioManager.playBump();
             return false;
         }
@@ -3041,22 +5800,34 @@ const Game = {
             return false;
         }
 
+        const powerMult = skill.powerMult || 1;
+        const rangeBoost = skill.rangeBonusPx || 0;
+        const isRangedSkillUser =
+            player.weaponClass === "archer" || player.weaponClass === "spear-sword" || player.weaponClass === "mage-staff";
         const autoAimTarget = this.findAutoAimTarget(
             player,
-            player.weaponClass === "archer" ? 420 : player.weaponClass === "spear-sword" ? 190 : 140,
+            (player.weaponClass === "archer"
+                ? 420
+                : player.weaponClass === "mage-staff"
+                  ? 270
+                  : player.weaponClass === "spear-sword"
+                    ? 190
+                    : 140) + rangeBoost,
             0,
-            player.weaponClass === "archer" || player.weaponClass === "spear-sword",
+            isRangedSkillUser,
         );
         if (autoAimTarget) {
             this.orientPlayerToward(player, autoAimTarget.x, autoAimTarget.y);
         }
 
         player.energy = Math.max(0, player.energy - skill.energyCost);
-        const permSkillHaste = Math.min(0.45, (player.bonusStats && player.bonusStats.skillHaste) || 0);
+        const baseSkillHasteVal = player.baseSkillHaste || 0;
+        const itemSkillHasteVal = (player.bonusStats && player.bonusStats.skillHaste) || 0;
+        const permSkillHaste = Math.min(0.6, baseSkillHasteVal + itemSkillHasteVal);
         const buffCooldownMult = this.getActiveBuffMultiplier(player, "skillCooldown", now);
         const finalCooldownMs = Math.max(1500, Math.round(skill.cooldown * 1000 * buffCooldownMult * (1 - permSkillHaste)));
         player.skillReadyAt = now + finalCooldownMs;
-        const atk = Math.round((player.atk || 14) * this.getActiveBuffMultiplier(player, "atk", now));
+        const atk = Math.round((player.atk || 14) * this.getActiveBuffMultiplier(player, "atk", now) * powerMult);
         const facing = player.facing || "down";
         const dirVec = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] }[facing] || [0, 1];
         const dx = dirVec[0];
@@ -3067,7 +5838,7 @@ const Game = {
             if (!enemy || enemy.hp <= 0) return;
             const enemyDef = Math.round((enemy.def || 0) * (enemy.defBuffUntil > now ? 1.5 : 1));
             const matchup = this.getCombatMatchup(player, enemy, false);
-            const damage = Math.max(1, Math.round(Math.max(1, skillAtk - enemyDef) * (matchup.multiplier || 1)));
+            const damage = this.computeCombatDamage(skillAtk, enemyDef, matchup.multiplier, 0.24, 1);
             enemy.hp = Math.max(0, enemy.hp - damage);
             this.addCombatPopup(enemy.x, enemy.y, "enemyDamage", damage, player.id, matchup.relation);
             AudioManager.playEnemyHit();
@@ -3079,8 +5850,8 @@ const Game = {
             const kLen = Math.hypot(kdx, kdy) || 1;
             const kbX = enemy.x + (kdx / kLen) * kbDist;
             const kbY = enemy.y + (kdy / kLen) * kbDist;
-            if (this.canOccupy(player.maze, kbX, enemy.y)) enemy.x = kbX;
-            if (this.canOccupy(player.maze, enemy.x, kbY)) enemy.y = kbY;
+            if (this.canEnemyOccupy(player.maze, kbX, enemy.y, enemy, enemy.x, enemy.y)) enemy.x = kbX;
+            if (this.canEnemyOccupy(player.maze, enemy.x, kbY, enemy, enemy.x, enemy.y)) enemy.y = kbY;
             if (enemy.hp === 0) {
                 this.defeatEnemy(enemy, player);
             }
@@ -3089,6 +5860,7 @@ const Game = {
         // Visual feedback burst + attack animation
         player.isAttacking = true;
         player.attackBlocked = false;
+        player.attackStrikeDist = player.weaponClass === "spear-sword" ? 126 + rangeBoost : 40 + Math.round(rangeBoost * 0.5);
         player.attackFacing = facing;
         player.attackAnimTimer = 0;
         player.lastRenderedAttackFrame = 0;
@@ -3099,51 +5871,57 @@ const Game = {
 
         if (player.weaponClass === "dual-sword") {
             AudioManager.playSwordSwing();
-            player.skillSpeedBoostUntil = now + 2000;
+            player.skillSpeedBoostUntil = now + 2000 + (evoTier >= 2 ? 800 : 0);
             const perHitAtk = Math.max(2, Math.round(atk * 0.72));
+            const hitCount = evoTier >= 3 ? 4 : 3;
             const targets = enemies.filter(
                 e =>
                     e &&
                     e.hp > 0 &&
-                    Math.hypot(e.x - player.x, e.y - player.y) <= 98 &&
-                    this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, false),
+                    Math.hypot(e.x - player.x, e.y - player.y) <= 98 + rangeBoost + (e.aquatic ? 14 : 0) &&
+                    this.canMeleeAcrossElevation(player.maze, player, e) &&
+                    this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, Boolean(e.aquatic || e.flying)),
             );
             targets.forEach(e => {
-                for (let s = 0; s < 3; s += 1) {
+                for (let s = 0; s < hitCount; s += 1) {
                     if (e.hp > 0) applySkillHit(e, perHitAtk, 8);
                 }
             });
             this.skillTelegraphs.push({
-                kind: "hero-burst",
+                kind: "hero-cross-slash",
                 faction: "player",
                 maze: player.maze,
                 x: player.x + dx * 28,
                 y: player.y + dy * 28,
-                radius: 56,
-                color: "#38bdf8",
+                radius: 64 + Math.round(rangeBoost * 0.7),
+                color: "#2dd4bf",
                 createdAt: now,
-                expiresAt: now + 340,
+                expiresAt: now + 380,
             });
         } else if (player.weaponClass === "shield-sword") {
             AudioManager.playBuffApply();
-            player.reflectUntil = now + 4000;
+            player.reflectUntil = now + 3200 + (evoTier - 1) * 600;
             enemies.forEach(e => {
                 if (!e || e.hp <= 0) return;
                 const d = Math.hypot(e.x - player.x, e.y - player.y);
-                if (d <= 95 && this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, false)) {
+                if (
+                    d <= 95 + rangeBoost + (e.aquatic ? 14 : 0) &&
+                    this.canMeleeAcrossElevation(player.maze, player, e) &&
+                    this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, Boolean(e.aquatic || e.flying))
+                ) {
                     applySkillHit(e, Math.round(atk * 0.65), 40);
                 }
             });
             this.skillTelegraphs.push({
-                kind: "hero-burst",
+                kind: "hero-shield-dome",
                 faction: "player",
                 maze: player.maze,
                 x: player.x,
                 y: player.y,
-                radius: 95,
+                radius: 95 + Math.round(rangeBoost * 0.6),
                 color: "#fbbf24",
                 createdAt: now,
-                expiresAt: now + 420,
+                expiresAt: now + 460,
             });
         } else if (player.weaponClass === "great-sword") {
             AudioManager.playSwordSwing();
@@ -3154,21 +5932,29 @@ const Game = {
                 const relY = e.y - player.y;
                 const fwd = relX * dx + relY * dy;
                 const lat = Math.abs(relX * -dy + relY * dx);
-                if (fwd >= -10 && fwd <= 148 && lat <= 72 && this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, false)) {
-                    e.rootUntil = now + 2000;
+                if (
+                    fwd >= -10 &&
+                    fwd <= 148 + rangeBoost + (e.aquatic ? 14 : 0) &&
+                    lat <= 72 + Math.round(rangeBoost * 0.5) + (e.aquatic ? 6 : 0) &&
+                    this.canMeleeAcrossElevation(player.maze, player, e) &&
+                    this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, Boolean(e.aquatic || e.flying))
+                ) {
+                    e.rootUntil = now + 2000 + (evoTier >= 2 ? 600 : 0);
                     applySkillHit(e, quakeAtk, 28, dx, dy);
                 }
             });
             this.skillTelegraphs.push({
-                kind: "hero-wave",
+                kind: "hero-quake",
                 faction: "player",
                 maze: player.maze,
-                x: player.x + dx * 72,
-                y: player.y + dy * 72,
-                radius: 76,
+                x: player.x,
+                y: player.y,
+                dirX: dx,
+                dirY: dy,
+                radius: 138 + Math.round(rangeBoost * 0.8),
                 color: "#f97316",
                 createdAt: now,
-                expiresAt: now + 380,
+                expiresAt: now + 440,
             });
         } else if (player.weaponClass === "spear-sword") {
             AudioManager.playSwordSwing();
@@ -3183,10 +5969,10 @@ const Game = {
             }
             const spawnX = player.x + aimX * 16;
             const spawnY = player.y + aimY * 16;
-            const clearSpawn = this.hasLineOfSight(player.maze, player.x, player.y, spawnX, spawnY, true);
+            const clearSpawn = this.hasLineOfSight(player.maze, player.x, player.y, spawnX, spawnY, true, 8);
             this.spawnProjectile({
                 kind: "spear-storm",
-                assetId: "panah-ksatria",
+                assetId: "tombak-ksatria",
                 faction: "player",
                 owner: player,
                 maze: player.maze,
@@ -3196,10 +5982,10 @@ const Game = {
                 checkOriginY: player.y,
                 dirX: aimX,
                 dirY: aimY,
-                speed: 580,
-                maxRange: 189,
-                hitRadius: 22,
-                size: 32,
+                speed: 620 + (evoTier >= 2 ? 60 : 0),
+                maxRange: 196 + rangeBoost,
+                hitRadius: 24 + (evoTier >= 2 ? 4 : 0),
+                size: 38,
                 atk: Math.round(atk * 1.4),
                 pierce: true,
                 aggroOnHit: true,
@@ -3210,7 +5996,20 @@ const Game = {
             if (autoAimTarget) {
                 baseAngle = Math.atan2(autoAimTarget.y - player.y, autoAimTarget.x - player.x);
             }
-            const spreadOffsets = [-0.28, 0, 0.28]; // ~ -16 deg, 0, +16 deg
+            this.skillTelegraphs.push({
+                kind: "hero-arrow-fan",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                dirX: Math.cos(baseAngle),
+                dirY: Math.sin(baseAngle),
+                radius: 68 + Math.round(rangeBoost * 0.5),
+                color: "#4ade80",
+                createdAt: now,
+                expiresAt: now + 320,
+            });
+            const spreadOffsets = evoTier >= 3 ? [-0.42, -0.21, 0, 0.21, 0.42] : [-0.28, 0, 0.28];
             const arrowAtk = Math.max(2, Math.round(atk * 0.95));
             spreadOffsets.forEach(offset => {
                 const ang = baseAngle + offset;
@@ -3218,7 +6017,7 @@ const Game = {
                 const ay = Math.sin(ang);
                 const spawnX = player.x + ax * 16;
                 const spawnY = player.y + ay * 16;
-                const clearSpawn = this.hasLineOfSight(player.maze, player.x, player.y, spawnX, spawnY, true);
+                const clearSpawn = this.hasLineOfSight(player.maze, player.x, player.y, spawnX, spawnY, true, 8);
                 this.spawnProjectile({
                     kind: "archer-arrow",
                     assetId: "panah-ksatria",
@@ -3231,32 +6030,594 @@ const Game = {
                     checkOriginY: player.y,
                     dirX: ax,
                     dirY: ay,
-                    speed: 560,
-                    maxRange: 420,
+                    speed: 580 + (evoTier >= 2 ? 50 : 0),
+                    maxRange: 420 + rangeBoost,
                     hitRadius: 20,
                     size: 28,
                     atk: arrowAtk,
+                    pierce: evoTier >= 2,
+                    maxHits: evoTier >= 2 ? 2 + Math.floor((evoTier - 2) / 1) : 1,
                     aggroOnHit: true,
                 });
             });
+        } else if (player.weaponClass === "mage-staff") {
+            AudioManager.playSwordSwing();
+            const maxNovaCastRange = 270 + rangeBoost;
+            let originX = autoAimTarget ? autoAimTarget.x : player.x + dx * 84;
+            let originY = autoAimTarget ? autoAimTarget.y : player.y + dy * 84;
+            if (!autoAimTarget && player.maze) {
+                const originShot = this.evaluateProjectileCliffShot(
+                    player.maze,
+                    player.x,
+                    player.y,
+                    originX,
+                    originY,
+                    maxNovaCastRange,
+                    { clearanceRadius: 6 },
+                );
+                if (!originShot.canHit && originShot.effectiveMaxRange > 0) {
+                    const clampDist = Math.min(84, originShot.effectiveMaxRange);
+                    originX = player.x + dx * clampDist;
+                    originY = player.y + dy * clampDist;
+                }
+            }
+            const novaRadius = 138 + rangeBoost;
+            const novaAtk = Math.round(atk * 1.75);
+            enemies.forEach(e => {
+                if (!e || e.hp <= 0) return;
+                if (
+                    Math.hypot(e.x - originX, e.y - originY) <= novaRadius &&
+                    this.evaluateProjectileCliffShot(
+                        player.maze,
+                        player.x,
+                        player.y,
+                        e.x,
+                        e.y,
+                        maxNovaCastRange + novaRadius,
+                        { isFlying: Boolean(e.flying), clearanceRadius: 6 },
+                    ).canHit &&
+                    this.hasLineOfSight(player.maze, originX, originY, e.x, e.y, Boolean(e.aquatic || e.flying))
+                ) {
+                    e.deorientedUntil = Math.max(e.deorientedUntil || 0, now + 2200 + (evoTier >= 2 ? 600 : 0));
+                    applySkillHit(e, novaAtk, 24);
+                }
+            });
+            this.skillTelegraphs.push({
+                kind: "hero-mage-nova",
+                faction: "player",
+                maze: player.maze,
+                x: originX,
+                y: originY,
+                radius: novaRadius,
+                color: "#c084fc",
+                createdAt: now,
+                expiresAt: now + 440,
+            });
+        } else if (player.weaponClass === "scythe-blade") {
+            AudioManager.playSwordSwing();
+            const scytheRadius = 122 + rangeBoost;
+            const scytheAtk = Math.round(atk * 1.45);
+            let totalScytheDealt = 0;
+            enemies.forEach(e => {
+                if (!e || e.hp <= 0) return;
+                if (
+                    Math.hypot(e.x - player.x, e.y - player.y) <= scytheRadius + (e.aquatic ? 14 : 0) &&
+                    this.canMeleeAcrossElevation(player.maze, player, e) &&
+                    this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, Boolean(e.aquatic || e.flying))
+                ) {
+                    const beforeHp = e.hp;
+                    applySkillHit(e, scytheAtk, 26);
+                    totalScytheDealt += Math.max(0, beforeHp - Math.max(0, e.hp));
+                }
+            });
+            const minBaseHeal = Math.max(6, Math.round((player.maxHp || 100) * 0.08));
+            const siphonAmt = Math.max(minBaseHeal, Math.round(totalScytheDealt * 0.14));
+            player.hp = Math.min(player.maxHp || 100, (player.hp || 0) + siphonAmt);
+            this.addCombatPopup(player.x, player.y, "hp", siphonAmt, player.id);
+            this.skillTelegraphs.push({
+                kind: "hero-scythe-arc",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                dirX: dx,
+                dirY: dy,
+                radius: scytheRadius,
+                fullCircle: true,
+                color: "#fb7185",
+                createdAt: now,
+                expiresAt: now + 420,
+            });
+        } else if (player.weaponClass === "hammer-guardian") {
+            AudioManager.playBuffApply();
+            const barrierPct = Math.min(0.32, 0.22 + (evoTier - 1) * 0.03);
+            const mates = this.coopMode
+                ? Object.values(this.Players || {}).filter(p => p && !p.depleted && p.maze === player.maze)
+                : [player];
+            mates.forEach(mate => {
+                const shieldAmt = Math.max(18, Math.round((mate.maxHp || 100) * barrierPct));
+                mate.barrierHp = Math.max(mate.barrierHp || 0, shieldAmt);
+                mate.barrierUntil = now + 6000;
+            });
+            const slamRadius = 116 + rangeBoost;
+            const slamAtk = Math.round(atk * 1.15);
+            enemies.forEach(e => {
+                if (!e || e.hp <= 0) return;
+                if (
+                    Math.hypot(e.x - player.x, e.y - player.y) <= slamRadius + (e.aquatic ? 14 : 0) &&
+                    this.canMeleeAcrossElevation(player.maze, player, e) &&
+                    this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, Boolean(e.aquatic || e.flying))
+                ) {
+                    e.rootUntil = Math.max(e.rootUntil || 0, now + 1800);
+                    applySkillHit(e, slamAtk, 34);
+                }
+            });
+            this.skillTelegraphs.push({
+                kind: "hero-hammer-slam",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                radius: slamRadius,
+                color: "#38bdf8",
+                createdAt: now,
+                expiresAt: now + 480,
+            });
         }
 
-        this.showPlayerNotice(player, `${skill.name}!`);
+        const displayHost = this.endlessSoloPartner && player.isCpu && this.Players.P1 ? this.Players.P1 : player;
+        this.showPlayerNotice(displayHost, `${skill.name}!`);
         this.markStatsDirty();
         this.updateStats();
         this.scheduleEndlessSave(600);
         return true;
     },
 
-    getWeaponStrikeSpec(weaponClass) {
+    useEvolutionSecondarySkill(owner) {
+        if (this.gameMode !== "endless") return false;
+        const player = this.Players[owner];
+        if (!player || !this.isPlaying || player.depleted || player.isDowned || player.enteredPortal || player.transitioning || player.isBagOpen || player.isStatusOpen || player.isShopOpen) {
+            return false;
+        }
+        const evoTier = player.evolved ? Math.max(1, player.evoTier || 1) : 0;
+        if (!player.evolved || !player.weaponClass || evoTier < 2) return false;
+        const skill =
+            typeof GameData !== "undefined" && typeof GameData.getEvolutionSkillSpec === "function"
+                ? GameData.getEvolutionSkillSpec(player.weaponClass, evoTier, 2)
+                : null;
+        if (!skill) return false;
+
+        const now = performance.now();
+        if (
+            player.paralyzeUntil > now ||
+            (player.rootUntil > now &&
+                player.weaponClass !== "shield-sword" &&
+                player.weaponClass !== "hammer-guardian" &&
+                player.weaponClass !== "archer")
+        ) {
+            AudioManager.playBump();
+            return false;
+        }
+        if (now < (player.skill2ReadyAt || 0)) {
+            const waitSec = Math.max(1, Math.ceil(((player.skill2ReadyAt || 0) - now) / 1000));
+            this.showPlayerNotice(player, `Skill 2 ${skill.name} siap dalam ${waitSec} detik!`);
+            AudioManager.playBump();
+            return false;
+        }
+        if (player.energy < skill.energyCost) {
+            this.showPlayerNotice(player, `Energi kurang! Butuh ${skill.energyCost} Energi.`);
+            AudioManager.playBump();
+            return false;
+        }
+
+        const powerMult = skill.powerMult || 1;
+        const rangeBoost = skill.rangeBonusPx || 0;
+        const isRangedSkill2User =
+            player.weaponClass === "archer" || player.weaponClass === "spear-sword" || player.weaponClass === "mage-staff";
+        const autoAimTarget = this.findAutoAimTarget(
+            player,
+            (player.weaponClass === "archer"
+                ? 462
+                : player.weaponClass === "mage-staff"
+                  ? 310
+                  : player.weaponClass === "spear-sword"
+                    ? 235
+                    : 165) + rangeBoost,
+            0,
+            isRangedSkill2User,
+        );
+        if (autoAimTarget) {
+            this.orientPlayerToward(player, autoAimTarget.x, autoAimTarget.y);
+        }
+
+        player.energy = Math.max(0, player.energy - skill.energyCost);
+        const baseSkillHasteVal = player.baseSkillHaste || 0;
+        const itemSkillHasteVal = (player.bonusStats && player.bonusStats.skillHaste) || 0;
+        const permSkillHaste = Math.min(0.6, baseSkillHasteVal + itemSkillHasteVal);
+        const buffCooldownMult = this.getActiveBuffMultiplier(player, "skillCooldown", now);
+        const finalCooldownMs = Math.max(2400, Math.round(skill.cooldown * 1000 * buffCooldownMult * (1 - permSkillHaste)));
+        player.skill2ReadyAt = now + finalCooldownMs;
+
+        const atk = Math.round((player.atk || 14) * this.getActiveBuffMultiplier(player, "atk", now) * powerMult);
+        const facing = player.facing || "down";
+        const dirVec = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] }[facing] || [0, 1];
+        const dx = dirVec[0];
+        const dy = dirVec[1];
+        const enemies = this.getEnemies(player) || [];
+
+        const applySkill2Hit = (enemy, hitAtk, kbDist = 26, customDirX = null, customDirY = null) => {
+            if (!enemy || enemy.hp <= 0) return;
+            const enemyDef = Math.round((enemy.def || 0) * (enemy.defBuffUntil > now ? 1.5 : 1));
+            const matchup = this.getCombatMatchup(player, enemy, false);
+            const damage = this.computeCombatDamage(hitAtk, enemyDef, matchup.multiplier, 0.28, 1);
+            enemy.hp = Math.max(0, enemy.hp - damage);
+            this.addCombatPopup(enemy.x, enemy.y, "enemyDamage", damage, player.id, matchup.relation);
+            AudioManager.playEnemyHit();
+            if (player.aggroOnHit || player.weaponClass === "archer") {
+                enemy.aggroTarget = player;
+            }
+            const kdx = customDirX !== null ? customDirX : enemy.x - player.x;
+            const kdy = customDirY !== null ? customDirY : enemy.y - player.y;
+            const kLen = Math.hypot(kdx, kdy) || 1;
+            const kbX = enemy.x + (kdx / kLen) * kbDist;
+            const kbY = enemy.y + (kdy / kLen) * kbDist;
+            if (this.canEnemyOccupy(player.maze, kbX, enemy.y, enemy, enemy.x, enemy.y)) enemy.x = kbX;
+            if (this.canEnemyOccupy(player.maze, enemy.x, kbY, enemy, enemy.x, enemy.y)) enemy.y = kbY;
+            if (enemy.hp === 0) {
+                this.defeatEnemy(enemy, player);
+            }
+        };
+
+        player.isAttacking = true;
+        player.attackBlocked = false;
+        player.attackStrikeDist = player.weaponClass === "spear-sword" ? 156 + rangeBoost : 56 + Math.round(rangeBoost * 0.5);
+        player.attackFacing = facing;
+        player.attackAnimTimer = 0;
+        player.lastRenderedAttackFrame = 0;
+        player.attackUntil = now + 360;
+        window.setTimeout(() => {
+            player.isAttacking = false;
+        }, 360);
+
+        if (player.weaponClass === "dual-sword") {
+            AudioManager.playSwordSwing();
+            player.skillSpeedBoostUntil = now + 3500;
+            const bladeAtk = Math.max(3, Math.round(atk * 0.56));
+            const radius = 128 + rangeBoost;
+            enemies.forEach(e => {
+                if (!e || e.hp <= 0) return;
+                if (
+                    Math.hypot(e.x - player.x, e.y - player.y) <= radius + (e.aquatic ? 14 : 0) &&
+                    this.canMeleeAcrossElevation(player.maze, player, e) &&
+                    this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, Boolean(e.aquatic || e.flying))
+                ) {
+                    for (let s = 0; s < 6; s += 1) {
+                        if (e.hp > 0) applySkill2Hit(e, bladeAtk, 10);
+                    }
+                }
+            });
+            this.skillTelegraphs.push({
+                kind: "hero-blade-storm",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                radius: radius,
+                color: "#5eead4",
+                createdAt: now,
+                expiresAt: now + 480,
+            });
+        } else if (player.weaponClass === "shield-sword") {
+            AudioManager.playBuffApply();
+            player.reflectUntil = now + 4500;
+            const healAmt = Math.max(10, Math.round((player.maxHp || 100) * 0.2));
+            player.hp = Math.min(player.maxHp || 100, (player.hp || 0) + healAmt);
+            this.addCombatPopup(player.x, player.y, "hp", healAmt, player.id);
+            const domeRadius = 132 + rangeBoost;
+            enemies.forEach(e => {
+                if (!e || e.hp <= 0) return;
+                if (
+                    Math.hypot(e.x - player.x, e.y - player.y) <= domeRadius + (e.aquatic ? 14 : 0) &&
+                    this.canMeleeAcrossElevation(player.maze, player, e) &&
+                    this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, Boolean(e.aquatic || e.flying))
+                ) {
+                    e.sleepUntil = Math.max(e.sleepUntil || 0, now + 2200);
+                    applySkill2Hit(e, Math.round(atk * 1.15), 52);
+                }
+            });
+            this.skillTelegraphs.push({
+                kind: "hero-aegis-wave",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                radius: domeRadius,
+                color: "#fde047",
+                createdAt: now,
+                expiresAt: now + 520,
+            });
+        } else if (player.weaponClass === "great-sword") {
+            AudioManager.playSwordSwing();
+            const meteorAtk = Math.round(atk * 2.35);
+            const reach = 190 + rangeBoost;
+            enemies.forEach(e => {
+                if (!e || e.hp <= 0) return;
+                const relX = e.x - player.x;
+                const relY = e.y - player.y;
+                const fwd = relX * dx + relY * dy;
+                const lat = Math.abs(relX * -dy + relY * dx);
+                if (
+                    fwd >= -16 &&
+                    fwd <= reach + (e.aquatic ? 14 : 0) &&
+                    lat <= 88 + Math.round(rangeBoost * 0.4) + (e.aquatic ? 6 : 0) &&
+                    this.canMeleeAcrossElevation(player.maze, player, e) &&
+                    this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, Boolean(e.aquatic || e.flying))
+                ) {
+                    e.rootUntil = Math.max(e.rootUntil || 0, now + 2600);
+                    applySkill2Hit(e, meteorAtk, 46, dx, dy);
+                }
+            });
+            this.skillTelegraphs.push({
+                kind: "hero-meteor-slash",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                dirX: dx,
+                dirY: dy,
+                radius: reach,
+                color: "#fb7185",
+                createdAt: now,
+                expiresAt: now + 480,
+            });
+        } else if (player.weaponClass === "spear-sword") {
+            AudioManager.playSwordSwing();
+            let baseAngle = Math.atan2(dy, dx);
+            if (autoAimTarget) {
+                baseAngle = Math.atan2(autoAimTarget.y - player.y, autoAimTarget.x - player.x);
+            }
+            const offsets = [-0.18, 0, 0.18];
+            const spearAtk = Math.round(atk * 1.45);
+            offsets.forEach(offset => {
+                const ang = baseAngle + offset;
+                const ax = Math.cos(ang);
+                const ay = Math.sin(ang);
+                const spawnX = player.x + ax * 16;
+                const spawnY = player.y + ay * 16;
+                const clearSpawn = this.hasLineOfSight(player.maze, player.x, player.y, spawnX, spawnY, true, 8);
+                this.spawnProjectile({
+                    kind: "spear-storm",
+                    assetId: "tombak-ksatria",
+                    faction: "player",
+                    owner: player,
+                    maze: player.maze,
+                    x: clearSpawn ? spawnX : player.x,
+                    y: clearSpawn ? spawnY : player.y,
+                    checkOriginX: player.x,
+                    checkOriginY: player.y,
+                    dirX: ax,
+                    dirY: ay,
+                    speed: 680,
+                    maxRange: 235 + rangeBoost,
+                    hitRadius: 26,
+                    size: 40,
+                    atk: spearAtk,
+                    pierce: true,
+                    slowMs: 2500,
+                    aggroOnHit: true,
+                });
+            });
+            this.skillTelegraphs.push({
+                kind: "hero-spear-thrust",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                dirX: Math.cos(baseAngle),
+                dirY: Math.sin(baseAngle),
+                radius: 215 + rangeBoost,
+                color: "#6ee7b7",
+                createdAt: now,
+                expiresAt: now + 340,
+            });
+        } else if (player.weaponClass === "archer") {
+            AudioManager.playSwordSwing();
+            let baseAngle = Math.atan2(dy, dx);
+            if (autoAimTarget) {
+                baseAngle = Math.atan2(autoAimTarget.y - player.y, autoAimTarget.x - player.x);
+            }
+            const ax = Math.cos(baseAngle);
+            const ay = Math.sin(baseAngle);
+            const spawnX = player.x + ax * 16;
+            const spawnY = player.y + ay * 16;
+            const clearSpawn = this.hasLineOfSight(player.maze, player.x, player.y, spawnX, spawnY, true, 8);
+            this.spawnProjectile({
+                kind: "star-arrow",
+                assetId: "panah-ksatria",
+                faction: "player",
+                owner: player,
+                maze: player.maze,
+                x: clearSpawn ? spawnX : player.x,
+                y: clearSpawn ? spawnY : player.y,
+                checkOriginX: player.x,
+                checkOriginY: player.y,
+                dirX: ax,
+                dirY: ay,
+                speed: 700,
+                maxRange: 462 + rangeBoost,
+                hitRadius: 26,
+                size: 36,
+                atk: Math.round(atk * 1.65),
+                pierce: true,
+                maxHits: 4 + Math.max(0, evoTier - 2),
+                aoeRadius: 88,
+                aoeAtkMult: 0.6,
+                aggroOnHit: true,
+            });
+            this.skillTelegraphs.push({
+                kind: "hero-arrow-fan",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                dirX: ax,
+                dirY: ay,
+                radius: 94 + Math.round(rangeBoost * 0.4),
+                color: "#fde047",
+                createdAt: now,
+                expiresAt: now + 360,
+            });
+        } else if (player.weaponClass === "mage-staff") {
+            AudioManager.playSwordSwing();
+            let baseAngle = Math.atan2(dy, dx);
+            if (autoAimTarget) {
+                baseAngle = Math.atan2(autoAimTarget.y - player.y, autoAimTarget.x - player.x);
+            }
+            const orbAtk = Math.round(atk * 1.4);
+            [-0.26, 0, 0.26].forEach(offset => {
+                const ang = baseAngle + offset;
+                const ax = Math.cos(ang);
+                const ay = Math.sin(ang);
+                const spawnX = player.x + ax * 16;
+                const spawnY = player.y + ay * 16;
+                const clearSpawn = this.hasLineOfSight(player.maze, player.x, player.y, spawnX, spawnY, true, 8);
+                this.spawnProjectile({
+                    kind: "mage-orb",
+                    assetId: "bola-sihir",
+                    faction: "player",
+                    owner: player,
+                    maze: player.maze,
+                    x: clearSpawn ? spawnX : player.x,
+                    y: clearSpawn ? spawnY : player.y,
+                    checkOriginX: player.x,
+                    checkOriginY: player.y,
+                    dirX: ax,
+                    dirY: ay,
+                    speed: 590,
+                    maxRange: 300 + rangeBoost,
+                    hitRadius: 24,
+                    size: 34,
+                    atk: orbAtk,
+                    pierce: true,
+                    maxHits: 3 + Math.max(0, evoTier - 2),
+                    aoeRadius: 96,
+                    aoeAtkMult: 0.72,
+                    aggroOnHit: true,
+                });
+            });
+            this.skillTelegraphs.push({
+                kind: "hero-mage-nova",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                radius: 108 + Math.round(rangeBoost * 0.4),
+                color: "#e879f9",
+                createdAt: now,
+                expiresAt: now + 380,
+            });
+        } else if (player.weaponClass === "scythe-blade") {
+            AudioManager.playSwordSwing();
+            const eclipseRadius = 158 + rangeBoost;
+            const eclipseAtk = Math.round(atk * 2.0);
+            let totalEclipseDealt = 0;
+            enemies.forEach(e => {
+                if (!e || e.hp <= 0) return;
+                if (
+                    Math.hypot(e.x - player.x, e.y - player.y) <= eclipseRadius + (e.aquatic ? 14 : 0) &&
+                    this.canMeleeAcrossElevation(player.maze, player, e) &&
+                    this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, Boolean(e.aquatic || e.flying))
+                ) {
+                    const beforeHp = e.hp;
+                    e.slowUntil = Math.max(e.slowUntil || 0, now + 2600);
+                    applySkill2Hit(e, eclipseAtk, 34);
+                    totalEclipseDealt += Math.max(0, beforeHp - Math.max(0, e.hp));
+                }
+            });
+            const minHeal = Math.max(10, Math.round((player.maxHp || 100) * 0.14));
+            const eclipseHeal = Math.max(minHeal, Math.round(totalEclipseDealt * 0.18));
+            player.hp = Math.min(player.maxHp || 100, (player.hp || 0) + eclipseHeal);
+            this.addCombatPopup(player.x, player.y, "hp", eclipseHeal, player.id);
+            this.skillTelegraphs.push({
+                kind: "hero-scythe-arc",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                dirX: dx,
+                dirY: dy,
+                radius: eclipseRadius,
+                fullCircle: true,
+                color: "#f43f5e",
+                createdAt: now,
+                expiresAt: now + 480,
+            });
+        } else if (player.weaponClass === "hammer-guardian") {
+            AudioManager.playBuffApply();
+            const mates = this.coopMode
+                ? Object.values(this.Players || {}).filter(p => p && !p.depleted && p.maze === player.maze)
+                : [player];
+            mates.forEach(mate => {
+                const shieldAmt = Math.max(24, Math.round((mate.maxHp || 100) * 0.3));
+                mate.barrierHp = Math.max(mate.barrierHp || 0, shieldAmt);
+                mate.barrierUntil = now + 7500;
+                const healAmt = Math.max(8, Math.round((mate.maxHp || 100) * 0.15));
+                mate.hp = Math.min(mate.maxHp || 100, (mate.hp || 0) + healAmt);
+                this.addCombatPopup(mate.x, mate.y, "hp", healAmt, mate.id);
+            });
+            const grandRadius = 164 + rangeBoost;
+            const grandAtk = Math.round(atk * 1.65);
+            enemies.forEach(e => {
+                if (!e || e.hp <= 0) return;
+                if (
+                    Math.hypot(e.x - player.x, e.y - player.y) <= grandRadius + (e.aquatic ? 14 : 0) &&
+                    this.canMeleeAcrossElevation(player.maze, player, e) &&
+                    this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, Boolean(e.aquatic || e.flying))
+                ) {
+                    e.sleepUntil = Math.max(e.sleepUntil || 0, now + 2400);
+                    applySkill2Hit(e, grandAtk, 48);
+                }
+            });
+            this.skillTelegraphs.push({
+                kind: "hero-hammer-slam",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                radius: grandRadius,
+                color: "#0ea5e9",
+                createdAt: now,
+                expiresAt: now + 520,
+            });
+        }
+
+        const displayHost = this.endlessSoloPartner && player.isCpu && this.Players.P1 ? this.Players.P1 : player;
+        this.showPlayerNotice(displayHost, `${skill.name}!`);
+        this.markStatsDirty();
+        this.updateStats();
+        this.scheduleEndlessSave(600);
+        return true;
+    },
+
+    getWeaponStrikeSpec(weaponClass, evoTier = 0) {
         let minForward = -6;
         let maxForward = 42;
         let maxLateral = 22;
         let engageRange = 92;
-        if (weaponClass === "great-sword") {
-            maxForward = 42;
+        let pierceCount = 0;
+        if (weaponClass === "dual-sword") {
+            maxForward = 44;
+            maxLateral = 24;
+        } else if (weaponClass === "shield-sword") {
+            maxForward = 44;
+            maxLateral = 26;
+        } else if (weaponClass === "great-sword") {
+            minForward = -8;
+            maxForward = 48;
             maxLateral = 64; // 3 grids laterally (side-to-side)
+            engageRange = 100;
         } else if (weaponClass === "spear-sword") {
+            minForward = -4;
             maxForward = 126; // 3 grids straight forward
             engageRange = 132;
         } else if (weaponClass === "archer") {
@@ -3264,8 +6625,35 @@ const Game = {
             maxForward = 420; // maksimal 10 grids
             maxLateral = 26;
             engageRange = 420;
+        } else if (weaponClass === "mage-staff") {
+            minForward = 42; // minimal 1 grid (point-blank triggers blast)
+            maxForward = 252; // 6 grids
+            maxLateral = 30;
+            engageRange = 252;
+        } else if (weaponClass === "scythe-blade") {
+            minForward = -8;
+            maxForward = 68;
+            maxLateral = 52;
+            engageRange = 104;
+        } else if (weaponClass === "hammer-guardian") {
+            minForward = -6;
+            maxForward = 52;
+            maxLateral = 42;
+            engageRange = 96;
         }
-        return { minForward, maxForward, maxLateral, engageRange };
+        if (
+            weaponClass &&
+            Number(evoTier) >= 2 &&
+            typeof GameData !== "undefined" &&
+            typeof GameData.getEvolutionTierBonus === "function"
+        ) {
+            const tierBonus = GameData.getEvolutionTierBonus(weaponClass, evoTier);
+            maxForward += tierBonus.forwardBonusPx || 0;
+            maxLateral += tierBonus.lateralBonusPx || 0;
+            engageRange += Math.round((tierBonus.forwardBonusPx || 0) * 0.8);
+            pierceCount = tierBonus.pierceCount || 0;
+        }
+        return { minForward, maxForward, maxLateral, engageRange, pierceCount };
     },
 
     orientPlayerToward(player, targetX, targetY) {
@@ -3281,7 +6669,6 @@ const Game = {
         if (!player || !player.maze) return null;
         const enemyList = this.getEnemies(player);
         if (!enemyList || !enemyList.length) return null;
-        const maxRangeSq = maxRange * maxRange;
         let bestInBand = null;
         let bestInBandDist = Infinity;
         let closestAny = null;
@@ -3289,11 +6676,35 @@ const Game = {
         for (let i = 0; i < enemyList.length; i += 1) {
             const enemy = enemyList[i];
             if (!enemy || enemy.hp <= 0) continue;
+            const effectiveOverWater = allowOverWater || Boolean(enemy.aquatic || enemy.flying);
+            const highGround = this.getHighGroundCombatBonus(player.maze, player, enemy);
+            const effectiveMaxRange =
+                maxRange + (enemy.aquatic ? 14 : 0) + (allowOverWater ? 0 : highGround.reachBonus);
             const dx = enemy.x - player.x;
             const dy = enemy.y - player.y;
             const distSq = dx * dx + dy * dy;
-            if (distSq > maxRangeSq) continue;
-            if (!this.hasLineOfSight(player.maze, player.x, player.y, enemy.x, enemy.y, allowOverWater)) continue;
+            if (distSq > effectiveMaxRange * effectiveMaxRange) continue;
+            if (allowOverWater) {
+                const cliffShot = this.evaluateProjectileCliffShot(
+                    player.maze,
+                    player.x,
+                    player.y,
+                    enemy.x,
+                    enemy.y,
+                    effectiveMaxRange,
+                    {
+                        isFlying: Boolean(player.flying || enemy.flying),
+                        allowOverWater: effectiveOverWater,
+                        clearanceRadius: 6,
+                    },
+                );
+                if (!cliffShot.canHit) continue;
+            } else {
+                if (!this.canMeleeAcrossElevation(player.maze, player, enemy)) continue;
+                if (!this.hasLineOfSight(player.maze, player.x, player.y, enemy.x, enemy.y, effectiveOverWater, 0)) {
+                    continue;
+                }
+            }
             const dist = Math.sqrt(distSq);
             if (dist >= minRange && dist < bestInBandDist) {
                 bestInBandDist = dist;
@@ -3314,7 +6725,14 @@ const Game = {
         AudioManager.playVictoryFanfare();
         this.grantExp(killer, enemy.exp || 30);
         const dropCountOrFlag = enemy.coinDropCount !== undefined ? enemy.coinDropCount : enemy.hasCoinDrop;
-        this.spawnEnemyDrop(enemy.x, enemy.y, killer, dropCountOrFlag, Boolean(enemy.isBoss));
+        this.spawnEnemyDrop(
+            enemy.x,
+            enemy.y,
+            killer,
+            dropCountOrFlag,
+            Boolean(enemy.isBoss),
+            Boolean(enemy.isMiniBoss),
+        );
         if (enemy.isBoss && killer && this.isBossDefeated(killer)) {
             this.showPlayerNotice(killer, "Stage Boss kalah! Kumpulkan koin untuk membuka pintu!");
         }
@@ -3327,23 +6745,49 @@ const Game = {
     },
 
     getExpectedEnergyEfficiency(charLevel, evolved = false) {
-        const levelUps = (evolved ? 14 : 0) + Math.max(0, (Number(charLevel) || 1) - 1);
+        const lvl = Math.max(1, Number(charLevel) || 1);
+        const levelUps = evolved && lvl < 15 ? 14 + Math.max(0, lvl - 1) : Math.max(0, lvl - 1);
         return Math.max(0.4, Number((1.0 - levelUps * 0.06).toFixed(4)));
     },
 
     grantExp(player, amount) {
+        if (!player) return;
+        if (
+            this.gameMode === "endless" &&
+            this.Players.P1 &&
+            this.Players.P1 !== player &&
+            (this.endlessSoloPartner || player.isCpu)
+        ) {
+            this.grantExp(this.Players.P1, amount);
+            return;
+        }
         player.exp = (player.exp || 0) + amount;
         player.charLevel = player.charLevel || 1;
+        if (player.levelBaseHp === undefined || (player.charLevel > 1 && player.levelBaseHp === 100 && (player.baseHp || 100) > 100)) {
+            const shop = player.shopUpgrades || {};
+            const evo = player.evoBonuses || {};
+            player.levelBaseHp = Math.max(100, (player.baseHp || 100) - (shop.statHp || 0) * 30 - (evo.hp || 0));
+            player.levelBaseAtk = Math.max(14, (player.baseAtk || 14) - (shop.statAtk || 0) * 6 - (evo.atk || 0));
+            player.levelBaseDef = Math.max(4, (player.baseDef || 4) - (shop.statDef || 0) * 2 - (evo.def || 0));
+        }
         let maxExp = this.getMaxExpForLevel(player.charLevel);
         let shouldPromptEvo = false;
         while (player.exp >= maxExp) {
             player.exp -= maxExp;
             player.charLevel += 1;
-            player.baseHp += player.evolved ? 24 : 18;
-            player.baseAtk += player.evolved ? 5 : 4;
-            player.baseDef += player.evolved ? 4 : 3;
+            if (typeof GameData !== "undefined" && typeof GameData.getClassLevelBaseStats === "function") {
+                const nextBase = GameData.getClassLevelBaseStats(player.weaponClass, player.charLevel, player.evolved);
+                player.levelBaseHp = nextBase.hp;
+                player.levelBaseAtk = nextBase.atk;
+                player.levelBaseDef = nextBase.def;
+                player.levelBaseEnergy = nextBase.energy;
+            } else {
+                player.levelBaseHp += player.evolved ? 24 : 18;
+                player.levelBaseAtk += player.evolved ? 5 : 4;
+                player.levelBaseDef += player.evolved ? 4 : 3;
+            }
             const hpBeforeLevelUp = player.hp;
-            this.recalculatePlayerStats(player);
+            this.recalculateAllUpgradesAndStats(player);
             player.hp = player.maxHp;
             this.addCombatPopup(player.x, player.y, "hp", player.hp - hpBeforeLevelUp, player.id);
             player.energyEfficiency = this.getExpectedEnergyEfficiency(player.charLevel, player.evolved);
@@ -3357,19 +6801,91 @@ const Game = {
                 shouldPromptEvo = true;
                 break;
             }
+            // Advanced Evolution Check at every multiple of 15 (Lv.30, Lv.45, Lv.60, ...)
+            if (this.gameMode === "endless" && player.evolved && player.weaponClass) {
+                const targetTier = Math.max(1, Math.floor(player.charLevel / 15));
+                if (targetTier > (player.evoTier || 1)) {
+                    this.advancePlayerEvolutionTier(player, targetTier);
+                }
+            }
         }
         this.syncPlayerMetaBadge(player);
         this.syncEvolutionReady(player);
+        if (this.gameMode === "endless" && (this.endlessSoloPartner || !player.isCpu)) {
+            this.syncPartnerAiLevelWithPlayer();
+        }
         if (shouldPromptEvo) {
             this.triggerPlayerEvolution(player);
         }
         this.scheduleEndlessSave(1500);
     },
 
+    advancePlayerEvolutionTier(player, targetTier) {
+        if (!player || !player.evolved || !player.weaponClass) return false;
+        const resolvedTier = Math.max(1, Math.floor(Number(targetTier) || 1));
+        const prevTier = player.evoTier || 1;
+        if (resolvedTier <= prevTier) return false;
+        const hpBefore = player.hp || 100;
+        player.evoTier = resolvedTier;
+        this.recalculateAllUpgradesAndStats(player);
+        player.hp = player.maxHp;
+        player.energy = player.maxEnergy;
+        this.addCombatPopup(player.x, player.y, "hp", Math.max(0, player.hp - hpBefore), player.id);
+
+        player.lastRenderedEvoTier = resolvedTier;
+        const backpack = this.getBackpackTier();
+        if (player.marker && (!this.endlessSoloPartner || this.getSoloPovPlayer() === player)) {
+            Dom.clear(player.marker);
+            player.marker.appendChild(
+                Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass, resolvedTier),
+            );
+            this.reattachPlayerMarkerChildren(player);
+        }
+        if (this.Players.P1 && this.Players.P1.partnerMarker) {
+            this.Players.P1.partnerMarker.dataset.visualKey = "";
+        }
+        if (this.Players.P1 && this.Players.P1.marker) {
+            this.Players.P1.marker.dataset.focusVisualKey = "";
+        }
+
+        const evoSpec =
+            typeof GameData !== "undefined" && GameData.PLAYER_EVOLUTIONS
+                ? GameData.PLAYER_EVOLUTIONS[player.weaponClass]
+                : null;
+        const skill2 =
+            typeof GameData !== "undefined" && typeof GameData.getEvolutionSkillSpec === "function"
+                ? GameData.getEvolutionSkillSpec(player.weaponClass, resolvedTier, 2)
+                : null;
+        const displayHost = this.endlessSoloPartner && player.isCpu && this.Players.P1 ? this.Players.P1 : player;
+        AudioManager.playVictoryFanfare();
+        if (resolvedTier === 2 && skill2) {
+            this.showPlayerNotice(
+                displayHost,
+                `Evolusi Lanjutan Tier 2! ${evoSpec ? evoSpec.name : "Ksatria"} membuka ${skill2.name} & wujud baru!`,
+            );
+        } else {
+            this.showPlayerNotice(
+                displayHost,
+                `Evolusi Lanjutan Tier ${resolvedTier}! Stat Dasar, Serangan & Skill meningkat!`,
+            );
+        }
+        this.syncPlayerMetaBadge(player);
+        this.syncControlModeUI();
+        this.updateStats();
+        return true;
+    },
+
     applyFaintExpPenalty(player) {
         if (!player) return { penaltyExp: 0, deEvolved: false, levelDropped: false };
         player.charLevel = Math.max(1, Number(player.charLevel) || 1);
         player.exp = Number(player.exp) || 0;
+        if (player.levelBaseHp === undefined || (player.charLevel > 1 && player.levelBaseHp === 100 && (player.baseHp || 100) > 100)) {
+            const shop = player.shopUpgrades || {};
+            const evo = player.evoBonuses || {};
+            player.levelBaseHp = Math.max(100, (player.baseHp || 100) - (shop.statHp || 0) * 30 - (evo.hp || 0));
+            player.levelBaseAtk = Math.max(14, (player.baseAtk || 14) - (shop.statAtk || 0) * 6 - (evo.atk || 0));
+            player.levelBaseDef = Math.max(4, (player.baseDef || 4) - (shop.statDef || 0) * 2 - (evo.def || 0));
+        }
         const startLevel = player.charLevel;
         const startExp = player.exp;
         const penaltyExp = Math.round(this.getMaxExpForLevel(player.charLevel) * 0.5);
@@ -3377,18 +6893,28 @@ const Game = {
 
         let deEvolved = false;
         while (player.exp < 0) {
-            if (player.charLevel > 1) {
+            if (player.charLevel > 15 || (!player.evolved && player.charLevel > 1)) {
                 player.charLevel -= 1;
-                player.baseHp = Math.max(100, (player.baseHp || 100) - (player.evolved ? 24 : 18));
-                player.baseAtk = Math.max(14, (player.baseAtk || 14) - (player.evolved ? 5 : 4));
-                player.baseDef = Math.max(4, (player.baseDef || 4) - (player.evolved ? 4 : 3));
+                if (typeof GameData !== "undefined" && typeof GameData.getClassLevelBaseStats === "function") {
+                    const prevBase = GameData.getClassLevelBaseStats(player.weaponClass, player.charLevel, player.evolved);
+                    player.levelBaseHp = prevBase.hp;
+                    player.levelBaseAtk = prevBase.atk;
+                    player.levelBaseDef = prevBase.def;
+                    player.levelBaseEnergy = prevBase.energy;
+                } else {
+                    player.levelBaseHp = Math.max(100, (player.levelBaseHp || 100) - (player.evolved ? 24 : 18));
+                    player.levelBaseAtk = Math.max(14, (player.levelBaseAtk || 14) - (player.evolved ? 5 : 4));
+                    player.levelBaseDef = Math.max(4, (player.levelBaseDef || 4) - (player.evolved ? 4 : 3));
+                }
                 player.exp += this.getMaxExpForLevel(player.charLevel);
-            } else if (player.evolved) {
-                player.evoBonuses = { hp: 0, atk: 0, def: 0 };
-                // Revert the Lv.14->Lv.15 bump applied just before evolution triggered
-                player.baseHp = Math.max(100, (player.baseHp || 100) - 18);
-                player.baseAtk = Math.max(14, (player.baseAtk || 14) - 4);
-                player.baseDef = Math.max(4, (player.baseDef || 4) - 3);
+            } else if (player.evolved && player.charLevel <= 15) {
+                player.evoBonuses = { hp: 0, atk: 0, def: 0, energy: 0, atkSpeedBonus: 0, skillHasteBonus: 0 };
+                player.evoAtkSpeedBonus = 0;
+                player.evoSkillHasteBonus = 0;
+                player.evoSpeedBonus = 0;
+                player.barrierHp = 0;
+                player.barrierUntil = 0;
+                player.evoTier = 0;
                 player.evolved = false;
                 player.weaponClass = null;
                 player.parryChance = 0;
@@ -3398,6 +6924,18 @@ const Game = {
                 player.attackRange = 1;
                 player.attackArea = "single_front";
                 player.charLevel = 14;
+                if (typeof GameData !== "undefined" && typeof GameData.getClassLevelBaseStats === "function") {
+                    const base14 = GameData.getClassLevelBaseStats(null, 14, false);
+                    player.levelBaseHp = base14.hp;
+                    player.levelBaseAtk = base14.atk;
+                    player.levelBaseDef = base14.def;
+                    player.levelBaseEnergy = base14.energy;
+                } else {
+                    player.levelBaseHp = Math.max(100, (player.levelBaseHp || 100) - 18);
+                    player.levelBaseAtk = Math.max(14, (player.levelBaseAtk || 14) - 4);
+                    player.levelBaseDef = Math.max(4, (player.levelBaseDef || 4) - 3);
+                    player.levelBaseEnergy = 100;
+                }
                 player.exp += this.getMaxExpForLevel(14);
                 deEvolved = true;
             } else {
@@ -3406,6 +6944,11 @@ const Game = {
             }
         }
 
+        if (player.evolved) {
+            player.evoTier = Math.max(1, Math.floor(Math.max(15, player.charLevel) / 15));
+        } else {
+            player.evoTier = 0;
+        }
         player.energyEfficiency = this.getExpectedEnergyEfficiency(player.charLevel, player.evolved);
         if (player.charLevel < 15) player._evolutionPromptedAt15 = false;
         this.recalculateAllUpgradesAndStats(player);
@@ -3413,14 +6956,23 @@ const Game = {
         player.energy = player.maxEnergy;
 
         player.lastRenderedWeaponClass = player.weaponClass;
-        if (player.marker) {
+        player.lastRenderedEvoTier = player.evoTier || 0;
+        if (player.marker && (!this.endlessSoloPartner || this.getSoloPovPlayer() === player)) {
             Dom.clear(player.marker);
             const backpack = this.getBackpackTier();
             player.marker.appendChild(
-                Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass),
+                Sprites.catKnight(
+                    player.color,
+                    "idle",
+                    38,
+                    player.facing,
+                    backpack,
+                    0,
+                    player.weaponClass,
+                    player.evoTier || 1,
+                ),
             );
-            if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
-            if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
+            this.reattachPlayerMarkerChildren(player);
         }
         this.syncPlayerMetaBadge(player);
         this.syncEvolutionReady(player);
@@ -3438,6 +6990,7 @@ const Game = {
         }
 
         if (this.gameMode === "endless") {
+            if (this.endlessSoloPartner || !player.isCpu) this.syncPartnerAiLevelWithPlayer();
             this.saveCurrentEndlessSession();
         }
         return { penaltyExp, deEvolved, levelDropped };
@@ -3446,94 +6999,127 @@ const Game = {
     triggerPlayerEvolution(player) {
         if (!player || player.evolved) return;
 
-        // Auto evolution for CPU player
-        if (player.isCpu) {
-            const chosenEvo = Object.values(GameData.PLAYER_EVOLUTIONS)[0];
-            if (chosenEvo) this.applyPlayerEvolution(player, chosenEvo);
-            return;
-        }
-
-        if (this.gameMode === "endless" && !player.isCpu && !player.evolved) {
-            // Safeguard only; evolution trigger happens in grantExp
-        }
-
         // Clear any pending pointer drag when evolution modal opens
-        player.keys.clear();
-        player.input = { x: 0, y: 0 };
-        player.touchMovePointerId = null;
-        player.lastTouchPos = null;
-
-        AudioManager.playVictoryFanfare();
-
-        const cards = Object.values(GameData.PLAYER_EVOLUTIONS).map(evo => {
-            const card = Dom.el(
-                "button",
-                {
-                    type: "button",
-                    className: "evolution-minimal-card",
-                    title: evo.desc,
-                    "aria-label": `${evo.name}. +${evo.bonusHp} HP, +${evo.bonusAtk} ATK, +${evo.bonusDef} DEF. ${evo.special}`,
-                },
-                [
-                    Dom.el("div", { className: "evo-mini-icon-wrap" }, [
-                        Sprites.icon(evo.icon, 20, "#fde047"),
-                    ]),
-                    Dom.el("div", { className: "evo-mini-info" }, [
-                        Dom.el("div", { className: "evo-mini-head" }, [
-                            Dom.el("strong", { className: "evo-mini-name" }, evo.name),
-                            Dom.el("span", { className: "evo-mini-special" }, evo.special),
-                        ]),
-                        Dom.el("div", { className: "evo-mini-chips" }, [
-                            Dom.el("span", { className: "evo-chip evo-chip-hp" }, `+${evo.bonusHp} HP`),
-                            Dom.el("span", { className: "evo-chip evo-chip-atk" }, `+${evo.bonusAtk} ATK`),
-                            Dom.el("span", { className: "evo-chip evo-chip-def" }, `+${evo.bonusDef} DEF`),
-                            ...(evo.skill ? [Dom.el("span", { className: "evo-chip evo-chip-skill" }, `Skill: ${evo.skill.name}`)] : []),
-                        ]),
-                        ...(evo.counterHint
-                            ? [Dom.el("div", { className: "evo-mini-counter" }, evo.counterHint)]
-                            : []),
-                    ]),
-                ],
-            );
-            this.bindFastTap(
-                card,
-                () => {
-                    if (window.App) App._onModalDismiss = null;
-                    this.applyPlayerEvolution(player, evo);
-                    if (window.App) App.hideModal(false);
-                },
-                { allowScroll: true, dedupeMs: 280 },
-            );
-            return card;
+        Object.values(this.Players || {}).forEach(p => {
+            if (!p) return;
+            p.keys.clear();
+            p.input = { x: 0, y: 0 };
+            p.touchMovePointerId = null;
+            p.lastTouchPos = null;
         });
 
-        const container = Dom.el("div", { className: "evolution-minimal-modal" }, [
-            Dom.el(
-                "p",
-                { className: "evolution-subtitle" },
-                "Pilih 1 evolusi senjata permanen (sentuh kartu):",
-            ),
-            Dom.el("div", { className: "evolution-minimal-grid" }, cards),
-        ]);
+        const openEvolutionSelectionModal = () => {
+            if (!this.isPlaying || player.evolved) return;
+            AudioManager.playVictoryFanfare();
+            const isAiPartner = Boolean(player.isCpu);
+            const cards = Object.values(GameData.PLAYER_EVOLUTIONS).map(evo => {
+                const roleTag = evo.role || "balance";
+                const roleLabel = evo.roleLabel || "Balance";
+                const card = Dom.el(
+                    "button",
+                    {
+                        type: "button",
+                        className: "evolution-minimal-card",
+                        dataset: { evoId: evo.id, evoRole: roleTag },
+                        title: evo.desc,
+                        "aria-label": `${evo.name} (${roleLabel}). +${evo.bonusHp} HP, +${evo.bonusAtk} ATK, +${evo.bonusDef} DEF. ${evo.special}`,
+                    },
+                    [
+                        Dom.el("div", { className: "evo-mini-icon-wrap" }, [
+                            Sprites.icon(evo.icon, 20, "#fde047"),
+                        ]),
+                        Dom.el("div", { className: "evo-mini-info" }, [
+                            Dom.el("div", { className: "evo-mini-head" }, [
+                                Dom.el("strong", { className: "evo-mini-name" }, evo.name),
+                                Dom.el("span", { className: `evo-role-pill evo-role-pill--${roleTag}` }, roleLabel),
+                                Dom.el("span", { className: "evo-mini-special" }, evo.special),
+                            ]),
+                            Dom.el("div", { className: "evo-mini-chips" }, [
+                                Dom.el("span", { className: "evo-chip evo-chip-hp" }, `+${evo.bonusHp} HP`),
+                                Dom.el("span", { className: "evo-chip evo-chip-atk" }, `+${evo.bonusAtk} ATK`),
+                                Dom.el("span", { className: "evo-chip evo-chip-def" }, `+${evo.bonusDef} DEF`),
+                                ...(evo.bonusEnergy > 0
+                                    ? [Dom.el("span", { className: "evo-chip evo-chip-energy" }, `+${evo.bonusEnergy} EN`)]
+                                    : []),
+                                ...(evo.bonusSpeed > 0
+                                    ? [Dom.el("span", { className: "evo-chip evo-chip-speed" }, `+${Math.round(evo.bonusSpeed * 100)}% Spd`)]
+                                    : []),
+                                ...(evo.skill
+                                    ? [Dom.el("span", { className: "evo-chip evo-chip-skill" }, `Skill: ${evo.skill.name}`)]
+                                    : []),
+                            ]),
+                            ...(evo.counterHint
+                                ? [Dom.el("div", { className: "evo-mini-counter" }, evo.counterHint)]
+                                : []),
+                        ]),
+                    ],
+                );
+                this.bindFastTap(
+                    card,
+                    () => {
+                        if (window.App) App._onModalDismiss = null;
+                        if (window.App) App.hideModal(false);
+                        this.applyPlayerEvolution(player, evo);
+                    },
+                    { allowScroll: true, dedupeMs: 280 },
+                );
+                return card;
+            });
 
-        const notifyManualTrigger = () => {
-            if (this.isEvolutionReady(player)) {
-                this.syncEvolutionReady(player);
-                this.showPlayerNotice(player, "Sentuh ksatria berpendar emas untuk memilih evolusi!");
+            const container = Dom.el("div", { className: "evolution-minimal-modal" }, [
+                Dom.el(
+                    "p",
+                    { className: "evolution-subtitle" },
+                    isAiPartner
+                        ? "Pilih kelas evolusi senjata untuk Partner AI (sentuh kartu):"
+                        : "Pilih 1 evolusi senjata permanen (sentuh kartu):",
+                ),
+                Dom.el("div", { className: "evolution-minimal-grid" }, cards),
+            ]);
+
+            const notifyManualTrigger = () => {
+                this.isCinematicPaused = false;
+                if (this.isEvolutionReady(player)) {
+                    const displayTarget = player.isCpu && this.Players.P1 ? this.Players.P1 : player;
+                    this.syncEvolutionReady(
+                        player,
+                        player.isCpu && this.Players.P1 ? this.Players.P1.partnerMarker : player.marker,
+                    );
+                    this.showPlayerNotice(
+                        displayTarget,
+                        isAiPartner
+                            ? "Sentuh Partner AI berpendar emas untuk memilih evolusinya!"
+                            : "Sentuh ksatria berpendar emas untuk memilih evolusi!",
+                    );
+                }
+            };
+
+            this.isCinematicPaused = true;
+            if (window.App) {
+                App.showModal(
+                    isAiPartner ? "Evolusi Partner AI (Lv.15)" : "Evolusi Ksatria (Lv.15)",
+                    container,
+                    null,
+                    null,
+                    "Tutup",
+                    notifyManualTrigger,
+                    "evolution",
+                    { onDismiss: notifyManualTrigger },
+                );
+            } else {
+                this.isCinematicPaused = false;
             }
         };
 
-        if (window.App) {
-            App.showModal(
-                "Evolusi Ksatria (Lv.15)",
-                container,
-                null,
-                null,
-                "Tutup",
-                notifyManualTrigger,
-                "evolution",
-                { onDismiss: notifyManualTrigger },
-            );
+        const hasLiveUi = Boolean(
+            typeof document !== "undefined" &&
+                ((player.viewport && player.viewport.isConnected) ||
+                    (this.endlessSoloPartner && this.Players.P1 && this.Players.P1.viewport && this.Players.P1.viewport.isConnected)),
+        );
+        if (hasLiveUi) {
+            this.playLevel15Cinematic(player, openEvolutionSelectionModal);
+        } else {
+            openEvolutionSelectionModal();
         }
     },
 
@@ -3542,45 +7128,299 @@ const Game = {
         player.evolved = true;
         player._evolutionPromptedAt15 = false;
         player.weaponClass = evo.id;
-        player.charLevel = 1;
-        player.exp = 0;
-        player.evoBonuses = {
-            hp: evo.bonusHp || 10,
-            atk: evo.bonusAtk || 5,
-            def: evo.bonusDef || 2,
-        };
-        this.recalculateAllUpgradesAndStats(player);
-        player.hp = player.maxHp;
-        this.addCombatPopup(player.x, player.y, "hp", player.hp - hpBeforeEvolution, player.id);
+        player.charLevel = Math.max(15, Number(player.charLevel) || 15);
+        player.evoTier = Math.max(1, Math.floor(player.charLevel / 15));
         player.parryChance = evo.parryChance || 0;
         player.statusImmune = Boolean(evo.statusImmune);
         player.attackCooldown = evo.attackCooldown || 320;
         player.attackRange = evo.attackRange || 1;
         player.attackArea = evo.attackArea || "single_front";
         player.aggroOnHit = Boolean(evo.aggroOnHit);
+        this.recalculateAllUpgradesAndStats(player);
+        player.hp = player.maxHp;
+        player.energy = player.maxEnergy;
+        player.energyEfficiency = this.getExpectedEnergyEfficiency(player.charLevel, true);
+        this.addCombatPopup(player.x, player.y, "hp", Math.max(0, player.hp - hpBeforeEvolution), player.id);
 
         AudioManager.playLevelUp();
-        this.showPlayerNotice(player, `Ksatria berevolusi menjadi ${evo.name}!`);
+        const noticeHost = this.endlessSoloPartner && this.Players.P1 ? this.Players.P1 : player;
+        this.showPlayerNotice(
+            noticeHost,
+            player.id === "P2" && (this.endlessSoloPartner || player.isCpu)
+                ? `Partner berevolusi menjadi ${evo.name}!`
+                : `Ksatria berevolusi menjadi ${evo.name}!`,
+        );
         if (window.App && typeof App.recordGlossaryDiscovery === "function") {
             App.recordGlossaryDiscovery("players", evo.id);
         }
-        this.saveCurrentEndlessSession();
         this.syncPlayerMetaBadge(player);
-        this.syncEvolutionReady(player);
+        this.syncEvolutionReady(
+            player,
+            player.id === "P2" && this.endlessSoloPartner && this.Players.P1
+                ? this.getSoloPovPlayer() === player
+                    ? this.Players.P1.marker
+                    : this.Players.P1.partnerMarker || player.marker
+                : player.marker,
+        );
+        if (this.Players.P1 && this.Players.P1.partnerMarker) {
+            this.Players.P1.partnerMarker.dataset.visualKey = "";
+        }
+        if (this.Players.P1 && this.Players.P1.marker) {
+            this.Players.P1.marker.dataset.focusVisualKey = "";
+        }
+        if (this.gameMode === "endless") {
+            this.syncPartnerAiLevelWithPlayer();
+        }
         this.syncControlModeUI();
         this.updateStats();
         if (typeof player.reclampDock === "function") {
             player.reclampDock();
         }
-        if (player.marker) {
+        player.lastRenderedWeaponClass = player.weaponClass;
+        player.lastRenderedEvoTier = player.evoTier;
+        if (player.marker && (!this.endlessSoloPartner || this.getSoloPovPlayer() === player)) {
             Dom.clear(player.marker);
             const backpack = this.getBackpackTier();
             player.marker.appendChild(
-                Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass),
+                Sprites.catKnight(
+                    player.color,
+                    "idle",
+                    38,
+                    player.facing,
+                    backpack,
+                    0,
+                    player.weaponClass,
+                    player.evoTier || 1,
+                ),
             );
-            if (player.hpBarHolder) player.marker.appendChild(player.hpBarHolder);
-            if (player.metaBadgeHolder) player.marker.appendChild(player.metaBadgeHolder);
+            this.reattachPlayerMarkerChildren(player);
         }
+        this.saveCurrentEndlessSession();
+
+        const hasLiveUi = Boolean(
+            typeof document !== "undefined" &&
+                ((player.viewport && player.viewport.isConnected) ||
+                    (this.endlessSoloPartner && this.Players.P1 && this.Players.P1.viewport && this.Players.P1.viewport.isConnected)),
+        );
+        const maybeQueuePartnerEvo = () => {
+            this.isCinematicPaused = false;
+            if (player.id === "P1" && this.Players.P2 && (this.Players.P2.isCpu || this.endlessSoloPartner) && this.isEvolutionReady(this.Players.P2)) {
+                this.triggerPlayerEvolution(this.Players.P2);
+            }
+        };
+        if (hasLiveUi) {
+            this.playEvolutionTransformCinematic(player, evo, maybeQueuePartnerEvo);
+        } else {
+            maybeQueuePartnerEvo();
+        }
+    },
+
+    syncPartnerAiLevelWithPlayer() {
+        if (
+            this.gameMode !== "endless" ||
+            !this.Players.P1 ||
+            !this.Players.P2 ||
+            (!this.Players.P2.isCpu && !this.endlessSoloPartner)
+        ) {
+            return;
+        }
+        const p1 = this.Players.P1;
+        const p2 = this.Players.P2;
+        if (!p1 || !p2) return;
+        const targetLevel = Math.max(1, Number(p1.charLevel) || 1);
+        const prevLevel = p2.charLevel || 1;
+        const prevTier = p2.evoTier || (p2.evolved ? 1 : 0);
+        p2.charLevel = targetLevel;
+        p2.exp = p1.evolved === p2.evolved ? p1.exp || 0 : 0;
+        if (typeof GameData !== "undefined" && typeof GameData.getClassLevelBaseStats === "function") {
+            const p2Base = GameData.getClassLevelBaseStats(p2.weaponClass, targetLevel, p2.evolved);
+            p2.levelBaseHp = p2Base.hp;
+            p2.levelBaseAtk = p2Base.atk;
+            p2.levelBaseDef = p2Base.def;
+            p2.levelBaseEnergy = p2Base.energy;
+            p2.evoTier = p2.evolved ? Math.max(1, Math.floor(targetLevel / 15)) : 0;
+        } else if (p2.evolved) {
+            const preUps = 14;
+            const postUps = Math.max(0, targetLevel - 15);
+            p2.levelBaseHp = 100 + preUps * 18 + postUps * 24;
+            p2.levelBaseAtk = 14 + preUps * 4 + postUps * 5;
+            p2.levelBaseDef = 4 + preUps * 3 + postUps * 4;
+            p2.evoTier = Math.max(1, Math.floor(targetLevel / 15));
+        } else {
+            const baseUps = Math.max(0, targetLevel - 1);
+            p2.levelBaseHp = 100 + baseUps * 18;
+            p2.levelBaseAtk = 14 + baseUps * 4;
+            p2.levelBaseDef = 4 + baseUps * 3;
+            p2.evoTier = 0;
+        }
+        p2.energyEfficiency = this.getExpectedEnergyEfficiency(targetLevel, p2.evolved);
+        this.recalculateAllUpgradesAndStats(p2);
+        if (targetLevel > prevLevel || (p2.evoTier || 0) > prevTier) {
+            p2.hp = p2.maxHp;
+            p2.energy = p2.maxEnergy;
+        }
+        this.syncPlayerMetaBadge(p2);
+        this.syncEvolutionReady(
+            p2,
+            this.endlessSoloPartner && this.getSoloPovPlayer() === p2
+                ? p1.marker
+                : p1.partnerMarker && p1.partnerMarker.isConnected
+                  ? p1.partnerMarker
+                  : p2.marker,
+        );
+        if (p1.partnerMarker) {
+            p1.partnerMarker.dataset.visualKey = "";
+        }
+        if (p1.marker) {
+            p1.marker.dataset.focusVisualKey = "";
+        }
+    },
+
+    playLevel15Cinematic(player, onDone) {
+        const host =
+            document.getElementById("screen-activity") ||
+            (player && player.viewport) ||
+            document.body;
+        if (!host) {
+            if (typeof onDone === "function") onDone();
+            return;
+        }
+        document.querySelectorAll(".evo-cinematic-overlay").forEach(el => el.remove());
+        this.isCinematicPaused = true;
+        const backpack = this.getBackpackTier();
+        const isAiPartner = Boolean(player && player.isCpu);
+        const actorColor = (player && player.color) || "red";
+
+        const overlay = Dom.el(
+            "div",
+            {
+                className: "evo-cinematic-overlay evo-cinematic--lv15",
+                role: "dialog",
+                "aria-live": "polite",
+                "aria-label": isAiPartner ? "Partner AI Mencapai Level 15" : "Ksatria Mencapai Level 15",
+            },
+            [
+                Dom.el("div", { className: "evo-light-beams", "aria-hidden": "true" }),
+                Dom.el("div", { className: "evo-cinematic-stage" }, [
+                    Dom.el("div", { className: "evo-rune-mandala", "aria-hidden": "true" }, [
+                        Dom.svgEl("svg", { viewBox: "0 0 180 180", width: "180", height: "180" }, [
+                            Dom.svgEl("circle", {
+                                cx: "90",
+                                cy: "90",
+                                r: "80",
+                                fill: "none",
+                                stroke: "#fde047",
+                                "stroke-width": "3",
+                                "stroke-dasharray": "12 8",
+                            }),
+                            Dom.svgEl("circle", {
+                                cx: "90",
+                                cy: "90",
+                                r: "62",
+                                fill: "rgba(250, 204, 21, 0.1)",
+                                stroke: "#34d399",
+                                "stroke-width": "2.5",
+                                "stroke-dasharray": "6 6",
+                            }),
+                            Dom.svgEl("polygon", {
+                                points: "90,14 156,128 24,128",
+                                fill: "none",
+                                stroke: "rgba(253, 224, 71, 0.55)",
+                                "stroke-width": "2",
+                            }),
+                        ]),
+                    ]),
+                    Dom.el("div", { className: "evo-cinematic-sprite evo-sprite-ascend" }, [
+                        Sprites.catKnight(actorColor, "idle", 88, "down", backpack, 0, null),
+                    ]),
+                    Dom.el("div", { className: "evo-cinematic-banner" }, [
+                        Dom.el("span", { className: "evo-cinematic-kicker" }, isAiPartner ? "PARTNER AI SIAP EVOLUSI" : "KEKUATAN PUNCAK"),
+                        Dom.el("h2", { className: "evo-cinematic-title" }, "LEVEL 15 TERCAPAI!"),
+                        Dom.el("p", { className: "evo-cinematic-sub" }, "Aura Ksatria Kucing terbuka — bersiap memilih kelas baru..."),
+                    ]),
+                ]),
+            ],
+        );
+
+        host.appendChild(overlay);
+        AudioManager.playLevelUp();
+
+        let finished = false;
+        const finish = () => {
+            if (finished) return;
+            finished = true;
+            if (overlay.isConnected) overlay.remove();
+            if (typeof onDone === "function") onDone();
+        };
+        overlay.addEventListener("pointerdown", finish, { once: true });
+        window.setTimeout(finish, 1450);
+    },
+
+    playEvolutionTransformCinematic(player, evo, onDone) {
+        const host =
+            document.getElementById("screen-activity") ||
+            (player && player.viewport) ||
+            document.body;
+        if (!host) {
+            if (typeof onDone === "function") onDone();
+            return;
+        }
+        document.querySelectorAll(".evo-cinematic-overlay").forEach(el => el.remove());
+        this.isCinematicPaused = true;
+        const backpack = this.getBackpackTier();
+        const actorColor = (player && player.color) || "red";
+
+        const overlay = Dom.el(
+            "div",
+            {
+                className: "evo-cinematic-overlay evo-cinematic--transform",
+                role: "dialog",
+                "aria-live": "polite",
+                "aria-label": `Transformasi Evolusi ${evo.name}`,
+            },
+            [
+                Dom.el("div", { className: "evo-morph-flash", "aria-hidden": "true" }),
+                Dom.el("div", { className: "evo-cinematic-stage" }, [
+                    Dom.el("div", { className: "evo-morph-stack" }, [
+                        Dom.el("div", { className: "evo-morph-base", "aria-hidden": "true" }, [
+                            Sprites.catKnight(actorColor, "idle", 88, "down", backpack, 0, null),
+                        ]),
+                        Dom.el("div", { className: "evo-morph-emblem", "aria-hidden": "true" }, [
+                            Sprites.icon(evo.icon, 42, "#fef08a"),
+                        ]),
+                        Dom.el("div", { className: "evo-morph-evolved" }, [
+                            Sprites.catKnight(actorColor, "attack", 96, "down", backpack, 1, evo.id),
+                        ]),
+                    ]),
+                    Dom.el("div", { className: "evo-cinematic-banner evo-transform-banner" }, [
+                        Dom.el(
+                            "span",
+                            { className: "evo-cinematic-kicker" },
+                            player && player.isCpu ? "TRANSFORMASI PARTNER AI" : "TRANSFORMASI EVOLUSI",
+                        ),
+                        Dom.el("h2", { className: "evo-cinematic-title" }, evo.name.toUpperCase()),
+                        Dom.el("div", { className: "evo-transform-chips" }, [
+                            Dom.el("span", {}, `+${evo.bonusHp} HP`),
+                            Dom.el("span", {}, `+${evo.bonusAtk} ATK`),
+                            Dom.el("span", {}, `+${evo.bonusDef} DEF`),
+                        ]),
+                    ]),
+                ]),
+            ],
+        );
+
+        host.appendChild(overlay);
+        AudioManager.playVictoryFanfare();
+
+        let finished = false;
+        const finish = () => {
+            if (finished) return;
+            finished = true;
+            if (overlay.isConnected) overlay.remove();
+            if (typeof onDone === "function") onDone();
+        };
+        overlay.addEventListener("pointerdown", finish, { once: true });
+        window.setTimeout(finish, 1700);
     },
 
     findSafeDropTile(maze, rawX, rawY) {
@@ -3599,7 +7439,14 @@ const Game = {
             if (!maze.walkable[idx]) return false;
             if (maze.reachableMask && !maze.reachableMask[idx]) return false;
             const tileSpec = maze.tiles ? maze.tiles[idx] : null;
-            if (tileSpec && (tileSpec.type === "river" || tileSpec.type === "river-branch" || tileSpec.type === "bridge")) {
+            if (
+                tileSpec &&
+                (tileSpec.solid ||
+                    tileSpec.type === "river" ||
+                    tileSpec.type === "river-branch" ||
+                    tileSpec.type === "bridge" ||
+                    tileSpec.type === "ramp")
+            ) {
                 return false;
             }
             return true;
@@ -3611,6 +7458,7 @@ const Game = {
 
         const visited = new Set([`${startX},${startY}`]);
         const queue = [{ x: startX, y: startY, dist: 0 }];
+        let head = 0;
         const dirs = [
             { dx: 1, dy: 0 },
             { dx: -1, dy: 0 },
@@ -3621,27 +7469,25 @@ const Game = {
             { dx: 1, dy: -1 },
             { dx: -1, dy: -1 },
         ];
-        while (queue.length > 0) {
-            const curr = queue.shift();
+        while (head < queue.length) {
+            const curr = queue[head++];
             if (curr.dist > 0 && isSafeTile(curr.x, curr.y)) {
                 return { x: curr.x, y: curr.y };
             }
-            if (curr.dist < 4) {
-                for (const d of dirs) {
-                    const nx = curr.x + d.dx;
-                    const ny = curr.y + d.dy;
-                    const key = `${nx},${ny}`;
-                    if (nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && !visited.has(key)) {
-                        visited.add(key);
-                        queue.push({ x: nx, y: ny, dist: curr.dist + 1 });
-                    }
+            for (const d of dirs) {
+                const nx = curr.x + d.dx;
+                const ny = curr.y + d.dy;
+                const key = `${nx},${ny}`;
+                if (nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && !visited.has(key)) {
+                    visited.add(key);
+                    queue.push({ x: nx, y: ny, dist: curr.dist + 1 });
                 }
             }
         }
         return { x: maze.start ? maze.start.x : startX, y: maze.start ? maze.start.y : startY };
     },
 
-    spawnEnemyDrop(x, y, player, guaranteeCoin = false, isBoss = false) {
+    spawnEnemyDrop(x, y, player, guaranteeCoin = false, isBoss = false, isMiniBoss = false) {
         if (!player || !player.maze) return;
         const worldItems = this.getWorldItems(player);
         const now = performance.now();
@@ -3665,6 +7511,8 @@ const Game = {
             typeof guaranteeCoin === "number" ? Math.max(0, Math.floor(guaranteeCoin)) : guaranteeCoin ? 1 : 0;
         if (isBoss) {
             coinsToDrop = Math.max(4, coinsToDrop);
+        } else if (isMiniBoss) {
+            coinsToDrop = Math.max(2, coinsToDrop);
         }
         if (this.gameMode === "endless" && !isBoss && player.level >= 16 && Math.random() < 0.35) {
             coinsToDrop += 1;
@@ -3692,51 +7540,48 @@ const Game = {
         }
 
         const difficulty = Math.max(1, Math.min(5, Number(this.difficultyStars) || 1));
-        if (!isBoss && Math.random() >= this.ITEM_DROP_CHANCE_BY_DIFFICULTY[difficulty - 1]) return;
+        if (!isBoss && !isMiniBoss && Math.random() >= this.ITEM_DROP_CHANCE_BY_DIFFICULTY[difficulty - 1]) return;
 
         const isEndless = this.gameMode === "endless";
-        const rareBossIds = isEndless
-            ? [
-                  "madu-emas",
-                  "kristal-angin",
-                  "perisai-kayu",
-                  "ramuan-kuat",
-                  "kantong-rimba",
-                  "jantung-rimba",
-                  "inti-aether",
-                  "batu-asah",
-                  "pelat-zirah",
-                  "elixir-vitalitas",
-                  "elixir-energi",
-                  "elixir-amarah",
-                  "elixir-benteng",
-                  "elixir-ksatria-abadi",
-                  "jimat-kecepatan-abadi",
-                  "ramuan-pulih-penuh",
-                  "seruling-hipnotis",
-              ]
-            : ["madu-emas", "kristal-angin", "perisai-kayu", "ramuan-kuat"];
-        const allPossibleDrops = Object.values(GameData.ITEM_CATALOG).filter(
-            item =>
-                item.dropWeight > 0 &&
-                item.id !== "buah-apel" &&
-                (item.id !== "bunga-kebangkitan" || (this.coopMode && isEndless)) &&
-                (!item.endlessOnly || isEndless) &&
-                (item.id !== "kantong-rimba" || isEndless),
-        );
-        const bossRarePool = isBoss
-            ? allPossibleDrops.filter(item => rareBossIds.includes(item.id))
-            : [];
-        const possibleDrops = bossRarePool.length > 0 ? bossRarePool : allPossibleDrops;
-        const totalWeight = possibleDrops.reduce((sum, item) => sum + item.dropWeight, 0);
-        let dropRoll = Math.random() * totalWeight;
-        const droppedItem =
-            possibleDrops.find(item => {
-                dropRoll -= item.dropWeight;
-                return dropRoll < 0;
-            }) || possibleDrops[possibleDrops.length - 1];
+        let droppedItem = null;
+        if (isMiniBoss && typeof GameData !== "undefined" && typeof GameData.getPermanentUpgradeItemIds === "function") {
+            const permIds = GameData.getPermanentUpgradeItemIds().filter(id => Boolean(GameData.ITEM_CATALOG[id]));
+            if (permIds.length > 0) {
+                const pickedPermId = permIds[Math.floor(Math.random() * permIds.length)];
+                droppedItem = GameData.ITEM_CATALOG[pickedPermId] || null;
+            }
+        }
+        if (!droppedItem) {
+            const possibleDrops =
+                typeof GameData !== "undefined" && typeof GameData.getDynamicDropPool === "function"
+                    ? GameData.getDynamicDropPool({
+                          stage: player.level || 1,
+                          difficultyStars: difficulty,
+                          gameMode: this.gameMode,
+                          coopMode: this.coopMode,
+                          isBoss,
+                      })
+                    : Object.values(GameData.ITEM_CATALOG).filter(
+                          item =>
+                              item.dropWeight > 0 &&
+                              item.id !== "buah-apel" &&
+                              (item.id !== "bunga-kebangkitan" || (this.coopMode && isEndless)) &&
+                              (!item.endlessOnly || isEndless) &&
+                              (item.id !== "kantong-rimba" || isEndless),
+                      );
+            const totalWeight = possibleDrops.reduce(
+                (sum, item) => sum + (item.effectiveDropWeight ?? item.dropWeight ?? 0),
+                0,
+            );
+            let dropRoll = Math.random() * totalWeight;
+            droppedItem =
+                possibleDrops.find(item => {
+                    dropRoll -= item.effectiveDropWeight ?? item.dropWeight ?? 0;
+                    return dropRoll < 0;
+                }) || possibleDrops[possibleDrops.length - 1];
+        }
 
-        const bag = this.coopMode ? this.sharedBag : player.bag;
+        const bag = this.getTargetBagForItem(player, droppedItem ? droppedItem.id : null);
         if (isEndless && !bag) {
             console.error("Ksatria Kucing: inventaris tidak tersedia untuk drop.");
             return;
@@ -3755,38 +7600,48 @@ const Game = {
             offsetY: coinsToDrop > 0 ? -5 : 0,
             bornAt: now,
         });
-        this.showPlayerNotice(player, `Musuh menjatuhkan ${droppedItem.name} di arena!`);
+        if (isMiniBoss) {
+            this.showPlayerNotice(player, `Mini Boss dikalahkan! Menjatuhkan Upgrade Permanen: ${droppedItem.name}!`);
+        } else {
+            this.showPlayerNotice(player, `Musuh menjatuhkan ${droppedItem.name} di arena!`);
+        }
     },
 
     closeStatusOverlay(player) {
         if (!player) return;
+        const viewportHost = player.viewport ? player : this.Players.P1 || player;
+        viewportHost.isStatusOpen = false;
+        viewportHost._statusTargetId = null;
         player.isStatusOpen = false;
-        player.keys.clear();
-        player.input = { x: 0, y: 0 };
-        player.touchMovePointerId = null;
-        player.lastTouchPos = null;
-        const knob = player.dock?.querySelector(".analog-stick-knob");
+        viewportHost.keys.clear();
+        viewportHost.input = { x: 0, y: 0 };
+        viewportHost.touchMovePointerId = null;
+        viewportHost.lastTouchPos = null;
+        const knob = viewportHost.dock?.querySelector(".analog-stick-knob");
         if (knob) knob.style.transform = "";
-        if (player.statusBackdrop && player.statusBackdrop.isConnected) {
-            player.statusBackdrop.remove();
+        if (viewportHost.statusBackdrop && viewportHost.statusBackdrop.isConnected) {
+            viewportHost.statusBackdrop.remove();
         }
-        player.statusBackdrop = null;
+        viewportHost.statusBackdrop = null;
     },
 
     closeBagOverlay(player) {
         if (!player) return;
+        const viewportHost = player.viewport ? player : this.Players.P1 || player;
+        viewportHost.isBagOpen = false;
+        viewportHost._refreshBagOverlay = null;
         player.isBagOpen = false;
-        player.keys.clear();
-        player.input = { x: 0, y: 0 };
-        player.touchMovePointerId = null;
-        player.lastTouchPos = null;
-        const knob = player.dock?.querySelector(".analog-stick-knob");
+        viewportHost.keys.clear();
+        viewportHost.input = { x: 0, y: 0 };
+        viewportHost.touchMovePointerId = null;
+        viewportHost.lastTouchPos = null;
+        const knob = viewportHost.dock?.querySelector(".analog-stick-knob");
         if (knob) knob.style.transform = "";
-        if (player.bagBackdrop && player.bagBackdrop.isConnected) {
-            player.bagBackdrop.remove();
+        if (viewportHost.bagBackdrop && viewportHost.bagBackdrop.isConnected) {
+            viewportHost.bagBackdrop.remove();
         }
-        player.bagBackdrop = null;
-        player.bagPopover = null;
+        viewportHost.bagBackdrop = null;
+        viewportHost.bagPopover = null;
     },
 
     recordActiveItemTimer(player, itemId, durationMs, kind = "buff") {
@@ -3858,10 +7713,22 @@ const Game = {
         return entries;
     },
 
-    updateActiveItemsDock(player, now = performance.now()) {
-        const dock = player && player.activeTimerDock;
-        if (!dock) return;
-        const entries = this.gameMode === "endless" ? this.getActiveItemTimerEntries(player, now) : [];
+    createActiveItemsDock(player, label = `Timer Item Aktif ${player && player.id}`) {
+        return Dom.el("div", {
+            className: "active-items-timer-dock active-items-marker-dock",
+            dataset: { owner: player && player.id },
+            style: "display: none;",
+            role: "region",
+            "aria-label": label,
+        });
+    },
+
+    updateActiveItemsDock(player, now = performance.now(), dock = player && player.activeTimerDock) {
+        if (!player || !dock) return;
+        const ownerLabel = `Timer Item Aktif ${player.id}`;
+        if (dock.getAttribute("aria-label") !== ownerLabel) dock.setAttribute("aria-label", ownerLabel);
+        if (dock.dataset.owner !== player.id) dock.dataset.owner = player.id;
+        const entries = this.getActiveItemTimerEntries(player, now);
         if (entries.length === 0) {
             if (dock.dataset.activeIds !== "") {
                 dock.dataset.activeIds = "";
@@ -3937,7 +7804,6 @@ const Game = {
                     {
                         className: `active-timer-chip is-${entry.kind}`,
                         dataset: { itemId: entry.itemId },
-                        title: spec ? `${spec.name} (${entry.remSec}d)` : entry.itemId,
                         "aria-label": `${spec ? spec.name : entry.itemId}: ${entry.remSec} detik`,
                     },
                     [
@@ -3992,10 +7858,13 @@ const Game = {
                 activeBuffs.push("Kebal Penalti Tipe");
             }
         }
+        if (player.barrierHp > 0 && (player.barrierUntil || 0) > now) {
+            activeBuffs.push(`Perisai Bastion (${Math.round(player.barrierHp)} HP)`);
+        }
         const permAtkSpd = Math.round(((player.bonusStats && player.bonusStats.atkSpeed) || 0) * 100);
         const permHaste = Math.round(((player.bonusStats && player.bonusStats.skillHaste) || 0) * 100);
-        if (permAtkSpd > 0) activeBuffs.push(`Permanen Kec. Serang +${permAtkSpd}%`);
-        if (permHaste > 0) activeBuffs.push(`Permanen Haste Skill +${permHaste}%`);
+        if (permAtkSpd > 0) activeBuffs.push(`Item Kec. Serang +${permAtkSpd}%`);
+        if (permHaste > 0) activeBuffs.push(`Item Haste Skill +${permHaste}%`);
         if (activeBuffs.length > 0) {
             return `Berkah Aktif: ${activeBuffs.join(", ")}`;
         }
@@ -4004,20 +7873,25 @@ const Game = {
 
     toggleStatusOverlay(player) {
         if (!player) return;
-        if (player.isStatusOpen || player.statusBackdrop) {
-            this.closeStatusOverlay(player);
-            return;
+        const viewportHost = player.viewport && player.viewport.isConnected ? player : this.Players.P1 || player;
+        if (!viewportHost || !viewportHost.viewport) return;
+        if (viewportHost.isStatusOpen || viewportHost.statusBackdrop) {
+            const prevTarget = viewportHost._statusTargetId;
+            this.closeStatusOverlay(viewportHost);
+            if (!prevTarget || prevTarget === player.id) return;
         }
-        this.closeBagOverlay(player);
-        this.closeEndlessShop(player);
-        player.isStatusOpen = true;
-        player.keys.clear();
-        player.input = { x: 0, y: 0 };
-        player.touchMovePointerId = null;
-        player.lastTouchPos = null;
-        const knob = player.dock?.querySelector(".analog-stick-knob");
+        this.closeBagOverlay(viewportHost);
+        this.closeEndlessShop(viewportHost);
+        viewportHost.isStatusOpen = true;
+        viewportHost._statusTargetId = player.id;
+        viewportHost.keys.clear();
+        viewportHost.input = { x: 0, y: 0 };
+        viewportHost.touchMovePointerId = null;
+        viewportHost.lastTouchPos = null;
+        const knob = viewportHost.dock?.querySelector(".analog-stick-knob");
         if (knob) knob.style.transform = "";
 
+        const now = performance.now();
         const isCoop = this.coopMode;
         const backdrop = Dom.el("div", {
             className: "bag-overlay-backdrop status-overlay-backdrop",
@@ -4029,7 +7903,7 @@ const Game = {
             backdrop,
             event => {
                 if (event.target === backdrop) {
-                    this.closeStatusOverlay(player);
+                    this.closeStatusOverlay(viewportHost);
                 }
             },
             { allowScroll: true, dedupeMs: 220 },
@@ -4038,8 +7912,21 @@ const Game = {
         const backpackTier = this.getBackpackTier();
         const maxExp = this.getMaxExpForLevel(player.charLevel || 1);
         const expRatio = Math.max(0, Math.min(1, (player.exp || 0) / maxExp));
-        const hpRatio = Math.max(0, Math.min(1, (player.hp || 100) / (player.maxHp || 100)));
-        const energyRatio = Math.max(0, Math.min(1, player.energy / player.maxEnergy));
+        const hpRatio = Math.max(0, Math.min(1, (player.hp || 100) / Math.max(1, player.maxHp || 100)));
+        const energyRatio = Math.max(0, Math.min(1, (player.energy || 0) / Math.max(1, player.maxEnergy || 100)));
+        const hasActiveBarrier = (player.barrierHp || 0) > 0 && (player.barrierUntil || 0) > now;
+        const barrierRatio = hasActiveBarrier
+            ? Math.max(0, Math.min(1, player.barrierHp / Math.max(1, (player.maxHp || 100) * 0.45)))
+            : 0;
+        const evoTier = player.evolved ? Math.max(1, player.evoTier || 1) : 0;
+        const classThemeKey = player.evolved && player.weaponClass ? player.weaponClass : "base";
+        const evoSpec =
+            player.evolved && player.weaponClass && typeof GameData !== "undefined" && GameData.PLAYER_EVOLUTIONS
+                ? GameData.PLAYER_EVOLUTIONS[player.weaponClass]
+                : null;
+        const roleTag = (evoSpec && evoSpec.role) || "balance";
+        const roleLabel = (evoSpec && evoSpec.roleLabel) || "Petualang";
+        const classNameTitle = (evoSpec && evoSpec.name) || "Ksatria Kucing Dasar";
 
         const closeStatusXBtn = Dom.el(
             "button",
@@ -4050,7 +7937,7 @@ const Game = {
             },
             "×",
         );
-        this.bindFastTap(closeStatusXBtn, () => this.closeStatusOverlay(player), { dedupeMs: 220 });
+        this.bindFastTap(closeStatusXBtn, () => this.closeStatusOverlay(viewportHost), { dedupeMs: 220 });
 
         const closeStatusBtn = Dom.el(
             "button",
@@ -4060,144 +7947,347 @@ const Game = {
             },
             "Tutup",
         );
-        this.bindFastTap(closeStatusBtn, () => this.closeStatusOverlay(player), { dedupeMs: 220 });
+        this.bindFastTap(closeStatusBtn, () => this.closeStatusOverlay(viewportHost), { dedupeMs: 220 });
 
-        const statusPanel = Dom.el(
-            "div",
-            {
-                className: `player-status-panel player-status-standalone ${player.color === "red" ? "status-theme-red" : "status-theme-blue"}`,
-                role: "region",
-                "aria-label": `Status Lengkap Ksatria ${player.id}`,
-            },
-            [
-                Dom.el("div", { className: "player-status-header" }, [
-                    Dom.el("div", { className: "status-header-titles" }, [
-                        Sprites.catKnight(player.color, "idle", 30, player.facing, backpackTier, 0, player.weaponClass),
-                        Dom.el("div", { className: "status-header-text" }, [
+        const partnerSwitcherNodes = [];
+        if (this.endlessSoloPartner && this.Players.P1 && this.Players.P2) {
+            const switcherRow = Dom.el(
+                "div",
+                {
+                    className: "status-partner-switcher",
+                    role: "tablist",
+                    "aria-label": "Pilih ksatria untuk cek status",
+                },
+                [this.Players.P1, this.Players.P2].map(unit => {
+                    const isSel = unit.id === player.id;
+                    const unitEvoTier = unit.evolved ? Math.max(1, unit.evoTier || 1) : 1;
+                    const tabBtn = Dom.el(
+                        "button",
+                        {
+                            type: "button",
+                            role: "tab",
+                            className: `status-switcher-tab ${isSel ? "active" : ""}`,
+                            dataset: { statusOwner: unit.id },
+                            "aria-selected": String(isSel),
+                        },
+                        [
+                            Sprites.catKnight(unit.color, "idle", 16, "down", backpackTier, 0, unit.weaponClass, unitEvoTier),
                             Dom.el(
-                                "strong",
-                                { className: "status-header-name" },
-                                `${player.color === "red" ? "Ksatria Merah" : "Ksatria Biru"} (${player.id})`,
+                                "span",
+                                {},
+                                unit.id === "P2" && (unit.isCpu || this.endlessSoloPartner)
+                                    ? `Partner (${this.getPlayerShortClassLabel(unit)})`
+                                    : `${this.getPlayerShortClassLabel(unit)} (${unit.id})`,
                             ),
-                            Dom.el(
-                                "small",
-                                { className: "status-header-stage" },
-                                `Stage ${player.level} • ${player.maze?.theme?.name || "Rimba Zamrud"}`,
-                            ),
-                        ]),
-                    ]),
-                    Dom.el("div", { style: "display: flex; align-items: center; gap: 6px;" }, [
-                        Dom.el("span", { className: "status-badge-chip" }, `Bintang ${this.difficultyStars}`),
-                        closeStatusXBtn,
-                    ]),
-                ]),
-                Dom.el("div", { className: "player-status-body" }, [
-                    Dom.el("div", { className: "status-meter-block meter-hp" }, [
-                        Dom.el("div", { className: "meter-label-row" }, [
-                            Dom.el("span", { className: "meter-label" }, [
-                                Sprites.icon("heart", 14, "#ef4444"),
-                                Dom.el("span", {}, "Darah (HP)"),
-                            ]),
-                            Dom.el("strong", { className: "meter-value" }, `${player.hp || 100} / ${player.maxHp || 100}`),
-                        ]),
-                        Dom.el("div", { className: "meter-bar-track" }, [
-                            Dom.el("div", {
-                                className: "meter-bar-fill fill-hp",
-                                style: `transform: scaleX(${hpRatio})`,
-                            }),
-                        ]),
-                    ]),
-                    Dom.el("div", { className: "status-meter-block meter-energy" }, [
-                        Dom.el("div", { className: "meter-label-row" }, [
-                            Dom.el("span", { className: "meter-label" }, [
-                                Sprites.icon("bolt", 14, "#f59e0b"),
-                                Dom.el("span", {}, "Energi Ksatria"),
-                            ]),
-                            Dom.el("strong", { className: "meter-value" }, `${Math.round(player.energy)} / ${player.maxEnergy}`),
-                        ]),
-                        Dom.el("div", { className: "meter-bar-track" }, [
-                            Dom.el("div", {
-                                className: "meter-bar-fill fill-energy",
-                                style: `transform: scaleX(${energyRatio})`,
-                            }),
-                        ]),
-                    ]),
-                    Dom.el("div", { className: "status-meter-block meter-exp" }, [
-                        Dom.el("div", { className: "meter-label-row" }, [
-                            Dom.el("span", { className: "meter-label" }, [
-                                Sprites.icon("flag", 14, "#3b82f6"),
-                                Dom.el("span", {}, `Level Ksatria ${player.charLevel || 1}`),
-                            ]),
-                            Dom.el("strong", { className: "meter-value" }, `${player.exp || 0} / ${maxExp} EXP`),
-                        ]),
-                        Dom.el("div", { className: "meter-bar-track" }, [
-                            Dom.el("div", {
-                                className: "meter-bar-fill fill-exp",
-                                style: `transform: scaleX(${expRatio})`,
-                            }),
-                        ]),
-                    ]),
-                    Dom.el("div", { className: "status-attributes-grid" }, [
-                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "hp" } }, [
-                            Sprites.icon("heart", 16, "#e11d48"),
-                            Dom.el("div", { className: "status-attr-info" }, [
-                                Dom.el("small", {}, "HP Maks (Dasar + Bonus)"),
-                                Dom.el("strong", {}, this.formatPlayerStat(player, "hp")),
-                            ]),
-                        ]),
-                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "energy" } }, [
-                            Sprites.icon("energy", 16, "#2563eb"),
-                            Dom.el("div", { className: "status-attr-info" }, [
-                                Dom.el("small", {}, "Energi Maks (Dasar + Bonus)"),
-                                Dom.el("strong", {}, this.formatPlayerStat(player, "energy")),
-                            ]),
-                        ]),
-                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "atk" } }, [
-                            Sprites.icon("sword", 16, "#e11d48"),
-                            Dom.el("div", { className: "status-attr-info" }, [
-                                Dom.el("small", {}, "Serangan (Dasar + Bonus)"),
-                                Dom.el("strong", {}, this.formatPlayerStat(player, "atk")),
-                            ]),
-                        ]),
-                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "def" } }, [
-                            Sprites.icon("shield", 16, "#2563eb"),
-                            Dom.el("div", { className: "status-attr-info" }, [
-                                Dom.el("small", {}, "Pertahanan (Dasar + Bonus)"),
-                                Dom.el("strong", {}, this.formatPlayerStat(player, "def")),
-                            ]),
-                        ]),
-                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "spd" } }, [
-                            Sprites.icon("compass", 16, "#10b981"),
-                            Dom.el("div", { className: "status-attr-info" }, [
-                                Dom.el("small", {}, "Kecepatan"),
-                                Dom.el("strong", {}, this.formatPlayerStat(player, "speed")),
-                            ]),
-                        ]),
-                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "apple" } }, [
-                            Sprites.icon("apple", 16, "#16a34a"),
-                            Dom.el("div", { className: "status-attr-info" }, [
-                                Dom.el("small", {}, "Buah Apel"),
-                                Dom.el("strong", {}, `${player.fruit || 0}/${player.maxFruit || 3}`),
-                            ]),
-                        ]),
-                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "coin" } }, [
-                            Sprites.icon("coin", 16, "#f59e0b"),
-                            Dom.el("div", { className: "status-attr-info" }, [
-                                Dom.el("small", {}, isCoop ? "Koin (Mu / Tim Co-op)" : "Koin Pintu"),
+                        ],
+                    );
+                    this.bindFastTap(
+                        tabBtn,
+                        () => {
+                            if (viewportHost._statusTargetId === unit.id) return;
+                            this.toggleStatusOverlay(unit);
+                        },
+                        { dedupeMs: 200 },
+                    );
+                    return tabBtn;
+                }),
+            );
+            partnerSwitcherNodes.push(switcherRow);
+        }
+
+        const skill1Spec =
+            this.gameMode === "endless" && player.evolved && player.weaponClass && typeof GameData.getEvolutionSkillSpec === "function"
+                ? GameData.getEvolutionSkillSpec(player.weaponClass, evoTier || 1, 1)
+                : evoSpec?.skill || null;
+        const skill2Spec =
+            this.gameMode === "endless" && player.evolved && player.weaponClass && evoTier >= 2 && typeof GameData.getEvolutionSkillSpec === "function"
+                ? GameData.getEvolutionSkillSpec(player.weaponClass, evoTier, 2)
+                : evoSpec?.secondarySkill || null;
+        const skill2Unlocked = Boolean(player.evolved && evoTier >= 2 && skill2Spec);
+        const strikeSpec = this.getWeaponStrikeSpec(player.weaponClass, evoTier);
+        const rawAttackDurationMap = {
+            "dual-sword": 190,
+            "great-sword": 440,
+            "spear-sword": 410,
+            "mage-staff": 290,
+            "scythe-blade": 290,
+            "hammer-guardian": 420,
+        };
+        const rawCdMs = (player.weaponClass && rawAttackDurationMap[player.weaponClass]) || 320;
+        const totalAtkSpdMult = Math.max(
+            1,
+            ((player.baseAtkSpeed || 1) + ((player.bonusStats && player.bonusStats.atkSpeed) || 0)) *
+                this.getActiveBuffMultiplier(player, "atkSpeed", now),
+        );
+        const effectiveAttackCdMs = Math.max(95, Math.round(rawCdMs / totalAtkSpdMult));
+
+        const rangeLabelMap = {
+            "dual-sword": "1 Grid Cepat (Ganda)",
+            "shield-sword": "1 Grid + Tolak Musuh",
+            "great-sword": "3 Grid Menyamping",
+            "spear-sword": "3+ Grid Lurus",
+            archer: "3–10 Grid Jauh",
+            "mage-staff": "2–6 Grid Bola AoE",
+            "scythe-blade": "2 Grid Sabit Lebar",
+            "hammer-guardian": "1.2 Grid Hantam Berat",
+        };
+        const weaponRangeLabel = (player.weaponClass && rangeLabelMap[player.weaponClass]) || "1 Grid Dasar";
+
+        const passiveBadges = [];
+        if ((player.parryChance || 0) > 0) {
+            passiveBadges.push(`Tangkis ${Math.round(player.parryChance * 100)}%`);
+        }
+        if (evoSpec && evoSpec.lifestealRatio) {
+            passiveBadges.push(`Lifesteal ${Math.round(evoSpec.lifestealRatio * 100)}%`);
+        }
+        if (evoSpec && evoSpec.stunChance) {
+            passiveBadges.push(`Stun ${Math.round(evoSpec.stunChance * 100)}%`);
+        }
+        if (player.statusImmune) {
+            passiveBadges.push("Kebal Status");
+        }
+        if (strikeSpec && strikeSpec.pierceCount > 0) {
+            passiveBadges.push(`Tembus +${strikeSpec.pierceCount}`);
+        }
+        if (!passiveBadges.length) {
+            passiveBadges.push(player.evolved ? "Spesialis Senjata" : "Ksatria Dasar (Evolusi Lv.15)");
+        }
+
+        const totalBagItems = this.getTotalBagItems(player);
+        const bagCap = this.getBagCapacity(player);
+        const appleBag = this.getTargetBagForItem(player, "buah-apel");
+        const bagAppleCount = (appleBag && appleBag["buah-apel"]) || 0;
+        const classCrestEl =
+            typeof Sprites.classCrest === "function"
+                ? Sprites.classCrest(player.evolved ? player.weaponClass : null, roleTag, 32)
+                : Sprites.icon((evoSpec && evoSpec.icon) || "sword", 24, "#fde047");
+
+        const renderSkillStatusText = (spec, readyAt, locked = false) => {
+            if (locked) return `Terbuka di Evolusi Tier 2 (Lv.30)`;
+            if (!spec) return "Belum terbuka";
+            const remSec = Math.max(0, Math.ceil(((readyAt || 0) - now) / 1000));
+            return `${spec.energyCost} EN • ${remSec > 0 ? `Cooldown ${remSec}d` : `Siap (${spec.cooldown}d jeda)`}`;
+        };
+
+        const statusBodyEl = Dom.el("div", { className: "player-status-body status-rpg-body ui-scroll-hidden" }, [
+            Dom.el("div", { className: "status-bento-layout" }, [
+                Dom.el("div", { className: "status-bento-col-main" }, [
+                            Dom.el("div", { className: "status-bars-group" }, [
+                                Dom.el("div", { className: "status-meter-block meter-hp", dataset: { statusBar: "hp" } }, [
+                                    Dom.el("div", { className: "meter-label-row" }, [
+                                        Dom.el("span", { className: "meter-label" }, [
+                                            Sprites.icon("heart", 14, "#ef4444"),
+                                            Dom.el("span", {}, "Darah (HP)"),
+                                        ]),
+                                        Dom.el("strong", { className: "meter-value" }, `${Math.round(player.hp || 100)} / ${player.maxHp || 100}`),
+                                    ]),
+                                    Dom.el("div", { className: "meter-bar-track" }, [
+                                        Dom.el("div", {
+                                            className: "meter-bar-fill fill-hp",
+                                            style: `transform: scaleX(${hpRatio.toFixed(4)})`,
+                                        }),
+                                    ]),
+                                ]),
                                 Dom.el(
-                                    "strong",
-                                    {},
-                                    isCoop
-                                        ? `${player.coins} • Tim ${this.getStageCoinsCollected(player)}/${player.maze ? player.maze.coinsRequired : 5}`
-                                        : `${player.coins}/${player.maze ? player.maze.coinsRequired : 5}`,
+                                    "div",
+                                    {
+                                        className: "status-meter-block meter-barrier",
+                                        dataset: { statusBar: "barrier" },
+                                        style: `display: ${hasActiveBarrier ? "flex" : "none"};`,
+                                    },
+                                    [
+                                        Dom.el("div", { className: "meter-label-row" }, [
+                                            Dom.el("span", { className: "meter-label" }, [
+                                                Sprites.icon("shield", 14, "#0284c7"),
+                                                Dom.el("span", {}, "Perisai Bastion"),
+                                            ]),
+                                            Dom.el(
+                                                "strong",
+                                                { className: "meter-value" },
+                                                hasActiveBarrier
+                                                    ? `${Math.round(player.barrierHp)} Perisai (${Math.max(1, Math.ceil((player.barrierUntil - now) / 1000))}d)`
+                                                    : "0",
+                                            ),
+                                        ]),
+                                        Dom.el("div", { className: "meter-bar-track" }, [
+                                            Dom.el("div", {
+                                                className: "meter-bar-fill fill-barrier",
+                                                style: `transform: scaleX(${barrierRatio.toFixed(4)})`,
+                                            }),
+                                        ]),
+                                    ],
                                 ),
+                                Dom.el("div", { className: "status-meter-block meter-energy", dataset: { statusBar: "energy" } }, [
+                                    Dom.el("div", { className: "meter-label-row" }, [
+                                        Dom.el("span", { className: "meter-label" }, [
+                                            Sprites.icon("bolt", 14, "#f59e0b"),
+                                            Dom.el("span", {}, "Energi Ksatria"),
+                                        ]),
+                                        Dom.el("strong", { className: "meter-value" }, `${Math.round(player.energy || 0)} / ${player.maxEnergy || 100}`),
+                                    ]),
+                                    Dom.el("div", { className: "meter-bar-track" }, [
+                                        Dom.el("div", {
+                                            className: "meter-bar-fill fill-energy",
+                                            style: `transform: scaleX(${energyRatio.toFixed(4)})`,
+                                        }),
+                                    ]),
+                                ]),
+                                Dom.el("div", { className: "status-meter-block meter-exp", dataset: { statusBar: "exp" } }, [
+                                    Dom.el("div", { className: "meter-label-row" }, [
+                                        Dom.el("span", { className: "meter-label" }, [
+                                            Sprites.icon("flag", 14, "#3b82f6"),
+                                            Dom.el("span", {}, `Level ${player.charLevel || 1}`),
+                                        ]),
+                                        Dom.el("strong", { className: "meter-value" }, `${player.exp || 0} / ${maxExp} EXP`),
+                                    ]),
+                                    Dom.el("div", { className: "meter-bar-track" }, [
+                                        Dom.el("div", {
+                                            className: "meter-bar-fill fill-exp",
+                                            style: `transform: scaleX(${expRatio.toFixed(4)})`,
+                                        }),
+                                    ]),
+                                ]),
+                            ]),
+                            Dom.el("div", { className: "status-attributes-grid status-seven-stats" }, [
+                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "hp" } }, [
+                                    Sprites.icon("heart", 16, "#e11d48"),
+                                    Dom.el("div", { className: "status-attr-info" }, [
+                                        Dom.el("small", {}, "HP Maks (Dasar + Bonus Item)"),
+                                        Dom.el("strong", {}, this.formatPlayerStat(player, "hp")),
+                                    ]),
+                                ]),
+                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "energy" } }, [
+                                    Sprites.icon("energy", 16, "#2563eb"),
+                                    Dom.el("div", { className: "status-attr-info" }, [
+                                        Dom.el("small", {}, "Energi Maks (Dasar + Bonus Item)"),
+                                        Dom.el("strong", {}, this.formatPlayerStat(player, "energy")),
+                                    ]),
+                                ]),
+                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "atk" } }, [
+                                    Sprites.icon("sword", 16, "#e11d48"),
+                                    Dom.el("div", { className: "status-attr-info" }, [
+                                        Dom.el("small", {}, "Serangan ATK (Dasar + Bonus Item)"),
+                                        Dom.el("strong", {}, this.formatPlayerStat(player, "atk")),
+                                    ]),
+                                ]),
+                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "def" } }, [
+                                    Sprites.icon("shield", 16, "#2563eb"),
+                                    Dom.el("div", { className: "status-attr-info" }, [
+                                        Dom.el("small", {}, "Pertahanan DEF (Dasar + Bonus Item)"),
+                                        Dom.el("strong", {}, this.formatPlayerStat(player, "def")),
+                                    ]),
+                                ]),
+                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "spd" } }, [
+                                    Sprites.icon("compass", 16, "#0d9488"),
+                                    Dom.el("div", { className: "status-attr-info" }, [
+                                        Dom.el("small", {}, "Kec. Gerak (Dasar + Bonus Item)"),
+                                        Dom.el("strong", {}, this.formatPlayerStat(player, "speed")),
+                                    ]),
+                                ]),
+                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "atkSpeed" } }, [
+                                    Sprites.icon("bolt", 16, "#d97706"),
+                                    Dom.el("div", { className: "status-attr-info" }, [
+                                        Dom.el("small", {}, "Kec. Serang (Dasar + Bonus Item)"),
+                                        Dom.el("strong", {}, this.formatPlayerStat(player, "atkSpeed")),
+                                    ]),
+                                ]),
+                                Dom.el("div", { className: "status-attr-card status-attr-card--wide", dataset: { stat: "skillHaste" } }, [
+                                    Sprites.icon("sparkle", 16, "#7c3aed"),
+                                    Dom.el("div", { className: "status-attr-info" }, [
+                                        Dom.el("small", {}, "Haste Skill (Dasar + Bonus Item)"),
+                                        Dom.el("strong", {}, this.formatPlayerStat(player, "skillHaste")),
+                                    ]),
+                                ]),
                             ]),
                         ]),
-                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "diff" } }, [
-                            Sprites.icon("star", 16, "#d97706"),
-                            Dom.el("div", { className: "status-attr-info" }, [
-                                Dom.el("small", {}, "Kesulitan"),
-                                Dom.el("strong", {}, `Bintang ${this.difficultyStars}`),
+                        Dom.el("div", { className: "status-bento-col-detail" }, [
+                            Dom.el("div", { className: "status-endless-intel status-combat-card" }, [
+                                Dom.el("div", { className: "status-section-title" }, "Profil Tempur & Pasif Kelas"),
+                                Dom.el("div", { className: "status-combat-meta-row" }, [
+                                    Dom.el("span", { className: "status-meta-pill" }, `Jarak: ${weaponRangeLabel}`),
+                                    Dom.el("span", { className: "status-meta-pill" }, `Jeda Serang: ${effectiveAttackCdMs}ms`),
+                                ]),
+                                Dom.el(
+                                    "div",
+                                    { className: "status-passive-chips" },
+                                    passiveBadges.map(lbl => Dom.el("span", { className: "status-passive-pill" }, lbl)),
+                                ),
+                                Dom.el("div", { className: "status-intel-row" }, [
+                                    Dom.el("strong", {}, `Peran ${roleLabel}`),
+                                    Dom.el(
+                                        "span",
+                                        {},
+                                        (evoSpec && evoSpec.counterHint) || "Seimbang menghadapi semua musuh rimba",
+                                    ),
+                                ]),
+                            ]),
+                            Dom.el("div", { className: "status-endless-intel status-skills-card" }, [
+                                Dom.el("div", { className: "status-section-title" }, "Skill Evolusi"),
+                                skill1Spec
+                                    ? Dom.el("div", { className: "status-intel-row" }, [
+                                          Dom.el(
+                                              "strong",
+                                              {},
+                                              `Skill 1 • ${skill1Spec.name} (${renderSkillStatusText(skill1Spec, player.skillReadyAt, false)})`,
+                                          ),
+                                          Dom.el("span", {}, skill1Spec.desc),
+                                      ])
+                                    : Dom.el("div", { className: "status-intel-row" }, [
+                                          Dom.el("strong", {}, "Skill 1 (Terkunci)"),
+                                          Dom.el("span", {}, "Capai Level 15 di Mode Endless untuk membuka evolusi senjata."),
+                                      ]),
+                                skill2Spec
+                                    ? Dom.el("div", { className: "status-intel-row" }, [
+                                          Dom.el(
+                                              "strong",
+                                              {},
+                                              `Skill 2 • ${skill2Spec.name} (${renderSkillStatusText(skill2Spec, player.skill2ReadyAt, !skill2Unlocked)})`,
+                                          ),
+                                          Dom.el("span", {}, skill2Spec.desc),
+                                      ])
+                                    : null,
+                            ].filter(Boolean)),
+                            Dom.el("div", { className: "status-supplies-grid" }, [
+                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "apple" } }, [
+                                    Sprites.icon("apple", 16, "#16a34a"),
+                                    Dom.el("div", { className: "status-attr-info" }, [
+                                        Dom.el("small", {}, "Apel"),
+                                        Dom.el(
+                                            "strong",
+                                            {},
+                                            bagAppleCount > 0
+                                                ? `${player.fruit || 0}/${player.maxFruit || 3} (+${bagAppleCount} tas)`
+                                                : `${player.fruit || 0}/${player.maxFruit || 3}`,
+                                        ),
+                                    ]),
+                                ]),
+                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "coin" } }, [
+                                    Sprites.icon("coin", 16, "#f59e0b"),
+                                    Dom.el("div", { className: "status-attr-info" }, [
+                                        Dom.el("small", {}, isCoop ? "Koin (Mu / Tim)" : "Koin Pintu"),
+                                        Dom.el(
+                                            "strong",
+                                            {},
+                                            isCoop
+                                                ? `${player.coins} • Tim ${this.getStageCoinsCollected(player)}/${player.maze ? player.maze.coinsRequired : 5}`
+                                                : `${player.coins}/${player.maze ? player.maze.coinsRequired : 5}`,
+                                        ),
+                                    ]),
+                                ]),
+                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "bag" } }, [
+                                    Sprites.icon("backpack", 16, "#b45309"),
+                                    Dom.el("div", { className: "status-attr-info" }, [
+                                        Dom.el("small", {}, this.isSplitCoopEndless() ? "Tas (Tim+Pribadi)" : isCoop ? "Tas Tim" : "Isi Tas"),
+                                        Dom.el("strong", {}, `${totalBagItems}/${bagCap} slot`),
+                                    ]),
+                                ]),
+                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "kills" } }, [
+                                    Sprites.icon("star", 16, "#d97706"),
+                                    Dom.el("div", { className: "status-attr-info" }, [
+                                        Dom.el("small", {}, "Musuh Dikalahkan"),
+                                        Dom.el("strong", {}, `${player.enemiesDefeatedCount || 0}`),
+                                    ]),
+                                ]),
                             ]),
                         ]),
                     ]),
@@ -4205,71 +8295,91 @@ const Game = {
                         Sprites.icon("sparkle", 15, "#15803d"),
                         Dom.el("span", {}, this.getPlayerConditionDesc(player)),
                     ]),
-                    ...(this.gameMode === "endless" && player.evolved && player.weaponClass && GameData.PLAYER_EVOLUTIONS[player.weaponClass]
-                        ? [
-                              Dom.el("div", { className: "status-endless-intel" }, [
-                                  Dom.el("div", { className: "status-intel-row" }, [
-                                      Sprites.icon("shield", 14, "#b45309"),
-                                      Dom.el(
-                                          "span",
-                                          {},
-                                          `Tipe: ${GameData.PLAYER_EVOLUTIONS[player.weaponClass].counterHint || "Seimbang"}`,
-                                      ),
-                                  ]),
-                                  ...(GameData.PLAYER_EVOLUTIONS[player.weaponClass].skill
-                                      ? [
-                                            Dom.el("div", { className: "status-intel-row" }, [
-                                                Sprites.icon("bolt", 14, "#0284c7"),
-                                                Dom.el(
-                                                    "span",
-                                                    {},
-                                                    `Skill (${GameData.PLAYER_EVOLUTIONS[player.weaponClass].skill.name}): ${GameData.PLAYER_EVOLUTIONS[player.weaponClass].skill.desc}`,
-                                                ),
-                                            ]),
-                                        ]
-                                      : []),
-                              ]),
-                          ]
-                        : []),
+                ]);
+
+        const statusPanel = Dom.el(
+            "div",
+            {
+                className: `player-status-panel player-status-standalone status-rpg-card status-class--${classThemeKey} ${player.color === "red" ? "status-theme-red" : "status-theme-blue"}`,
+                dataset: { evoClass: classThemeKey, role: roleTag },
+                role: "region",
+                "aria-label": `Status Lengkap Ksatria ${player.id}`,
+            },
+            [
+                Dom.el("div", { className: "player-status-header status-rpg-hero" }, [
+                    Dom.el("div", { className: "status-header-titles" }, [
+                        Dom.el("div", { className: "status-hero-avatar-stack" }, [
+                            Sprites.catKnight(player.color, "idle", 38, player.facing, backpackTier, 0, player.weaponClass, evoTier || 1),
+                            classCrestEl,
+                        ]),
+                        Dom.el("div", { className: "status-header-text" }, [
+                            Dom.el("div", { className: "status-hero-title-row" }, [
+                                Dom.el("strong", { className: "status-header-name" }, classNameTitle),
+                                Dom.el("span", { className: `evo-role-pill evo-role-pill--${roleTag}` }, roleLabel),
+                            ]),
+                            Dom.el(
+                                "small",
+                                { className: "status-header-stage" },
+                                `${player.id}${player.isCpu ? " AI" : ""} • Lv.${player.charLevel || 1}${evoTier >= 1 ? ` • Tier Evo ${evoTier}` : ""} • Stage ${player.level} (${player.maze?.theme?.name || "Rimba Zamrud"})`,
+                            ),
+                        ]),
+                    ]),
+                    Dom.el("div", { className: "status-header-actions" }, [
+                        Dom.el("span", { className: "status-badge-chip" }, [
+                            Sprites.icon("star", 13, "#d97706"),
+                            Dom.el("span", {}, `Bintang ${this.difficultyStars}`),
+                        ]),
+                        closeStatusXBtn,
+                    ]),
                 ]),
+                ...partnerSwitcherNodes,
+                statusBodyEl,
                 Dom.el("div", { className: "bag-modal-footer status-modal-footer" }, [closeStatusBtn]),
             ],
         );
 
+        this.bindIndependentScroll(statusBodyEl, {
+            axis: "y",
+            mirrored: this.isPlayerViewportMirrored(viewportHost),
+            fadeHost: statusBodyEl,
+        });
         backdrop.appendChild(statusPanel);
-        player.statusBackdrop = backdrop;
-        player.viewport.appendChild(backdrop);
+        viewportHost.statusBackdrop = backdrop;
+        viewportHost.viewport.appendChild(backdrop);
     },
 
     toggleBagPopover(player) {
         if (!player) return;
-        if (player.isBagOpen || player.bagBackdrop) {
-            this.closeBagOverlay(player);
+        const viewportHost = player.viewport && player.viewport.isConnected ? player : this.Players.P1 || player;
+        if (!viewportHost || !viewportHost.viewport) return;
+        if (viewportHost.isBagOpen || viewportHost.bagBackdrop) {
+            this.closeBagOverlay(viewportHost);
             return;
         }
-        this.closeStatusOverlay(player);
-        this.closeEndlessShop(player);
-        player.isBagOpen = true;
-        player.keys.clear();
-        player.input = { x: 0, y: 0 };
-        player.touchMovePointerId = null;
-        player.lastTouchPos = null;
-        const knob = player.dock?.querySelector(".analog-stick-knob");
+        this.closeStatusOverlay(viewportHost);
+        this.closeEndlessShop(viewportHost);
+        viewportHost.isBagOpen = true;
+        viewportHost.keys.clear();
+        viewportHost.input = { x: 0, y: 0 };
+        viewportHost.touchMovePointerId = null;
+        viewportHost.lastTouchPos = null;
+        const knob = viewportHost.dock?.querySelector(".analog-stick-knob");
         if (knob) knob.style.transform = "";
 
         const isCoop = this.coopMode;
+        const isSplitCoop = this.isSplitCoopEndless();
         const backdrop = Dom.el("div", {
             className: "bag-overlay-backdrop bag-popup-backdrop",
             role: "dialog",
             "aria-modal": "true",
-            "aria-label": `Tas Petualang ${isCoop ? "Tim Co-op" : player.id}`,
+            "aria-label": `Tas Petualang ${isSplitCoop || !isCoop ? player.id : "Tim Co-op"}`,
         });
 
         this.bindFastTap(
             backdrop,
             event => {
                 if (event.target === backdrop) {
-                    this.closeBagOverlay(player);
+                    this.closeBagOverlay(viewportHost);
                 }
             },
             { allowScroll: true, dedupeMs: 220 },
@@ -4278,7 +8388,7 @@ const Game = {
         const bagPanel = Dom.el("div", {
             className: `bag-custom-modal bag-inventory-panel bag-popup-modal ${isCoop ? "coop-shared-bag" : ""}`,
             role: "region",
-            "aria-label": `Inventori Tas Bekal ${isCoop ? "Tim Co-op" : player.id}`,
+            "aria-label": `Inventori Tas Bekal ${isSplitCoop || !isCoop ? player.id : "Tim Co-op"}`,
         });
 
         const subTitleEl = Dom.el("small", { className: "bag-modal-sub" }, "");
@@ -4288,7 +8398,7 @@ const Game = {
                 Dom.el(
                     "strong",
                     { className: "bag-modal-title" },
-                    isCoop ? "Tas Tim Co-op" : `Tas Bekal ${player.id}`,
+                    isSplitCoop ? `Tas Bekal ${player.id}` : isCoop ? "Tas Tim Co-op" : `Tas Bekal ${player.id}`,
                 ),
                 subTitleEl,
             ]),
@@ -4303,93 +8413,171 @@ const Game = {
             },
             "×",
         );
-        this.bindFastTap(closeXBtn, () => this.closeBagOverlay(player), { dedupeMs: 220 });
+        this.bindFastTap(closeXBtn, () => this.closeBagOverlay(viewportHost), { dedupeMs: 220 });
 
         const bagHeader = Dom.el("div", { className: "bag-modal-header" }, [headerTitleLeft, closeXBtn]);
-        const bagBody = Dom.el("div", { className: "bag-modal-body bag-popup-body" });
+        const bagBody = Dom.el("div", { className: "bag-modal-body bag-popup-body ui-scroll-hidden" });
 
         const renderBagContent = (preserveScroll = false) => {
             const prevScroll = preserveScroll ? bagBody.scrollTop : 0;
-            const bag = isCoop ? this.sharedBag : player.bag;
-            const totalBagItems = Object.entries(bag || {})
-                .filter(([k]) => k !== "buah-apel")
-                .reduce((sum, [, count]) => sum + count, 0);
-            const bagCapacity = this.getBagCapacity(player);
-            subTitleEl.textContent = `${totalBagItems}/${bagCapacity} slot terisi • Sentuh item untuk pakai`;
             Dom.clear(bagBody);
 
-            if (totalBagItems === 0) {
-                bagBody.appendChild(
-                    Dom.el("div", { className: "bag-empty-state" }, [
-                        Dom.el("div", { className: "bag-empty-icon-wrap" }, [Sprites.itemIcon("tas-petualang", 40)]),
-                        Dom.el("strong", { className: "bag-empty-title" }, "Tas Masih Kosong"),
+            const makeBagItemCard = (itemId, count, scopeBadge = null) => {
+                const itemSpec = GameData.ITEM_CATALOG[itemId];
+                if (!itemSpec) return null;
+                const isUsable = count > 0 && !player.depleted;
+                const tagInfo =
+                    typeof GameData.getItemTagInfo === "function"
+                        ? GameData.getItemTagInfo(itemSpec)
+                        : { categoryKey: "heal", categoryLabel: "Bekal", shortEffect: itemSpec.desc };
+
+                const pillChildren = [
+                    Dom.el(
+                        "span",
+                        { className: `bag-item-type-pill type-${tagInfo.categoryKey}` },
+                        tagInfo.categoryLabel,
+                    ),
+                ];
+                if (scopeBadge) {
+                    pillChildren.push(
                         Dom.el(
-                            "p",
-                            { className: "bag-empty-desc" },
-                            "Kalahkan monster atau kunjungi Pedagang Rimba untuk mengisi bekal!",
+                            "span",
+                            { className: `bag-scope-pill ${scopeBadge === "Tim" ? "scope-team" : "scope-personal"}` },
+                            scopeBadge,
                         ),
-                    ]),
+                    );
+                }
+
+                const card = Dom.el(
+                    "button",
+                    {
+                        className: `bag-item-card bag-popup-item-card ${isUsable ? "usable" : "empty"}`,
+                        type: "button",
+                        disabled: !isUsable,
+                        "aria-label": `${itemSpec.name} (${tagInfo.categoryLabel}${scopeBadge ? `, ${scopeBadge}` : ""}), tersimpan ${count}. ${tagInfo.shortEffect}`,
+                    },
+                    [
+                        Dom.el("div", { className: "bag-item-icon-wrap" }, [Sprites.itemIcon(itemId, 24)]),
+                        Dom.el("div", { className: "bag-item-text-wrap" }, [
+                            Dom.el("div", { className: "bag-item-title-line" }, [
+                                Dom.el("strong", { className: "bag-item-name" }, itemSpec.name),
+                                ...pillChildren,
+                            ]),
+                            Dom.el("small", { className: "bag-item-desc" }, tagInfo.shortEffect),
+                        ]),
+                        Dom.el("span", { className: "bag-item-count-badge" }, `x${count}`),
+                    ],
+                );
+                if (isUsable) {
+                    this.bindFastTap(
+                        card,
+                        () => {
+                            const used = this.useBagItem(player, itemId);
+                            if (used) {
+                                renderBagContent(true);
+                            }
+                        },
+                        { allowScroll: true, dedupeMs: 260 },
+                    );
+                }
+                return card;
+            };
+
+            if (isSplitCoop) {
+                const teamCount = this.getTeamBagItemCount();
+                const teamCap = this.getTeamBagCapacity();
+                const personalCount = this.getPersonalBagItemCount(player);
+                const personalCap = this.getPersonalBagCapacity(player);
+                subTitleEl.textContent = `Tim ${teamCount}/${teamCap} • Pribadi ${personalCount}/${personalCap} • Sentuh item untuk pakai`;
+
+                const renderSection = (titleText, quotaText, emptyText, entries, scopeBadge) => {
+                    const section = Dom.el("div", { className: "bag-group-section" }, [
+                        Dom.el("div", { className: "bag-group-header" }, [
+                            Dom.el("strong", { className: "bag-group-title" }, titleText),
+                            Dom.el("span", { className: "bag-group-quota" }, quotaText),
+                        ]),
+                    ]);
+                    if (!entries.length) {
+                        section.appendChild(Dom.el("p", { className: "bag-group-empty" }, emptyText));
+                    } else {
+                        const secGrid = Dom.el("div", { className: "bag-items-grid bag-popup-grid" });
+                        entries.forEach(([id, qty]) => {
+                            const node = makeBagItemCard(id, qty, scopeBadge);
+                            if (node) secGrid.appendChild(node);
+                        });
+                        section.appendChild(secGrid);
+                    }
+                    return section;
+                };
+
+                const teamEntries = Object.entries(this.sharedBag || {}).filter(
+                    ([k, count]) => count > 0 && k !== "buah-apel" && this.isTeamCoopItem(k),
+                );
+                const personalEntries = Object.entries(player.bag || {}).filter(
+                    ([k, count]) => count > 0 && k !== "buah-apel" && !this.isTeamCoopItem(k),
+                );
+
+                bagBody.append(
+                    renderSection(
+                        "Item Tim (Bersama P1 & P2)",
+                        `${teamCount}/${teamCap} slot`,
+                        "Belum ada item tim (upgrade permanen, buff, atau kebangkitan).",
+                        teamEntries,
+                        "Tim",
+                    ),
+                    renderSection(
+                        `Item Pribadi (${player.id})`,
+                        `${personalCount}/${personalCap} slot`,
+                        "Belum ada item pribadi (pemulihan atau debuff).",
+                        personalEntries,
+                        "Pribadi",
+                    ),
                 );
             } else {
-                const grid = Dom.el("div", { className: "bag-items-grid bag-popup-grid" });
-                Object.entries(bag || {})
-                    .filter(([, count]) => count > 0)
-                    .filter(([itemId]) => itemId !== "buah-apel")
-                    .forEach(([itemId, count]) => {
-                        const itemSpec = GameData.ITEM_CATALOG[itemId];
-                        if (!itemSpec) return;
-                        const isUsable = count > 0 && !player.depleted;
-                        const tagInfo =
-                            typeof GameData.getItemTagInfo === "function"
-                                ? GameData.getItemTagInfo(itemSpec)
-                                : { categoryKey: "heal", categoryLabel: "Bekal", shortEffect: itemSpec.desc };
+                const bag = isCoop ? this.sharedBag : player.bag;
+                const totalBagItems = Object.entries(bag || {})
+                    .filter(([k]) => k !== "buah-apel")
+                    .reduce((sum, [, count]) => sum + count, 0);
+                const bagCapacity = this.getBagCapacity(player);
+                subTitleEl.textContent = `${totalBagItems}/${bagCapacity} slot terisi • Sentuh item untuk pakai`;
 
-                        const card = Dom.el(
-                            "button",
-                            {
-                                className: `bag-item-card bag-popup-item-card ${isUsable ? "usable" : "empty"}`,
-                                type: "button",
-                                disabled: !isUsable,
-                                "aria-label": `${itemSpec.name} (${tagInfo.categoryLabel}), tersimpan ${count}. ${tagInfo.shortEffect}`,
-                            },
-                            [
-                                Dom.el("div", { className: "bag-item-icon-wrap" }, [Sprites.itemIcon(itemId, 24)]),
-                                Dom.el("div", { className: "bag-item-text-wrap" }, [
-                                    Dom.el("div", { className: "bag-item-title-line" }, [
-                                        Dom.el("strong", { className: "bag-item-name" }, itemSpec.name),
-                                        Dom.el(
-                                            "span",
-                                            { className: `bag-item-type-pill type-${tagInfo.categoryKey}` },
-                                            tagInfo.categoryLabel,
-                                        ),
-                                    ]),
-                                    Dom.el("small", { className: "bag-item-desc" }, tagInfo.shortEffect),
-                                ]),
-                                Dom.el("span", { className: "bag-item-count-badge" }, `x${count}`),
-                            ],
-                        );
-                        if (isUsable) {
-                            this.bindFastTap(
-                                card,
-                                () => {
-                                    const used = this.useBagItem(player, itemId);
-                                    if (used) {
-                                        renderBagContent(true);
-                                    }
-                                },
-                                { allowScroll: true, dedupeMs: 260 },
-                            );
-                        }
-                        grid.appendChild(card);
-                    });
-                bagBody.appendChild(grid);
+                if (totalBagItems === 0) {
+                    bagBody.appendChild(
+                        Dom.el("div", { className: "bag-empty-state" }, [
+                            Dom.el("div", { className: "bag-empty-icon-wrap" }, [Sprites.itemIcon("tas-petualang", 40)]),
+                            Dom.el("strong", { className: "bag-empty-title" }, "Tas Masih Kosong"),
+                            Dom.el(
+                                "p",
+                                { className: "bag-empty-desc" },
+                                "Kalahkan monster atau kunjungi Mercenary Rimba untuk mengisi bekal!",
+                            ),
+                        ]),
+                    );
+                } else {
+                    const grid = Dom.el("div", { className: "bag-items-grid bag-popup-grid" });
+                    Object.entries(bag || {})
+                        .filter(([, count]) => count > 0)
+                        .filter(([itemId]) => itemId !== "buah-apel")
+                        .forEach(([itemId, count]) => {
+                            const card = makeBagItemCard(itemId, count, null);
+                            if (card) grid.appendChild(card);
+                        });
+                    bagBody.appendChild(grid);
+                }
             }
             if (preserveScroll) {
                 bagBody.scrollTop = prevScroll;
             }
+            this.syncScrollFadeState(bagBody, bagBody);
         };
 
+        viewportHost._refreshBagOverlay = () => renderBagContent(true);
         renderBagContent(false);
+        this.bindIndependentScroll(bagBody, {
+            axis: "y",
+            mirrored: this.isPlayerViewportMirrored(viewportHost),
+            fadeHost: bagBody,
+        });
 
         const closeBagBtn = Dom.el(
             "button",
@@ -4399,15 +8587,15 @@ const Game = {
             },
             "Tutup",
         );
-        this.bindFastTap(closeBagBtn, () => this.closeBagOverlay(player), { dedupeMs: 220 });
+        this.bindFastTap(closeBagBtn, () => this.closeBagOverlay(viewportHost), { dedupeMs: 220 });
         const bagFooter = Dom.el("div", { className: "bag-modal-footer" }, [closeBagBtn]);
 
         bagPanel.append(bagHeader, bagBody, bagFooter);
         backdrop.appendChild(bagPanel);
 
-        player.bagBackdrop = backdrop;
-        player.bagPopover = backdrop;
-        player.viewport.appendChild(backdrop);
+        viewportHost.bagBackdrop = backdrop;
+        viewportHost.bagPopover = backdrop;
+        viewportHost.viewport.appendChild(backdrop);
     },
 
     applyItemEffect(player, itemId) {
@@ -4450,104 +8638,167 @@ const Game = {
         }
 
         if (spec.type === "permanent") {
+            if (player.isCpu) return false;
             AudioManager.playBuffApply();
-            player.itemUpgrades = player.itemUpgrades || {
-                speed: 0,
-                bagCapacity: 0,
-                hp: 0,
-                energy: 0,
-                atk: 0,
-                def: 0,
-                atkSpeed: 0,
-                skillHaste: 0,
+            const isSharedTeam = Boolean(this.coopMode || this.endlessSoloPartner);
+            const recipients =
+                isSharedTeam && (this.isSplitCoopEndless() || spec.permanentType !== "capacity")
+                    ? Object.values(this.Players || {}).filter(Boolean)
+                    : [player];
+            const ensureItemUpgrades = target => {
+                target.itemUpgrades = target.itemUpgrades || {
+                    speed: 0,
+                    bagCapacity: 0,
+                    hp: 0,
+                    energy: 0,
+                    atk: 0,
+                    def: 0,
+                    atkSpeed: 0,
+                    skillHaste: 0,
+                };
             };
+            const teamSuffix = recipients.length > 1 ? " untuk kedua ksatria!" : " selama sesi ini.";
+
             if (spec.permanentType === "speed") {
-                player.itemUpgrades.speed = Number(((player.itemUpgrades.speed || 0) + 0.15).toFixed(4));
-                player.bonusStats.speed = (player.bonusStats.speed || 0) + 0.15;
-                this.recalculateAllUpgradesAndStats(player);
-                this.showPlayerNotice(player, `${spec.name} aktif! Kecepatan gerak bertambah 15% selama sesi ini.`);
+                recipients.forEach(target => {
+                    ensureItemUpgrades(target);
+                    target.itemUpgrades.speed = Number(((target.itemUpgrades.speed || 0) + 0.15).toFixed(4));
+                    target.bonusStats.speed = (target.bonusStats.speed || 0) + 0.15;
+                    this.recalculateAllUpgradesAndStats(target);
+                });
+                this.showPlayerNotice(player, `${spec.name} aktif! Kecepatan gerak bertambah 15%${teamSuffix}`);
             } else if (spec.permanentType === "capacity") {
-                if (this.coopMode) {
+                if (this.isSplitCoopEndless()) {
                     this.sharedBagCapacityBonus = (this.sharedBagCapacityBonus || 0) + 4;
+                    recipients.forEach(target => {
+                        ensureItemUpgrades(target);
+                        target.itemUpgrades.bagCapacity = (target.itemUpgrades.bagCapacity || 0) + 4;
+                        this.recalculateAllUpgradesAndStats(target);
+                    });
+                    this.showPlayerNotice(
+                        player,
+                        `${spec.name} aktif! Kapasitas Tas Tim & Pribadi +4 untuk kedua ksatria!`,
+                    );
+                } else if (this.coopMode) {
+                    ensureItemUpgrades(player);
+                    this.sharedBagCapacityBonus = (this.sharedBagCapacityBonus || 0) + 4;
+                    this.recalculateAllUpgradesAndStats(player);
+                    this.showPlayerNotice(player, `${spec.name} aktif! Kapasitas tas bertambah 4 selama sesi ini.`);
                 } else {
+                    ensureItemUpgrades(player);
                     player.itemUpgrades.bagCapacity = (player.itemUpgrades.bagCapacity || 0) + 4;
+                    this.recalculateAllUpgradesAndStats(player);
+                    this.showPlayerNotice(player, `${spec.name} aktif! Kapasitas tas bertambah 4 selama sesi ini.`);
                 }
-                this.recalculateAllUpgradesAndStats(player);
-                this.showPlayerNotice(player, `${spec.name} aktif! Kapasitas tas bertambah 4 selama sesi ini.`);
             } else if (spec.permanentType === "all_stats" && spec.bonuses) {
                 const b = spec.bonuses;
-                player.itemUpgrades.hp = (player.itemUpgrades.hp || 0) + (b.hp || 0);
-                player.itemUpgrades.energy = (player.itemUpgrades.energy || 0) + (b.energy || 0);
-                player.itemUpgrades.atk = (player.itemUpgrades.atk || 0) + (b.atk || 0);
-                player.itemUpgrades.def = (player.itemUpgrades.def || 0) + (b.def || 0);
-                player.itemUpgrades.speed = Number(((player.itemUpgrades.speed || 0) + (b.speed || 0)).toFixed(4));
-                this.recalculateAllUpgradesAndStats(player);
-                player.hp = Math.min(player.maxHp, (player.hp || 0) + (b.hp || 0));
-                player.energy = Math.min(player.maxEnergy, (player.energy || 0) + (b.energy || 0));
-                this.addCombatPopup(player.x, player.y, "hp", b.hp || 15, player.id);
-                this.showPlayerNotice(player, `${spec.name} aktif! Seluruh status ksatria meningkat permanen!`);
+                recipients.forEach(target => {
+                    ensureItemUpgrades(target);
+                    target.itemUpgrades.hp = (target.itemUpgrades.hp || 0) + (b.hp || 0);
+                    target.itemUpgrades.energy = (target.itemUpgrades.energy || 0) + (b.energy || 0);
+                    target.itemUpgrades.atk = (target.itemUpgrades.atk || 0) + (b.atk || 0);
+                    target.itemUpgrades.def = (target.itemUpgrades.def || 0) + (b.def || 0);
+                    target.itemUpgrades.speed = Number(((target.itemUpgrades.speed || 0) + (b.speed || 0)).toFixed(4));
+                    this.recalculateAllUpgradesAndStats(target);
+                    target.hp = Math.min(target.maxHp, (target.hp || 0) + (b.hp || 0));
+                    target.energy = Math.min(target.maxEnergy, (target.energy || 0) + (b.energy || 0));
+                    this.addCombatPopup(target.x, target.y, "hp", b.hp || 15, target.id);
+                });
+                this.showPlayerNotice(
+                    player,
+                    `${spec.name} aktif! Seluruh status meningkat permanen${teamSuffix}`,
+                );
             } else if (spec.permanentType === "combat_haste") {
-                player.itemUpgrades.atkSpeed = Math.min(
-                    0.6,
-                    Number(((player.itemUpgrades.atkSpeed || 0) + (spec.atkSpeedBonus || 0.08)).toFixed(4)),
+                recipients.forEach(target => {
+                    ensureItemUpgrades(target);
+                    target.itemUpgrades.atkSpeed = Math.min(
+                        0.6,
+                        Number(((target.itemUpgrades.atkSpeed || 0) + (spec.atkSpeedBonus || 0.08)).toFixed(4)),
+                    );
+                    target.itemUpgrades.skillHaste = Math.min(
+                        0.45,
+                        Number(((target.itemUpgrades.skillHaste || 0) + (spec.skillHasteBonus || 0.06)).toFixed(4)),
+                    );
+                    this.recalculateAllUpgradesAndStats(target);
+                });
+                this.showPlayerNotice(
+                    player,
+                    `${spec.name} aktif! Kecepatan serang & pemulihan skill meningkat permanen${teamSuffix}`,
                 );
-                player.itemUpgrades.skillHaste = Math.min(
-                    0.45,
-                    Number(((player.itemUpgrades.skillHaste || 0) + (spec.skillHasteBonus || 0.06)).toFixed(4)),
-                );
-                this.recalculateAllUpgradesAndStats(player);
-                this.showPlayerNotice(player, `${spec.name} aktif! Kecepatan serang & pemulihan skill meningkat permanen!`);
             } else if (["hp", "energy", "atk", "def"].includes(spec.permanentType)) {
                 const bonus = Math.max(1, Number(spec.bonusAmount) || 0);
-                player.itemUpgrades[spec.permanentType] = (player.itemUpgrades[spec.permanentType] || 0) + bonus;
-                this.recalculateAllUpgradesAndStats(player);
-                if (spec.permanentType === "hp") {
-                    const hpBefore = player.hp || 0;
-                    const heal = Math.max(0, Number(spec.healAmount) || bonus);
-                    player.hp = Math.min(player.maxHp, hpBefore + heal);
-                    this.addCombatPopup(player.x, player.y, "hp", Math.max(bonus, player.hp - hpBefore), player.id);
-                    this.showPlayerNotice(player, `${spec.name} aktif! +${bonus} HP Maks permanen & pulih +${heal} HP.`);
-                } else if (spec.permanentType === "energy") {
-                    const energyBefore = player.energy || 0;
-                    const heal = Math.max(0, Number(spec.healAmount) || bonus);
-                    player.energy = Math.min(player.maxEnergy, energyBefore + heal);
-                    this.addCombatPopup(player.x, player.y, "energy", Math.max(bonus, player.energy - energyBefore), player.id);
-                    this.showPlayerNotice(player, `${spec.name} aktif! +${bonus} Energi Maks permanen & pulih +${heal} Energi.`);
-                } else if (spec.permanentType === "atk") {
-                    this.showPlayerNotice(player, `${spec.name} aktif! +${bonus} ATK dasar permanen.`);
-                } else if (spec.permanentType === "def") {
-                    this.showPlayerNotice(player, `${spec.name} aktif! +${bonus} DEF dasar permanen.`);
-                }
+                recipients.forEach(target => {
+                    ensureItemUpgrades(target);
+                    target.itemUpgrades[spec.permanentType] = (target.itemUpgrades[spec.permanentType] || 0) + bonus;
+                    this.recalculateAllUpgradesAndStats(target);
+                    if (spec.permanentType === "hp") {
+                        const hpBefore = target.hp || 0;
+                        const heal = Math.max(0, Number(spec.healAmount) || bonus);
+                        target.hp = Math.min(target.maxHp, hpBefore + heal);
+                        this.addCombatPopup(target.x, target.y, "hp", Math.max(bonus, target.hp - hpBefore), target.id);
+                    } else if (spec.permanentType === "energy") {
+                        const energyBefore = target.energy || 0;
+                        const heal = Math.max(0, Number(spec.healAmount) || bonus);
+                        target.energy = Math.min(target.maxEnergy, energyBefore + heal);
+                        this.addCombatPopup(target.x, target.y, "energy", Math.max(bonus, target.energy - energyBefore), target.id);
+                    }
+                });
+                const statLabelMap = {
+                    hp: `+${bonus} HP Maks permanen`,
+                    energy: `+${bonus} Energi Maks permanen`,
+                    atk: `+${bonus} ATK dasar permanen`,
+                    def: `+${bonus} DEF dasar permanen`,
+                };
+                this.showPlayerNotice(player, `${spec.name} aktif! ${statLabelMap[spec.permanentType]}${teamSuffix}`);
             }
             this.scheduleEndlessSave(600);
             return true;
         }
 
         if (spec.type === "buff") {
-            player.activeBuffs = player.activeBuffs || {};
-            if (spec.buffType === "atk") {
-                player.activeBuffs.atkUntil = now + spec.duration * 1000;
-            } else if (spec.buffType === "def") {
-                player.activeBuffs.defUntil = now + spec.duration * 1000;
-            } else if (spec.buffType === "speed") {
-                player.activeBuffs.speedUntil = now + spec.duration * 1000;
-            } else if (spec.buffType === "regen") {
-                player.activeBuffs.regenUntil = now + spec.duration * 1000;
-                player.regenTimer = 0;
-            } else if (spec.buffType === "atkSpeed") {
-                player.activeBuffs.atkSpeedUntil = now + spec.duration * 1000;
-            } else if (spec.buffType === "skillCooldown") {
-                player.activeBuffs.skillCooldownUntil = now + spec.duration * 1000;
-                if (player.skillReadyAt && player.skillReadyAt > now) {
-                    const remaining = player.skillReadyAt - now;
-                    player.skillReadyAt = now + Math.round(remaining * (spec.buffMult || 0.65));
+            const buffRecipients = this.isSplitCoopEndless()
+                ? Object.values(this.Players || {}).filter(Boolean)
+                : [player];
+            buffRecipients.forEach(target => {
+                target.activeBuffs = target.activeBuffs || {};
+                if (spec.buffType === "atk") {
+                    target.activeBuffs.atkUntil = now + spec.duration * 1000;
+                } else if (spec.buffType === "def") {
+                    target.activeBuffs.defUntil = now + spec.duration * 1000;
+                } else if (spec.buffType === "speed") {
+                    target.activeBuffs.speedUntil = now + spec.duration * 1000;
+                } else if (spec.buffType === "regen") {
+                    target.activeBuffs.regenUntil = now + spec.duration * 1000;
+                    target.regenTimer = 0;
+                } else if (spec.buffType === "atkSpeed") {
+                    target.activeBuffs.atkSpeedUntil = now + spec.duration * 1000;
+                } else if (spec.buffType === "skillCooldown") {
+                    target.activeBuffs.skillCooldownUntil = now + spec.duration * 1000;
+                    if (target.skillReadyAt && target.skillReadyAt > now) {
+                        const remaining = target.skillReadyAt - now;
+                        target.skillReadyAt = now + Math.round(remaining * (spec.buffMult || 0.65));
+                    }
+                    if (target.skill2ReadyAt && target.skill2ReadyAt > now) {
+                        const remaining2 = target.skill2ReadyAt - now;
+                        target.skill2ReadyAt = now + Math.round(remaining2 * (spec.buffMult || 0.65));
+                    }
+                } else if (spec.buffType === "neutralizeCounter") {
+                    target.activeBuffs.neutralizeCounterUntil = now + spec.duration * 1000;
                 }
-            } else if (spec.buffType === "neutralizeCounter") {
-                player.activeBuffs.neutralizeCounterUntil = now + spec.duration * 1000;
-            }
+                this.recordActiveItemTimer(target, spec.id, (spec.duration || 20) * 1000, "buff");
+            });
             AudioManager.playBuffApply();
-            this.recordActiveItemTimer(player, spec.id, (spec.duration || 20) * 1000, "buff");
-            this.showPlayerNotice(player, `Efek ${spec.name} aktif selama ${spec.duration} detik!`);
+            this.showPlayerNotice(
+                player,
+                buffRecipients.length > 1
+                    ? `Efek Tim ${spec.name} aktif ${spec.duration} detik untuk P1 & P2!`
+                    : `Efek ${spec.name} aktif selama ${spec.duration} detik!`,
+            );
+            buffRecipients.forEach(target => {
+                if (target !== player && !target.isCpu) {
+                    this.showPlayerNotice(target, `Rekan mengaktifkan ${spec.name} (${spec.duration}d)!`);
+                }
+            });
             return true;
         }
 
@@ -4638,7 +8889,7 @@ const Game = {
         if (!player) return false;
         const now = performance.now();
         if (player._lastItemUseAt && now - player._lastItemUseAt < 260) return false;
-        const bag = this.coopMode ? this.sharedBag : player.bag;
+        const bag = this.getTargetBagForItem(player, itemId);
         if (!bag || !bag[itemId] || bag[itemId] <= 0) return false;
         player._lastItemUseAt = now;
         const applied = this.applyItemEffect(player, itemId);
@@ -4648,6 +8899,11 @@ const Game = {
             player.fruit = Math.max(0, player.fruit - 1);
         }
         this.updateStats();
+        Object.values(this.Players || {}).forEach(p => {
+            if (p && p !== player && p.isBagOpen && typeof p._refreshBagOverlay === "function") {
+                p._refreshBagOverlay();
+            }
+        });
         this.scheduleEndlessSave(600);
         return true;
     },
@@ -4673,11 +8929,14 @@ const Game = {
         return !(tile && tile.type === "bridge");
     },
 
-    hasLineOfSight(maze, x1, y1, x2, y2, allowOverWater = false) {
+    hasLineOfSight(maze, x1, y1, x2, y2, allowOverWater = false, clearanceRadius = 0) {
         if (!maze || !maze.walkable) return true;
         const tx0 = Math.floor(x1 / 42);
         const ty0 = Math.floor(y1 / 42);
         if (this.isLosTileBlocked(maze, tx0, ty0, allowOverWater)) return false;
+        if (clearanceRadius > 0 && !this.isProjectileCircleClear(maze, x1, y1, clearanceRadius, allowOverWater)) {
+            return false;
+        }
 
         const dx = x2 - x1;
         const dy = y2 - y1;
@@ -4696,6 +8955,9 @@ const Game = {
             const tx = Math.floor(px / 42);
             const ty = Math.floor(py / 42);
             if (this.isLosTileBlocked(maze, tx, ty, allowOverWater)) return false;
+            if (clearanceRadius > 0 && !this.isProjectileCircleClear(maze, px, py, clearanceRadius, allowOverWater)) {
+                return false;
+            }
             if (tx !== prevTx && ty !== prevTy) {
                 if (
                     this.isLosTileBlocked(maze, prevTx, ty, allowOverWater) &&
@@ -4704,6 +8966,65 @@ const Game = {
                     return false;
                 }
             }
+            prevTx = tx;
+            prevTy = ty;
+        }
+        return true;
+    },
+
+    hasWalkableLineOfSight(maze, x1, y1, x2, y2, clearanceRadius = 12, options = {}) {
+        if (!maze || !maze.walkable) return true;
+        const allowOverWater = Boolean(options.allowOverWater);
+        if (!this.hasLineOfSight(maze, x1, y1, x2, y2, allowOverWater, clearanceRadius)) return false;
+        if (options.ignoreElevation) return true;
+
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= 2) return true;
+
+        const isAmphibious = Boolean(options.amphibious);
+        const stepSize = isAmphibious ? 7 : 5;
+        const steps = Math.max(1, Math.ceil(dist / stepSize));
+        let prevX = x1;
+        let prevY = y1;
+        let prevTx = Math.floor(x1 / 42);
+        let prevTy = Math.floor(y1 / 42);
+
+        for (let i = 1; i <= steps; i += 1) {
+            const t = Math.min(1, (i * stepSize) / dist);
+            const px = x1 + dx * t;
+            const py = y1 + dy * t;
+            const tx = Math.floor(px / 42);
+            const ty = Math.floor(py / 42);
+            if (isAmphibious) {
+                if (!this.isTileAmphibiousPassable(maze, tx, ty)) return false;
+                if (
+                    !this.isTileAmphibiousPassable(maze, Math.floor((px - 7) / 42), Math.floor((py - 7) / 42)) ||
+                    !this.isTileAmphibiousPassable(maze, Math.floor((px + 7) / 42), Math.floor((py - 7) / 42)) ||
+                    !this.isTileAmphibiousPassable(maze, Math.floor((px - 7) / 42), Math.floor((py + 7) / 42)) ||
+                    !this.isTileAmphibiousPassable(maze, Math.floor((px + 7) / 42), Math.floor((py + 7) / 42))
+                ) {
+                    return false;
+                }
+            } else {
+                if (!this.isTilePassableForBot(maze, tx, ty)) return false;
+                if (!this.canStepBetweenTiles(maze, prevTx, prevTy, tx, ty)) return false;
+                if (tx !== prevTx && ty !== prevTy) {
+                    const diagA =
+                        this.isTilePassableForBot(maze, tx, prevTy) &&
+                        this.canStepBetweenTiles(maze, prevTx, prevTy, tx, prevTy) &&
+                        this.canStepBetweenTiles(maze, tx, prevTy, tx, ty);
+                    const diagB =
+                        this.isTilePassableForBot(maze, prevTx, ty) &&
+                        this.canStepBetweenTiles(maze, prevTx, prevTy, prevTx, ty) &&
+                        this.canStepBetweenTiles(maze, prevTx, ty, tx, ty);
+                    if (!diagA && !diagB) return false;
+                }
+                if (!this.canOccupy(maze, px, py, prevX, prevY)) return false;
+            }
+            prevX = px;
+            prevY = py;
             prevTx = tx;
             prevTy = ty;
         }
@@ -4721,16 +9042,37 @@ const Game = {
             (spec.owner && spec.owner.maze) ||
             (spec.targetPlayer && spec.targetPlayer.maze) ||
             this.sharedMaze;
+        const size = spec.size || 26;
+        const wallRadius = Math.max(8, Math.min(12, Number(spec.wallRadius) || Math.round(size * 0.34)));
         let spawnX = spec.x;
         let spawnY = spec.y;
+        const originX = spec.checkOriginX !== undefined ? spec.checkOriginX : spawnX;
+        const originY = spec.checkOriginY !== undefined ? spec.checkOriginY : spawnY;
         if (
-            spec.checkOriginX !== undefined &&
-            spec.checkOriginY !== undefined &&
-            !this.hasLineOfSight(maze, spec.checkOriginX, spec.checkOriginY, spawnX, spawnY, true)
+            !this.isProjectileCircleClear(maze, spawnX, spawnY, wallRadius, true) ||
+            (spec.checkOriginX !== undefined &&
+                spec.checkOriginY !== undefined &&
+                !this.hasLineOfSight(maze, originX, originY, spawnX, spawnY, true, wallRadius))
         ) {
-            spawnX = spec.checkOriginX;
-            spawnY = spec.checkOriginY;
+            spawnX = originX;
+            spawnY = originY;
         }
+        // If shooter is flush against a wall shooting into it, do not spawn a projectile inside or past the wall
+        if (!this.isProjectileCircleClear(maze, spawnX + dirX * 4, spawnY + dirY * 4, wallRadius, true)) {
+            return null;
+        }
+        const originTx = Math.floor(originX / 42);
+        const originTy = Math.floor(originY / 42);
+        const startElev = this.getTileElevation(maze, originTx, originTy);
+        const startTile =
+            maze && maze.tiles && maze.gridSize && originTx >= 0 && originTx < maze.gridSize && originTy >= 0 && originTy < maze.gridSize
+                ? maze.tiles[originTy * maze.gridSize + originTx]
+                : null;
+        const startIsRamp = Boolean(startTile && startTile.type === "ramp");
+        const isFlying = Boolean(
+            spec.isFlying || (spec.owner && spec.owner.flying) || (spec.sourceEnemy && spec.sourceEnemy.flying),
+        );
+        const groundHugging = Boolean(spec.groundHugging || spec.kind === "root-net");
         const list = this.getProjectiles(targetOwner);
         const projectile = {
             id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -4744,16 +9086,26 @@ const Game = {
             maze,
             x: spawnX,
             y: spawnY,
-            originX: spawnX,
-            originY: spawnY,
+            originX,
+            originY,
+            startElev,
+            startIsRamp,
+            isFlying,
+            groundHugging,
+            firstCliffDist: null,
             dirX,
             dirY,
             speed: spec.speed || 420,
             maxRange: spec.maxRange || 360,
             hitRadius: spec.hitRadius || 18,
-            size: spec.size || 26,
+            wallRadius,
+            size,
             atk: spec.atk || 14,
             pierce: Boolean(spec.pierce),
+            maxHits: spec.maxHits || 0,
+            slowMs: spec.slowMs || 0,
+            aoeRadius: spec.aoeRadius || 0,
+            aoeAtkMult: spec.aoeAtkMult || 0,
             hitIds: spec.pierce ? new Set() : null,
             aggroOnHit: Boolean(spec.aggroOnHit),
             traveled: 0,
@@ -4766,12 +9118,17 @@ const Game = {
     },
 
     updateProjectiles(delta) {
-        if (!this.isPlaying || !delta || delta <= 0) return;
+        if (!this.isPlaying || this.isCinematicPaused || !delta || delta <= 0) return;
         const stepBucket = (list, maze, players, enemies) => {
             if (!list || !list.length) return;
             for (let i = list.length - 1; i >= 0; i -= 1) {
                 const proj = list[i];
                 const projMaze = proj.maze || maze;
+                const wallRadius = Math.max(8, Math.min(12, proj.wallRadius || Math.round((proj.size || 26) * 0.34)));
+                if (!this.isProjectileCircleClear(projMaze, proj.x, proj.y, wallRadius, true)) {
+                    list.splice(i, 1);
+                    continue;
+                }
                 const totalStep = (proj.speed || 420) * delta;
                 const steps = Math.max(1, Math.ceil(totalStep / 4));
                 const stepLen = totalStep / steps;
@@ -4780,8 +9137,6 @@ const Game = {
                 const enemyHitRSq = enemyHitR * enemyHitR;
                 const playerHitR = (proj.hitRadius || 16) + 14;
                 const playerHitRSq = playerHitR * playerHitR;
-                const perpX = -(proj.dirY || 0) * 3;
-                const perpY = (proj.dirX || 0) * 3;
                 let prevTx = Math.floor(proj.x / 42);
                 let prevTy = Math.floor(proj.y / 42);
 
@@ -4798,18 +9153,46 @@ const Game = {
                     const cornerBlocked =
                         nextTx !== prevTx &&
                         nextTy !== prevTy &&
-                        this.isLosTileBlocked(projMaze, prevTx, nextTy, true) &&
-                        this.isLosTileBlocked(projMaze, nextTx, prevTy, true);
+                        (this.isLosTileBlocked(projMaze, prevTx, nextTy, true) ||
+                            this.isLosTileBlocked(projMaze, nextTx, prevTy, true));
 
                     if (
                         proj.traveled >= proj.maxRange ||
                         cornerBlocked ||
                         !this.isProjectileTilePassable(projMaze, proj.x, proj.y) ||
-                        !this.isProjectileTilePassable(projMaze, proj.x + perpX, proj.y + perpY) ||
-                        !this.isProjectileTilePassable(projMaze, proj.x - perpX, proj.y - perpY)
+                        !this.isProjectileCircleClear(projMaze, proj.x, proj.y, wallRadius, true)
                     ) {
                         done = true;
                         break;
+                    }
+                    if (!proj.isFlying && projMaze && projMaze.elevation) {
+                        if (proj.groundHugging) {
+                            if (!this.canStepBetweenTiles(projMaze, prevTx, prevTy, nextTx, nextTy)) {
+                                done = true;
+                                break;
+                            }
+                        } else {
+                            const curElev = this.getTileElevation(projMaze, nextTx, nextTy);
+                            const startElev = Number(proj.startElev) || 0;
+                            if (curElev > startElev && !proj.startIsRamp) {
+                                if (proj.firstCliffDist === null || proj.firstCliffDist === undefined) {
+                                    proj.firstCliffDist = Math.hypot(proj.x - proj.originX, proj.y - proj.originY);
+                                }
+                                const maxPen = 32 + Math.max(0, proj.firstCliffDist - 24) * 1.1;
+                                const distFromOrigin = Math.hypot(proj.x - proj.originX, proj.y - proj.originY);
+                                if (distFromOrigin > proj.firstCliffDist + maxPen) {
+                                    done = true;
+                                    break;
+                                }
+                            } else if (
+                                proj.firstCliffDist !== null &&
+                                proj.firstCliffDist !== undefined &&
+                                curElev <= startElev
+                            ) {
+                                done = true;
+                                break;
+                            }
+                        }
                     }
                     prevTx = nextTx;
                     prevTy = nextTy;
@@ -4825,7 +9208,20 @@ const Game = {
                                 const dy = enemy.y - proj.y;
                                 if (
                                     dx * dx + dy * dy <= enemyHitRSq &&
-                                    this.hasLineOfSight(projMaze, proj.x, proj.y, enemy.x, enemy.y, true)
+                                    this.hasLineOfSight(projMaze, proj.x, proj.y, enemy.x, enemy.y, true, 6) &&
+                                    this.evaluateProjectileCliffShot(
+                                        projMaze,
+                                        proj.originX,
+                                        proj.originY,
+                                        enemy.x,
+                                        enemy.y,
+                                        (proj.maxRange || 360) + 28,
+                                        {
+                                            isFlying: Boolean(proj.isFlying || enemy.flying),
+                                            groundHugging: Boolean(proj.groundHugging),
+                                            clearanceRadius: 6,
+                                        },
+                                    ).canHit
                                 ) {
                                     hitEnemies.push(enemy);
                                     if (!proj.pierce) break;
@@ -4840,9 +9236,12 @@ const Game = {
                                 if (proj.pierce && proj.hitIds) proj.hitIds.add(hitEnemy.id);
                                 const enemyDef = Math.round((hitEnemy.def || 0) * (hitEnemy.defBuffUntil > nowTime ? 1.5 : 1));
                                 const matchup = this.getCombatMatchup(attacker, hitEnemy, false);
-                                const damage = Math.max(
+                                const damage = this.computeCombatDamage(
+                                    proj.atk || 14,
+                                    enemyDef,
+                                    matchup.multiplier,
+                                    0.24,
                                     1,
-                                    Math.round(Math.max(1, (proj.atk || 14) - enemyDef) * (matchup.multiplier || 1)),
                                 );
                                 hitEnemy.hp = Math.max(0, hitEnemy.hp - damage);
                                 this.addCombatPopup(
@@ -4860,13 +9259,63 @@ const Game = {
                                 const kbStep = proj.pierce ? 24 : 18;
                                 const kbX = hitEnemy.x + proj.dirX * kbStep;
                                 const kbY = hitEnemy.y + proj.dirY * kbStep;
-                                if (this.canOccupy(projMaze, kbX, hitEnemy.y)) hitEnemy.x = kbX;
-                                if (this.canOccupy(projMaze, hitEnemy.x, kbY)) hitEnemy.y = kbY;
+                                if (this.canEnemyOccupy(projMaze, kbX, hitEnemy.y, hitEnemy, hitEnemy.x, hitEnemy.y)) {
+                                    hitEnemy.x = kbX;
+                                }
+                                if (this.canEnemyOccupy(projMaze, hitEnemy.x, kbY, hitEnemy, hitEnemy.x, hitEnemy.y)) {
+                                    hitEnemy.y = kbY;
+                                }
+                                if (proj.slowMs > 0) {
+                                    hitEnemy.slowUntil = Math.max(hitEnemy.slowUntil || 0, nowTime + proj.slowMs);
+                                }
                                 if (hitEnemy.hp === 0) {
                                     this.defeatEnemy(hitEnemy, attacker);
                                 }
+                                if (proj.aoeRadius > 0 && proj.aoeAtkMult > 0 && enemies && enemies.length) {
+                                    this.skillTelegraphs.push({
+                                        kind: "hero-cross-slash",
+                                        faction: "player",
+                                        maze: projMaze,
+                                        x: hitEnemy.x,
+                                        y: hitEnemy.y,
+                                        radius: Math.round(proj.aoeRadius * 0.65),
+                                        color: "#fde047",
+                                        createdAt: nowTime,
+                                        expiresAt: nowTime + 260,
+                                    });
+                                    const splashAtk = Math.max(2, Math.round((proj.atk || 14) * proj.aoeAtkMult));
+                                    enemies.forEach(adj => {
+                                        if (!adj || adj === hitEnemy || adj.hp <= 0) return;
+                                        if (
+                                            Math.hypot(adj.x - hitEnemy.x, adj.y - hitEnemy.y) <= proj.aoeRadius &&
+                                            this.canMeleeAcrossElevation(projMaze, hitEnemy, adj)
+                                        ) {
+                                            const adjDef = Math.round((adj.def || 0) * (adj.defBuffUntil > nowTime ? 1.5 : 1));
+                                            const adjMatch = this.getCombatMatchup(attacker, adj, false);
+                                            const splashDmg = this.computeCombatDamage(
+                                                splashAtk,
+                                                adjDef,
+                                                adjMatch.multiplier,
+                                                0.24,
+                                                1,
+                                            );
+                                            adj.hp = Math.max(0, adj.hp - splashDmg);
+                                            this.addCombatPopup(
+                                                adj.x,
+                                                adj.y,
+                                                "enemyDamage",
+                                                splashDmg,
+                                                attacker ? attacker.id : null,
+                                                adjMatch.relation,
+                                            );
+                                            if (adj.hp === 0) {
+                                                this.defeatEnemy(adj, attacker);
+                                            }
+                                        }
+                                    });
+                                }
                             }
-                            if (!proj.pierce) {
+                            if (!proj.pierce || (proj.maxHits > 0 && proj.hitIds && proj.hitIds.size >= proj.maxHits)) {
                                 done = true;
                                 break;
                             }
@@ -4876,12 +9325,25 @@ const Game = {
                         if (players && players.length) {
                             for (let pIdx = 0; pIdx < players.length; pIdx += 1) {
                                 const p = players[pIdx];
-                                if (!p || p.depleted || p.isDowned || p.transitioning) continue;
+                                if (!p || p.depleted || p.isDowned || p.transitioning || p.enteredPortal) continue;
                                 const dx = p.x - proj.x;
                                 const dy = p.y - proj.y;
                                 if (
                                     dx * dx + dy * dy <= playerHitRSq &&
-                                    this.hasLineOfSight(projMaze, proj.x, proj.y, p.x, p.y, true)
+                                    this.hasLineOfSight(projMaze, proj.x, proj.y, p.x, p.y, true, 6) &&
+                                    this.evaluateProjectileCliffShot(
+                                        projMaze,
+                                        proj.originX,
+                                        proj.originY,
+                                        p.x,
+                                        p.y,
+                                        (proj.maxRange || 360) + 28,
+                                        {
+                                            isFlying: Boolean(proj.isFlying),
+                                            groundHugging: Boolean(proj.groundHugging),
+                                            clearanceRadius: 6,
+                                        },
+                                    ).canHit
                                 ) {
                                     hitPlayer = p;
                                     break;
@@ -4916,7 +9378,7 @@ const Game = {
         const owners = Object.values(this.Players);
         for (let i = 0; i < owners.length; i += 1) {
             const owner = owners[i];
-            if (!owner || owner.depleted || owner.isDowned || owner.transitioning) continue;
+            if (!owner || owner.depleted || owner.isDowned || owner.transitioning || owner.enteredPortal) continue;
             stepBucket(this.getProjectiles(owner), owner.maze, [owner], this.getEnemies(owner));
         }
     },
@@ -4977,13 +9439,15 @@ const Game = {
                 context.beginPath();
                 context.ellipse(0, 10, size * 0.38, size * 0.16, 0, 0, Math.PI * 2);
                 context.fill();
-            } else if (proj.kind === "archer-arrow" || proj.kind === "spear-storm") {
+            } else if (proj.kind === "archer-arrow" || proj.kind === "spear-storm" || proj.kind === "wind-feather") {
                 context.rotate(angle);
                 context.strokeStyle =
-                    proj.kind === "spear-storm" ? "rgba(56, 189, 248, 0.85)" : "rgba(253, 224, 71, 0.52)";
-                context.lineWidth = proj.kind === "spear-storm" ? 4.5 : 2.5;
+                    proj.kind === "spear-storm" || proj.kind === "wind-feather"
+                        ? "rgba(56, 189, 248, 0.85)"
+                        : "rgba(253, 224, 71, 0.52)";
+                context.lineWidth = proj.kind === "spear-storm" ? 4.5 : proj.kind === "wind-feather" ? 3.2 : 2.5;
                 context.beginPath();
-                context.moveTo(-size * (proj.kind === "spear-storm" ? 0.95 : 0.72), 0);
+                context.moveTo(-size * (proj.kind === "spear-storm" ? 0.95 : proj.kind === "wind-feather" ? 0.8 : 0.72), 0);
                 context.lineTo(-size * 0.15, 0);
                 context.stroke();
             }
@@ -4997,8 +9461,8 @@ const Game = {
             const img = this.getItemSpriteImage(proj.assetId);
             if (img && img.complete && img.naturalWidth > 0) {
                 context.drawImage(img, -size / 2, -size / 2, size, size);
-            } else if (proj.kind === "archer-arrow" || proj.kind === "spear-storm") {
-                context.fillStyle = proj.kind === "spear-storm" ? "#38bdf8" : "#fde047";
+            } else if (proj.kind === "archer-arrow" || proj.kind === "spear-storm" || proj.kind === "wind-feather") {
+                context.fillStyle = proj.kind === "spear-storm" || proj.kind === "wind-feather" ? "#38bdf8" : "#fde047";
                 context.beginPath();
                 context.moveTo(size * 0.45, 0);
                 context.lineTo(-size * 0.35, -4);
@@ -5025,13 +9489,14 @@ const Game = {
         return !enemyList.some(enemy => enemy && enemy.isBoss && enemy.hp > 0);
     },
 
-    pickBalancedEnemyType(level, poolState) {
-        const allowed =
+    pickBalancedEnemyType(level, poolState, allowedOverride = null) {
+        const defaultAllowed =
             level <= 1
                 ? ["slime-rimba"]
                 : level === 2
                   ? ["slime-rimba", "goblin-pencuri"]
                   : ["slime-rimba", "goblin-pencuri", "golem-akar"];
+        const allowed = Array.isArray(allowedOverride) && allowedOverride.length > 0 ? allowedOverride : defaultAllowed;
         if (!poolState.bag || poolState.bag.length === 0) {
             poolState.bag = allowed.slice();
             for (let i = poolState.bag.length - 1; i > 0; i -= 1) {
@@ -5042,8 +9507,51 @@ const Game = {
         return poolState.bag.pop();
     },
 
+    pickStageEnemyRoster(level, maze, aquaticCells = []) {
+        const biomeKey = (maze && (maze.biomeKey || (maze.theme && maze.theme.biomeKey))) || "tropical";
+        const stage = Math.max(1, Number(level) || 1);
+        const byBiome = {
+            swamp: ["slime-rimba", "buaya-rawa", "elang-rimba", "hyena-liar"],
+            highland: ["elang-rimba", "werewolf-rimba", "golem-akar", "hyena-liar"],
+            tropical: ["slime-rimba", "goblin-pencuri", "werewolf-rimba", "buaya-rawa"],
+            moss_basin: ["slime-rimba", "golem-akar", "buaya-rawa", "werewolf-rimba"],
+            bamboo_grove: ["goblin-pencuri", "hyena-liar", "elang-rimba", "golem-akar"],
+        };
+        const baseOrder = byBiome[biomeKey] || byBiome.tropical;
+        const maxTypes = stage <= 1 ? 2 : stage <= 4 ? 3 : 4;
+        if (stage <= 4) {
+            return baseOrder.slice(0, maxTypes);
+        }
+        const allTypes = [
+            "slime-rimba",
+            "goblin-pencuri",
+            "golem-akar",
+            "werewolf-rimba",
+            "hyena-liar",
+            "elang-rimba",
+            "buaya-rawa",
+        ];
+        const roster = baseOrder.slice(0, 2);
+        const extras = baseOrder.slice(2).concat(allTypes.filter(t => !baseOrder.includes(t)));
+        while (roster.length < 4 && extras.length > 0) {
+            const pick = extras[Math.floor(Math.random() * Math.min(3, extras.length))];
+            if (!roster.includes(pick)) roster.push(pick);
+            const idx = extras.indexOf(pick);
+            if (idx >= 0) extras.splice(idx, 1);
+        }
+        return roster;
+    },
+
     pickBossEnemyType(level) {
-        const bossOrder = ["golem-akar", "goblin-pencuri", "slime-rimba"];
+        const bossOrder = [
+            "golem-akar",
+            "goblin-pencuri",
+            "slime-rimba",
+            "werewolf-rimba",
+            "hyena-liar",
+            "elang-rimba",
+            "buaya-rawa",
+        ];
         const bossCycle = Math.max(0, Math.floor((Math.max(1, Number(level) || 15) - 1) / 15));
         return bossOrder[bossCycle % bossOrder.length];
     },
@@ -5063,7 +9571,6 @@ const Game = {
             }
             return spawnedEnemies;
         }
-        const poolState = { bag: [] };
         const diff = Math.max(1, Math.min(5, Number(this.difficultyStars) || 1));
         const baseEnemies = 1 + diff; // 1 star=2, 2 star=3, 3 star=4, 4 star=5, 5 star=6
         const stageBonus = Math.floor((level - 1) / (diff <= 2 ? 3 : 2));
@@ -5077,138 +9584,168 @@ const Game = {
         }
 
         const size = maze.gridSize;
-        let spawned = 0;
-        let attempts = 0;
-        while (spawned < targetEnemyCount && attempts < 320) {
-            attempts += 1;
-            const x = Math.floor(Math.random() * (size - 4)) + 2;
-            const y = Math.floor(Math.random() * (size - 4)) + 2;
-            const idx = y * size + x;
-            const distStart = Math.abs(x - maze.start.x) + Math.abs(y - maze.start.y);
+        const aquaticCells = this.findReachableAquaticCells(maze);
+        const stageRoster = this.pickStageEnemyRoster(level, maze, aquaticCells);
+        const poolState = { bag: [] };
+        const nowTs = Date.now();
 
-            const isNonRiver =
-                !maze.tiles ||
-                (maze.tiles[idx].type !== "river" &&
-                    maze.tiles[idx].category !== "f" &&
-                    maze.tiles[idx].category !== "g");
-            const isNonBridge = !maze.tiles || maze.tiles[idx].type !== "bridge";
-            const isReachable = maze.reachableMask ? Boolean(maze.reachableMask[idx]) : true;
-            const canOccupy = this.canOccupy(maze, (x + 0.5) * 42, (y + 0.5) * 42);
-            const walkNeighbors = [
-                maze.walkable[(y - 1) * size + x],
-                maze.walkable[(y + 1) * size + x],
-                maze.walkable[y * size + (x - 1)],
-                maze.walkable[y * size + (x + 1)],
-            ].filter(Boolean).length;
-
-            if (
-                maze.walkable[idx] &&
-                isNonRiver &&
-                isNonBridge &&
-                isReachable &&
-                canOccupy &&
-                walkNeighbors >= 2 &&
-                distStart >= 6
-            ) {
-                const eType = this.pickBalancedEnemyType(level, poolState);
-                const scaled = GameData.getScaledEnemy(eType, level, this.difficultyStars);
-                spawnedEnemies.push({
-                    id: `enemy_${ownerTag}_${spawned}_${Date.now()}`,
-                    ...scaled,
-                    attackCooldown: Math.round(1200 * (scaled.attackCooldownMult || 1)),
-                    x: (x + 0.5) * 42,
-                    y: (y + 0.5) * 42,
-                    facing: "down",
-                    state: "idle",
-                    animTimer: 0,
-                    animFrame: 0,
-                    attackUntil: 0,
-                    hitCooldown: 0,
-                    rootUntil: 0,
-                    sleepUntil: 0,
-                    deorientedUntil: 0,
-                    hypnotizedUntil: 0,
-                    hypnotizedBy: null,
-                    poisonTicks: 0,
-                    poisonTimer: 0,
-                    poisonDps: 0,
-                    poisonOwner: null,
-                    coinDropCount: 0,
-                    hasCoinDrop: false,
-                });
-                if (window.App && typeof App.recordGlossaryDiscovery === "function") {
-                    App.recordGlossaryDiscovery("enemies", `${eType}_evo${scaled.evoStage || 0}`);
-                }
-                spawned += 1;
+        const buildEnemyEntity = (eType, scaled, slotTag, wx, wy, extra = {}) => {
+            const record = {
+                id: `enemy_${ownerTag}_${slotTag}_${nowTs}`,
+                ...scaled,
+                attackCooldown: Math.round(1200 * (scaled.attackCooldownMult || 1)),
+                x: wx,
+                y: wy,
+                facing: "down",
+                state: "idle",
+                animTimer: 0,
+                animFrame: 0,
+                attackUntil: 0,
+                hitCooldown: 0,
+                rootUntil: 0,
+                sleepUntil: 0,
+                deorientedUntil: 0,
+                hypnotizedUntil: 0,
+                hypnotizedBy: null,
+                poisonTicks: 0,
+                poisonTimer: 0,
+                poisonDps: 0,
+                poisonOwner: null,
+                coinDropCount: 0,
+                hasCoinDrop: false,
+                ...extra,
+            };
+            if (window.App && typeof App.recordGlossaryDiscovery === "function") {
+                const discoveryKey = extra.isBoss ? `boss_${eType}` : `${eType}_evo${scaled.evoStage || 0}`;
+                App.recordGlossaryDiscovery("enemies", discoveryKey);
             }
-        }
+            return record;
+        };
 
-        // Deterministic fallback scan guarantees solvable drops even on tight mazes
-        if (spawnedEnemies.length < targetEnemyCount) {
-            for (let pass = 0; pass < 2 && spawnedEnemies.length < targetEnemyCount; pass += 1) {
-                const minDist = pass === 0 ? 5 : 2;
-                const minNeighbors = pass === 0 ? 2 : 1;
-                for (let y = 1; y < size - 1 && spawnedEnemies.length < targetEnemyCount; y += 1) {
-                    for (let x = 1; x < size - 1 && spawnedEnemies.length < targetEnemyCount; x += 1) {
-                        const idx = y * size + x;
-                        const distStart = Math.abs(x - maze.start.x) + Math.abs(y - maze.start.y);
-                        const tileSpec = maze.tiles ? maze.tiles[idx] : null;
-                        const isNonRiver =
-                            !tileSpec ||
-                            (tileSpec.type !== "river" && tileSpec.category !== "f" && tileSpec.category !== "g");
-                        const isNonBridge = !tileSpec || tileSpec.type !== "bridge";
-                        const isReachable = maze.reachableMask ? Boolean(maze.reachableMask[idx]) : true;
-                        const canOccupy = this.canOccupy(maze, (x + 0.5) * 42, (y + 0.5) * 42);
-                        const walkNeighbors = [
-                            maze.walkable[(y - 1) * size + x],
-                            maze.walkable[(y + 1) * size + x],
-                            maze.walkable[y * size + (x - 1)],
-                            maze.walkable[y * size + (x + 1)],
-                        ].filter(Boolean).length;
-                        if (
-                            maze.walkable[idx] &&
-                            isNonRiver &&
-                            isNonBridge &&
-                            isReachable &&
-                            canOccupy &&
-                            walkNeighbors >= minNeighbors &&
-                            distStart >= minDist
-                        ) {
-                            const wx = (x + 0.5) * 42;
-                            const wy = (y + 0.5) * 42;
-                            if (spawnedEnemies.some(e => Math.hypot(e.x - wx, e.y - wy) < 28)) continue;
-                            const eType = this.pickBalancedEnemyType(level, poolState);
-                            const scaled = GameData.getScaledEnemy(eType, level, this.difficultyStars);
-                            spawnedEnemies.push({
-                                id: `enemy_${ownerTag}_${spawnedEnemies.length}_${Date.now()}`,
-                                ...scaled,
-                                attackCooldown: Math.round(1200 * (scaled.attackCooldownMult || 1)),
-                                x: wx,
-                                y: wy,
-                                facing: "down",
-                                state: "idle",
-                                animTimer: 0,
-                                animFrame: 0,
-                                attackUntil: 0,
-                                hitCooldown: 0,
-                                rootUntil: 0,
-                                sleepUntil: 0,
-                                deorientedUntil: 0,
-                                hypnotizedUntil: 0,
-                                hypnotizedBy: null,
-                                poisonTicks: 0,
-                                poisonTimer: 0,
-                                poisonDps: 0,
-                                poisonOwner: null,
-                                coinDropCount: 0,
-                                hasCoinDrop: false,
-                            });
-                            if (window.App && typeof App.recordGlossaryDiscovery === "function") {
-                                App.recordGlossaryDiscovery("enemies", `${eType}_evo${scaled.evoStage || 0}`);
-                            }
-                        }
+        const shuffleInPlace = arr => {
+            for (let i = arr.length - 1; i > 0; i -= 1) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        };
+
+        const groundPreferred = [];
+        const groundRelaxed = [];
+        const flyingPool = [];
+        for (let y = 1; y < size - 1; y += 1) {
+            for (let x = 1; x < size - 1; x += 1) {
+                const idx = y * size + x;
+                const wx = (x + 0.5) * 42;
+                const wy = (y + 0.5) * 42;
+                const distStart = Math.abs(x - maze.start.x) + Math.abs(y - maze.start.y);
+                const tileSpec = maze.tiles ? maze.tiles[idx] : null;
+                const isNonRiver =
+                    !tileSpec ||
+                    (tileSpec.type !== "river" && tileSpec.category !== "f" && tileSpec.category !== "g");
+                const isNonBridge = !tileSpec || tileSpec.type !== "bridge";
+                const isReachable = maze.reachableMask ? Boolean(maze.reachableMask[idx]) : true;
+                const canOccupy = this.canOccupy(maze, wx, wy);
+                const walkNeighbors = [
+                    maze.walkable[(y - 1) * size + x],
+                    maze.walkable[(y + 1) * size + x],
+                    maze.walkable[y * size + (x - 1)],
+                    maze.walkable[y * size + (x + 1)],
+                ].filter(Boolean).length;
+
+                if (maze.walkable[idx] && isNonRiver && isNonBridge && isReachable && canOccupy) {
+                    if (walkNeighbors >= 2 && distStart >= 6) {
+                        groundPreferred.push({ x, y, wx, wy, distStart });
+                    } else if (walkNeighbors >= 1 && distStart >= 2) {
+                        groundRelaxed.push({ x, y, wx, wy, distStart });
                     }
                 }
+                if (
+                    x >= 2 &&
+                    x <= size - 3 &&
+                    y >= 2 &&
+                    y <= size - 3 &&
+                    distStart >= 5 &&
+                    (this.gameMode === "endless" || (isReachable && maze.walkable[idx])) &&
+                    isNonBridge &&
+                    (!tileSpec || (!tileSpec.outside && tileSpec.type !== "void" && !(tileSpec.solid && tileSpec.category === "b"))) &&
+                    this.canEnemyOccupy(maze, wx, wy, { flying: true })
+                ) {
+                    flyingPool.push({ x, y, wx, wy, distStart });
+                }
+            }
+        }
+        shuffleInPlace(groundPreferred);
+        shuffleInPlace(flyingPool);
+        const aquaticPool = shuffleInPlace(
+            aquaticCells
+                .map(c => ({
+                    x: c.x,
+                    y: c.y,
+                    wx: (c.x + 0.5) * 42,
+                    wy: (c.y + 0.5) * 42,
+                    distStart: Math.abs(c.x - maze.start.x) + Math.abs(c.y - maze.start.y),
+                }))
+                .filter(c => this.canEnemyOccupy(maze, c.wx, c.wy, { aquatic: true })),
+        ).sort((a, b) => (b.distStart >= 4 ? 1 : 0) - (a.distStart >= 4 ? 1 : 0));
+
+        const crocLandPool = shuffleInPlace(
+            [...groundPreferred, ...groundRelaxed].filter(
+                pt =>
+                    this.isTileAmphibiousPassable(maze, pt.x, pt.y) &&
+                    this.canEnemyOccupy(maze, pt.wx, pt.wy, { amphibious: true, aquatic: true }),
+            ),
+        );
+        const crocTotalPool = aquaticPool.length + crocLandPool.length;
+        let crocSpawned = 0;
+        let nonCrocSpawned = 0;
+        const maxCrocAllowed = Math.max(
+            0,
+            Math.min(crocTotalPool, Math.max(0, targetEnemyCount - 1), Math.max(1, Math.floor(targetEnemyCount * 0.45))),
+        );
+
+        const isSpotClear = (wx, wy) => !spawnedEnemies.some(e => Math.hypot(e.x - wx, e.y - wy) < 28);
+        const pickHabitatSpot = (eType, listOverride = null) => {
+            if (eType === "buaya-rawa") {
+                const waterSpot = aquaticPool.find(pt => isSpotClear(pt.wx, pt.wy));
+                if (waterSpot) return waterSpot;
+                const flatLandSpot = crocLandPool.find(pt => isSpotClear(pt.wx, pt.wy));
+                return flatLandSpot || null;
+            }
+            if (eType === "elang-rimba") {
+                const flySpot = flyingPool.find(pt => isSpotClear(pt.wx, pt.wy));
+                if (flySpot) return flySpot;
+            }
+            const sourceList = listOverride || groundPreferred;
+            const groundSpot = sourceList.find(pt => isSpotClear(pt.wx, pt.wy));
+            if (groundSpot) return groundSpot;
+            return groundRelaxed.find(pt => isSpotClear(pt.wx, pt.wy)) || null;
+        };
+
+        for (let slot = 0; slot < targetEnemyCount; slot += 1) {
+            let eType = this.pickBalancedEnemyType(level, poolState, stageRoster);
+            if (eType === "buaya-rawa" && (crocSpawned >= maxCrocAllowed || crocTotalPool === 0)) {
+                const landRoster = stageRoster.filter(t => t !== "buaya-rawa");
+                eType = landRoster.length > 0 ? landRoster[slot % landRoster.length] : "slime-rimba";
+            }
+            let spot = pickHabitatSpot(eType);
+            if (!spot && eType === "buaya-rawa") {
+                const landRoster = stageRoster.filter(t => t !== "buaya-rawa");
+                eType = landRoster.length > 0 ? landRoster[slot % landRoster.length] : "slime-rimba";
+                spot = pickHabitatSpot(eType);
+            }
+            if (!spot) break;
+            const scaled = GameData.getScaledEnemy(eType, level, this.difficultyStars);
+            spawnedEnemies.push(buildEnemyEntity(eType, scaled, spawnedEnemies.length, spot.wx, spot.wy));
+            if (scaled.amphibious || scaled.aquatic) crocSpawned += 1;
+            else nonCrocSpawned += 1;
+        }
+
+        if (nonCrocSpawned === 0 && groundPreferred.length + groundRelaxed.length > 0 && spawnedEnemies.length < targetEnemyCount) {
+            const spot = pickHabitatSpot("slime-rimba");
+            if (spot) {
+                const scaled = GameData.getScaledEnemy("slime-rimba", level, this.difficultyStars);
+                spawnedEnemies.push(buildEnemyEntity("slime-rimba", scaled, spawnedEnemies.length, spot.wx, spot.wy));
             }
         }
 
@@ -5220,64 +9757,46 @@ const Game = {
         const bossActiveMode = this.gameMode === "endless" || this.gameMode === "time_trial";
         let spawnedBoss = null;
         if (tierInfo.isBossStage && bossActiveMode && typeof GameData.getScaledBossEnemy === "function") {
+            let bossType = this.pickBossEnemyType(level);
+            if (bossType === "buaya-rawa" && crocTotalPool === 0) {
+                bossType = "golem-akar";
+            }
             let bestBossTile = null;
-            let bestScore = -1;
-            for (let y = 1; y < size - 1; y += 1) {
-                for (let x = 1; x < size - 1; x += 1) {
-                    const idx = y * size + x;
-                    if (!maze.walkable[idx]) continue;
-                    const tileSpec = maze.tiles ? maze.tiles[idx] : null;
-                    const isNonRiver =
-                        !tileSpec ||
-                        (tileSpec.type !== "river" && tileSpec.category !== "f" && tileSpec.category !== "g");
-                    const isNonBridge = !tileSpec || tileSpec.type !== "bridge";
-                    const isReachable = maze.reachableMask ? Boolean(maze.reachableMask[idx]) : true;
-                    if (!isNonRiver || !isNonBridge || !isReachable) continue;
-                    const wx = (x + 0.5) * 42;
-                    const wy = (y + 0.5) * 42;
-                    if (!this.canOccupy(maze, wx, wy)) continue;
-                    const distStart = Math.abs(x - maze.start.x) + Math.abs(y - maze.start.y);
-                    const distGoal = maze.goal ? Math.abs(x - maze.goal.x) + Math.abs(y - maze.goal.y) : 10;
-                    if (distStart < 4) continue;
-                    const crowdedPenalty = spawnedEnemies.some(e => Math.hypot(e.x - wx, e.y - wy) < 36) ? -25 : 0;
-                    const score = distStart * 1.4 - Math.abs(distGoal - 4) * 0.5 + crowdedPenalty;
+            if (bossType === "buaya-rawa") {
+                bestBossTile =
+                    aquaticPool.find(pt => isSpotClear(pt.wx, pt.wy)) ||
+                    crocLandPool.find(pt => pt.distStart >= 6 && isSpotClear(pt.wx, pt.wy)) ||
+                    crocLandPool[0] ||
+                    aquaticPool[0] ||
+                    null;
+                if (!bestBossTile) bossType = "golem-akar";
+            }
+            if (!bestBossTile) {
+                let bestScore = -1;
+                const scanList = groundPreferred.length > 0 ? groundPreferred : groundRelaxed;
+                for (let b = 0; b < scanList.length; b += 1) {
+                    const pt = scanList[b];
+                    const distGoal = maze.goal ? Math.abs(pt.x - maze.goal.x) + Math.abs(pt.y - maze.goal.y) : 10;
+                    const crowdedPenalty = isSpotClear(pt.wx, pt.wy) ? 0 : -25;
+                    const score = pt.distStart * 1.4 - Math.abs(distGoal - 4) * 0.5 + crowdedPenalty;
                     if (score > bestScore) {
                         bestScore = score;
-                        bestBossTile = { x, y, wx, wy };
+                        bestBossTile = pt;
                     }
                 }
             }
             if (bestBossTile) {
-                const bossType = this.pickBossEnemyType(level);
-                const bossScaled = GameData.getScaledBossEnemy(bossType, level, this.difficultyStars);
-                spawnedBoss = {
-                    id: `enemy_${ownerTag}_boss_${level}_${Date.now()}`,
-                    ...bossScaled,
+                const stagePlayerHp = Math.max(
+                    ...Object.values(this.Players || {}).map(p => (p && p.maxHp) || 0),
+                    (targetPlayer && targetPlayer.maxHp) || 0,
+                    100,
+                );
+                const bossScaled = GameData.getScaledBossEnemy(bossType, level, this.difficultyStars, stagePlayerHp);
+                spawnedBoss = buildEnemyEntity(bossType, bossScaled, `boss_${level}`, bestBossTile.wx, bestBossTile.wy, {
                     isBoss: true,
-                    attackCooldown: Math.round(1200 * (bossScaled.attackCooldownMult || 1)),
-                    x: bestBossTile.wx,
-                    y: bestBossTile.wy,
-                    facing: "down",
-                    state: "idle",
-                    animTimer: 0,
-                    animFrame: 0,
-                    attackUntil: 0,
-                    hitCooldown: 0,
-                    rootUntil: 0,
-                    sleepUntil: 0,
-                    deorientedUntil: 0,
-                    hypnotizedUntil: 0,
-                    hypnotizedBy: null,
-                    poisonTicks: 0,
-                    poisonTimer: 0,
-                    poisonDps: 0,
-                    poisonOwner: null,
                     coinDropCount: 4 + (bossScaled.evoStage || 0),
                     hasCoinDrop: true,
-                };
-                if (window.App && typeof App.recordGlossaryDiscovery === "function") {
-                    App.recordGlossaryDiscovery("enemies", `boss_${bossType}`);
-                }
+                });
                 spawnedEnemies.push(spawnedBoss);
                 const notifyTarget = targetPlayer || this.Players.P1;
                 if (this.coopMode) {
@@ -5290,8 +9809,63 @@ const Game = {
             }
         }
 
-        // Distribute requiredDrops across non-boss enemies when present (Boss keeps guaranteed bonus coins)
-        const dropRecipients = spawnedEnemies.filter(e => !e.isBoss);
+        // Optional Stage 10+ Mini Boss in Endless non-Boss stages from species NOT spawned on this stage
+        maze.miniBossName = null;
+        const canSpawnMiniBoss =
+            this.gameMode === "endless" &&
+            level >= 10 &&
+            !tierInfo.isBossStage &&
+            typeof GameData !== "undefined" &&
+            typeof GameData.getScaledMiniBossEnemy === "function" &&
+            Math.random() < 0.4;
+        if (canSpawnMiniBoss) {
+            const spawnedTypes = new Set(spawnedEnemies.map(e => e.type));
+            const allCatalogTypes = Object.keys(GameData.ENEMY_CATALOG || {});
+            const unusedTypes = allCatalogTypes.filter(
+                t => !spawnedTypes.has(t) && (t !== "buaya-rawa" || crocTotalPool > 0),
+            );
+            if (unusedTypes.length > 0) {
+                const miniType = unusedTypes[Math.floor(Math.random() * unusedTypes.length)];
+                const miniScaled = GameData.getScaledMiniBossEnemy(miniType, level, this.difficultyStars);
+                const miniSpot =
+                    miniScaled.amphibious
+                        ? aquaticPool.find(pt => isSpotClear(pt.wx, pt.wy)) ||
+                          crocLandPool.find(pt => pt.distStart >= 6 && isSpotClear(pt.wx, pt.wy)) ||
+                          crocLandPool[0] ||
+                          aquaticPool[0]
+                        : miniScaled.aquatic
+                          ? aquaticPool.find(pt => isSpotClear(pt.wx, pt.wy)) || aquaticPool[0]
+                          : miniScaled.flying
+                            ? flyingPool.find(pt => isSpotClear(pt.wx, pt.wy)) || groundPreferred[0]
+                            : groundPreferred.find(pt => pt.distStart >= 6 && isSpotClear(pt.wx, pt.wy)) ||
+                              groundPreferred[0] ||
+                              groundRelaxed[0];
+                if (miniSpot) {
+                    const miniBoss = buildEnemyEntity(miniType, miniScaled, `miniboss_${level}`, miniSpot.wx, miniSpot.wy, {
+                        isBoss: false,
+                        isMiniBoss: true,
+                        coinDropCount: 2,
+                        hasCoinDrop: true,
+                    });
+                    spawnedEnemies.push(miniBoss);
+                    maze.miniBossName = miniScaled.name;
+                    const miniMsg = `Mini Boss muncul! Kalahkan ${miniScaled.name} untuk hadiah upgrade permanen!`;
+                    const notifyTarget = targetPlayer || this.Players.P1;
+                    if (this.coopMode) {
+                        Object.values(this.Players).forEach(p => {
+                            if (p) this.showPlayerNotice(p, miniMsg);
+                        });
+                    } else if (notifyTarget) {
+                        this.showPlayerNotice(notifyTarget, miniMsg);
+                    }
+                }
+            }
+        }
+
+        // Distribute requiredDrops across non-boss, non-miniboss, non-aquatic enemies when available
+        const landRegularPool = spawnedEnemies.filter(e => !e.isBoss && !e.isMiniBoss && !e.aquatic);
+        const dropRecipients =
+            landRegularPool.length > 0 ? landRegularPool : spawnedEnemies.filter(e => !e.isBoss && !e.isMiniBoss);
         const targetDropPool = dropRecipients.length > 0 ? dropRecipients : spawnedEnemies;
         if (targetDropPool.length > 0 && requiredDrops > 0) {
             const enemyCount = targetDropPool.length;
@@ -5331,7 +9905,7 @@ const Game = {
     },
 
     updateEnemies(delta) {
-        if (!this.isPlaying) return;
+        if (!this.isPlaying || this.isCinematicPaused) return;
         this.updateProjectiles(delta);
         const now = performance.now();
         this.updateSkillTelegraphs(now);
@@ -5384,6 +9958,7 @@ const Game = {
                     if (!p || p.depleted || p.isDowned || p.transitioning) return;
                     if (
                         Math.hypot(p.x - enemy.x, p.y - enemy.y) <= rad &&
+                        this.canMeleeAcrossElevation(targetMaze, enemy, p) &&
                         this.hasLineOfSight(targetMaze, enemy.x, enemy.y, p.x, p.y, false)
                     ) {
                         this.executeEnemyAbility(enemy, p, {
@@ -5418,7 +9993,7 @@ const Game = {
                     const dirY = Math.sin(ang);
                     const spawnX = enemy.x + dirX * 14;
                     const spawnY = enemy.y + dirY * 14;
-                    const clearSpawn = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, spawnX, spawnY, true);
+                    const clearSpawn = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, spawnX, spawnY, true, 8);
                     this.spawnProjectile({
                         kind: "goblin-rock",
                         assetId: "batu-goblin",
@@ -5453,7 +10028,7 @@ const Game = {
                 cardinals.forEach(([dirX, dirY]) => {
                     const spawnX = enemy.x + dirX * 14;
                     const spawnY = enemy.y + dirY * 14;
-                    const clearSpawn = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, spawnX, spawnY, true);
+                    const clearSpawn = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, spawnX, spawnY, true, 8);
                     this.spawnProjectile({
                         kind: "root-net",
                         assetId: "jaring-akar",
@@ -5473,8 +10048,81 @@ const Game = {
                         hitRadius: 18,
                         size: enemy.isBoss ? 32 : 28,
                         atk: enemy.atk || 18,
+                        groundHugging: true,
                     });
                 });
+            } else if (tg.kind === "wolf_howl_frenzy" || tg.kind === "hyena_pack_rush" || tg.kind === "croc_tidal_surge") {
+                AudioManager.playEnemyHit();
+                const isCroc = tg.kind === "croc_tidal_surge";
+                const isWolf = tg.kind === "wolf_howl_frenzy";
+                if (isCroc) {
+                    enemy.defBuffUntil = now + ((ult.shieldDuration || 2.5) * 1000);
+                }
+                const rad = tg.radius || ult.radius || (isCroc ? 96 : 86);
+                const allowOverWaterLos = isCroc;
+                players.forEach(p => {
+                    if (!p || p.depleted || p.isDowned || p.transitioning) return;
+                    if (
+                        Math.hypot(p.x - enemy.x, p.y - enemy.y) <= rad &&
+                        this.canMeleeAcrossElevation(targetMaze, enemy, p) &&
+                        this.hasLineOfSight(targetMaze, enemy.x, enemy.y, p.x, p.y, allowOverWaterLos)
+                    ) {
+                        this.executeEnemyAbility(enemy, p, {
+                            effect: ult.effect || (isWolf ? "poison" : isCroc ? "root" : "slow_attack"),
+                            dps: isWolf ? 3 : 0,
+                            duration: ult.duration || (isWolf ? 2.8 : isCroc ? 1.4 : 2.6),
+                            atkMult: ult.damageMult || 1.08,
+                        });
+                    }
+                });
+                this.skillTelegraphs.push({
+                    kind: "hero-burst",
+                    faction: "player",
+                    maze: targetMaze,
+                    x: enemy.x,
+                    y: enemy.y,
+                    radius: rad,
+                    color: isCroc ? "#38bdf8" : isWolf ? "#f43f5e" : "#fbbf24",
+                    createdAt: now,
+                    expiresAt: now + 260,
+                });
+            } else if (tg.kind === "eagle_gale_feathers") {
+                AudioManager.playSwordSwing();
+                const count = Math.max(3, ult.projectileCount || 3);
+                const blindOffset =
+                    enemy.deorientedUntil > now ? (Math.random() < 0.5 ? 1 : -1) * (1.0 + Math.random() * 1.8) : 0;
+                const centerAngle = Math.atan2(tg.dirY || 1, tg.dirX || 0) + blindOffset;
+                const stepAngle = 0.24;
+                const half = (count - 1) / 2;
+                const primaryTarget = players[0] || this.Players.P1;
+                for (let idx = 0; idx < count; idx += 1) {
+                    const ang = centerAngle + (idx - half) * stepAngle;
+                    const dirX = Math.cos(ang);
+                    const dirY = Math.sin(ang);
+                    const spawnX = enemy.x + dirX * 14;
+                    const spawnY = enemy.y + dirY * 14;
+                    const clearSpawn = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, spawnX, spawnY, true, 8);
+                    this.spawnProjectile({
+                        kind: "wind-feather",
+                        assetId: "bulu-angin",
+                        faction: "enemy",
+                        sourceEnemy: enemy,
+                        ability: { effect: ult.effect || "dizzy", duration: ult.duration || 2.0, atkMult: ult.damageMult || 1.0 },
+                        targetPlayer: primaryTarget,
+                        maze: targetMaze,
+                        x: clearSpawn ? spawnX : enemy.x,
+                        y: clearSpawn ? spawnY : enemy.y,
+                        checkOriginX: enemy.x,
+                        checkOriginY: enemy.y,
+                        dirX,
+                        dirY,
+                        speed: 365,
+                        maxRange: 400,
+                        hitRadius: 15,
+                        size: enemy.isBoss ? 28 : 24,
+                        atk: Math.round((enemy.atk || 16) * (ult.damageMult || 1.0)),
+                    });
+                }
             }
 
             this.skillTelegraphs.splice(i, 1);
@@ -5494,25 +10142,152 @@ const Game = {
             if (tg.faction === "player") {
                 const dur = Math.max(1, (tg.expiresAt || tg.createdAt + 360) - tg.createdAt);
                 const prog = Math.max(0, Math.min(1, (now - tg.createdAt) / dur));
-                context.globalAlpha = (1 - prog) * 0.65;
-                context.strokeStyle = tg.color || "#fde047";
-                context.fillStyle = tg.color || "#fde047";
-                context.lineWidth = 3;
-                context.beginPath();
-                context.arc(tg.x, tg.y, (tg.radius || 64) * (0.55 + prog * 0.45), 0, Math.PI * 2);
-                context.stroke();
-                context.globalAlpha = (1 - prog) * 0.2;
-                context.fill();
+                const color = tg.color || "#fde047";
+                context.globalAlpha = (1 - prog) * 0.78;
+                context.strokeStyle = color;
+                context.fillStyle = color;
+                if (tg.kind === "hero-cross-slash" || tg.kind === "hero-blade-storm") {
+                    const r = (tg.radius || 46) * (0.7 + prog * 0.35);
+                    context.lineWidth = tg.kind === "hero-blade-storm" ? 5 : 4;
+                    context.beginPath();
+                    context.moveTo(tg.x - r * 0.7, tg.y - r * 0.7);
+                    context.lineTo(tg.x + r * 0.7, tg.y + r * 0.7);
+                    context.moveTo(tg.x + r * 0.7, tg.y - r * 0.7);
+                    context.lineTo(tg.x - r * 0.7, tg.y + r * 0.7);
+                    if (tg.kind === "hero-blade-storm") {
+                        context.moveTo(tg.x - r * 0.88, tg.y);
+                        context.lineTo(tg.x + r * 0.88, tg.y);
+                        context.moveTo(tg.x, tg.y - r * 0.88);
+                        context.lineTo(tg.x, tg.y + r * 0.88);
+                    }
+                    context.stroke();
+                    context.lineWidth = 2;
+                    context.beginPath();
+                    context.arc(tg.x, tg.y, r * 0.65, 0, Math.PI * 2);
+                    context.stroke();
+                } else if (tg.kind === "hero-shield-dome" || tg.kind === "hero-shield-parry" || tg.kind === "hero-aegis-wave") {
+                    const r = (tg.radius || 64) * (0.65 + prog * 0.35);
+                    context.lineWidth = tg.kind === "hero-shield-dome" || tg.kind === "hero-aegis-wave" ? 4.5 : 3.5;
+                    context.beginPath();
+                    context.arc(tg.x, tg.y, r, 0, Math.PI * 2);
+                    context.stroke();
+                    context.globalAlpha = (1 - prog) * 0.24;
+                    context.fill();
+                    context.globalAlpha = (1 - prog) * 0.85;
+                    context.strokeStyle = "#ffffff";
+                    context.lineWidth = 2;
+                    context.beginPath();
+                    context.arc(tg.x, tg.y, r * 0.65, -Math.PI * 0.35, Math.PI * 0.35);
+                    context.stroke();
+                } else if (tg.kind === "hero-cleave" || tg.kind === "hero-quake" || tg.kind === "hero-meteor-slash") {
+                    const angle = Math.atan2(tg.dirY || 1, tg.dirX || 0);
+                    const spread = tg.kind === "hero-meteor-slash" ? 0.68 : tg.kind === "hero-quake" ? 0.92 : 0.86;
+                    const r = (tg.radius || 72) * (0.55 + prog * 0.45);
+                    context.lineWidth = tg.kind === "hero-quake" || tg.kind === "hero-meteor-slash" ? 5.5 : 4;
+                    context.beginPath();
+                    context.arc(tg.x, tg.y, r, angle - spread, angle + spread);
+                    context.stroke();
+                    context.globalAlpha = (1 - prog) * 0.24;
+                    context.beginPath();
+                    context.moveTo(tg.x, tg.y);
+                    context.arc(tg.x, tg.y, r, angle - spread, angle + spread);
+                    context.closePath();
+                    context.fill();
+                } else if (tg.kind === "hero-spear-thrust") {
+                    const ux = tg.dirX || 0;
+                    const uy = tg.dirY || 1;
+                    const reach = (tg.radius || 126) * (0.5 + prog * 0.5);
+                    context.lineWidth = 4;
+                    context.lineCap = "round";
+                    context.beginPath();
+                    context.moveTo(tg.x + ux * 14, tg.y + uy * 14);
+                    context.lineTo(tg.x + ux * reach, tg.y + uy * reach);
+                    context.stroke();
+                    context.lineWidth = 2;
+                    context.beginPath();
+                    context.arc(tg.x + ux * reach * 0.72, tg.y + uy * reach * 0.72, 12 * (1 - prog * 0.4), 0, Math.PI * 2);
+                    context.stroke();
+                } else if (tg.kind === "hero-arrow-fan") {
+                    const angle = Math.atan2(tg.dirY || 1, tg.dirX || 0);
+                    const r = (tg.radius || 58) * (0.6 + prog * 0.45);
+                    [-0.28, 0, 0.28].forEach(offset => {
+                        const ax = Math.cos(angle + offset);
+                        const ay = Math.sin(angle + offset);
+                        context.lineWidth = 2.5;
+                        context.beginPath();
+                        context.moveTo(tg.x + ax * 12, tg.y + ay * 12);
+                        context.lineTo(tg.x + ax * r, tg.y + ay * r);
+                        context.stroke();
+                    });
+                } else if (tg.kind === "hero-mage-nova") {
+                    const r = (tg.radius || 76) * (0.45 + prog * 0.55);
+                    context.lineWidth = 4;
+                    context.beginPath();
+                    context.arc(tg.x, tg.y, r, 0, Math.PI * 2);
+                    context.stroke();
+                    context.globalAlpha = (1 - prog) * 0.25;
+                    context.fill();
+                    context.globalAlpha = (1 - prog) * 0.9;
+                    context.strokeStyle = "#f5d0fe";
+                    context.lineWidth = 2;
+                    for (let ray = 0; ray < 6; ray += 1) {
+                        const ang = (Math.PI / 3) * ray + prog * 0.8;
+                        context.beginPath();
+                        context.moveTo(tg.x + Math.cos(ang) * r * 0.25, tg.y + Math.sin(ang) * r * 0.25);
+                        context.lineTo(tg.x + Math.cos(ang) * r * 0.92, tg.y + Math.sin(ang) * r * 0.92);
+                        context.stroke();
+                    }
+                } else if (tg.kind === "hero-scythe-arc") {
+                    const r = (tg.radius || 72) * (0.62 + prog * 0.38);
+                    const angle = Math.atan2(tg.dirY || 1, tg.dirX || 0);
+                    const startA = tg.fullCircle ? prog * 1.4 : angle - 1.35;
+                    const endA = tg.fullCircle ? prog * 1.4 + Math.PI * 1.8 : angle + 1.35;
+                    context.lineWidth = 5;
+                    context.beginPath();
+                    context.arc(tg.x, tg.y, r, startA, endA);
+                    context.stroke();
+                    context.globalAlpha = (1 - prog) * 0.22;
+                    context.beginPath();
+                    context.arc(tg.x, tg.y, r * 0.78, startA, endA);
+                    context.stroke();
+                } else if (tg.kind === "hero-hammer-slam") {
+                    const r = (tg.radius || 64) * (0.55 + prog * 0.45);
+                    context.lineWidth = 4.5;
+                    context.beginPath();
+                    context.arc(tg.x, tg.y, r, 0, Math.PI * 2);
+                    context.stroke();
+                    context.globalAlpha = (1 - prog) * 0.24;
+                    context.fill();
+                    context.globalAlpha = (1 - prog) * 0.85;
+                    context.lineWidth = 2.5;
+                    context.strokeStyle = "#bae6fd";
+                    context.beginPath();
+                    context.arc(tg.x, tg.y, r * 0.52, 0, Math.PI * 2);
+                    context.stroke();
+                } else {
+                    context.lineWidth = 3;
+                    context.beginPath();
+                    context.arc(tg.x, tg.y, (tg.radius || 64) * (0.55 + prog * 0.45), 0, Math.PI * 2);
+                    context.stroke();
+                    context.globalAlpha = (1 - prog) * 0.2;
+                    context.fill();
+                }
             } else {
                 const total = Math.max(1, tg.triggerAt - tg.createdAt);
                 const prog = Math.max(0, Math.min(1, (now - tg.createdAt) / total));
                 const pulse = 0.55 + Math.sin(now / 55) * 0.25;
-                if (tg.kind === "goblin_rock_barrage") {
+                if (tg.kind === "goblin_rock_barrage" || tg.kind === "eagle_gale_feathers") {
                     const angle = Math.atan2(tg.dirY || 1, tg.dirX || 0);
                     const spread = ((tg.ult && tg.ult.projectileCount) || 3) >= 5 ? 0.56 : 0.34;
                     const coneLen = 190;
-                    context.fillStyle = `rgba(239, 68, 68, ${0.14 + prog * 0.18})`;
-                    context.strokeStyle = `rgba(251, 191, 36, ${pulse})`;
+                    context.fillStyle =
+                        tg.kind === "eagle_gale_feathers"
+                            ? `rgba(56, 189, 248, ${0.14 + prog * 0.18})`
+                            : `rgba(239, 68, 68, ${0.14 + prog * 0.18})`;
+                    context.strokeStyle =
+                        tg.kind === "eagle_gale_feathers"
+                            ? `rgba(125, 211, 252, ${pulse})`
+                            : `rgba(251, 191, 36, ${pulse})`;
                     context.lineWidth = 2;
                     context.beginPath();
                     context.moveTo(tg.x, tg.y);
@@ -5569,7 +10344,7 @@ const Game = {
         return this._enemyBfsScratch;
     },
 
-    findEnemyNextStep(maze, startX, startY, goalX, goalY, maxNodes = 480) {
+    findEnemyNextStep(maze, startX, startY, goalX, goalY, maxNodes = 480, enemy = null) {
         if (!maze || !maze.walkable) return null;
         if (startX === goalX && startY === goalY) return null;
         const size = maze.gridSize || 30;
@@ -5593,6 +10368,11 @@ const Game = {
         const fdir = scratch.firstDir;
         const walkable = maze.walkable;
         const tiles = maze.tiles;
+        const isAmphibious = Boolean(enemy && enemy.amphibious);
+        const isAquatic = Boolean(enemy && enemy.aquatic && !isAmphibious);
+        const isFlying = Boolean(enemy && enemy.flying);
+        const trackNearest = true;
+        const nodeLimit = Math.max(maxNodes, 900);
 
         const dxs = [0, 0, -1, 1];
         const dys = [-1, 1, 0, 0];
@@ -5604,8 +10384,10 @@ const Game = {
         qy[tail] = startY;
         fdir[tail] = -1;
         tail += 1;
+        let bestNearDist = trackNearest ? Math.hypot(goalX - startX, goalY - startY) : Infinity;
+        let bestNearFirstDir = -1;
 
-        while (head < tail && head < maxNodes) {
+        while (head < tail && head < nodeLimit) {
             const cx = qx[head];
             const cy = qy[head];
             const cFirst = fdir[head];
@@ -5618,34 +10400,78 @@ const Game = {
                 const ny = cy + dys[d];
                 if (nx <= 0 || nx >= size - 1 || ny <= 0 || ny >= size - 1) continue;
                 const nIdx = ny * size + nx;
-                if (visited[nIdx] || !walkable[nIdx]) continue;
+                if (visited[nIdx]) continue;
                 const tSpec = tiles ? tiles[nIdx] : null;
-                if (tSpec && (tSpec.solid || tSpec.outside || tSpec.type === "void")) continue;
+                if (isAmphibious) {
+                    if (!this.isTileAmphibiousPassable(maze, nx, ny)) {
+                        continue;
+                    }
+                } else if (isAquatic) {
+                    if (!tSpec || (tSpec.type !== "river" && tSpec.type !== "river-branch") || tSpec.type === "bridge") {
+                        continue;
+                    }
+                } else if (isFlying) {
+                    if (tSpec && (tSpec.outside || tSpec.type === "void" || (tSpec.solid && tSpec.category === "b"))) {
+                        continue;
+                    }
+                } else {
+                    if (!walkable[nIdx]) continue;
+                    if (tSpec && (tSpec.solid || tSpec.outside || tSpec.type === "void")) continue;
+                    if (!this.canStepBetweenTiles(maze, cx, cy, nx, ny)) continue;
+                }
+                const nextFirst = cFirst >= 0 ? cFirst : d;
                 visited[nIdx] = 1;
                 qx[tail] = nx;
                 qy[tail] = ny;
-                fdir[tail] = cFirst >= 0 ? cFirst : d;
+                fdir[tail] = nextFirst;
                 tail += 1;
+                if (trackNearest) {
+                    const dGoal = Math.hypot(goalX - nx, goalY - ny);
+                    if (dGoal < bestNearDist) {
+                        bestNearDist = dGoal;
+                        bestNearFirstDir = nextFirst;
+                    }
+                }
             }
+        }
+        if (trackNearest && bestNearFirstDir >= 0) {
+            return { tx: startX + dxs[bestNearFirstDir], ty: startY + dys[bestNearFirstDir] };
         }
         return null;
     },
 
-    pickEnemyPatrolTile(maze, startX, startY) {
+    pickEnemyPatrolTile(maze, startX, startY, enemy = null) {
         if (!maze || !maze.walkable) return null;
         const size = maze.gridSize || 30;
         const walkable = maze.walkable;
         const tiles = maze.tiles;
-        for (let attempt = 0; attempt < 18; attempt += 1) {
+        const isAmphibious = Boolean(enemy && enemy.amphibious);
+        const isAquatic = Boolean(enemy && enemy.aquatic && !isAmphibious);
+        const isFlying = Boolean(enemy && enemy.flying);
+        for (let attempt = 0; attempt < 20; attempt += 1) {
             const rx = Math.max(1, Math.min(size - 2, startX + Math.floor(Math.random() * 13) - 6));
             const ry = Math.max(1, Math.min(size - 2, startY + Math.floor(Math.random() * 13) - 6));
             if (rx === startX && ry === startY) continue;
             const idx = ry * size + rx;
-            if (!walkable[idx]) continue;
             const tSpec = tiles ? tiles[idx] : null;
-            if (tSpec && (tSpec.solid || tSpec.outside || tSpec.type === "void" || tSpec.type === "bridge")) continue;
-            if (maze.reachableMask && !maze.reachableMask[idx]) continue;
-            if (this.canOccupy(maze, (rx + 0.5) * 42, (ry + 0.5) * 42)) {
+            if (isAmphibious) {
+                if (!this.isTileAmphibiousPassable(maze, rx, ry)) {
+                    continue;
+                }
+            } else if (isAquatic) {
+                if (!tSpec || (tSpec.type !== "river" && tSpec.type !== "river-branch") || tSpec.type === "bridge") {
+                    continue;
+                }
+            } else if (isFlying) {
+                if (tSpec && (tSpec.outside || tSpec.type === "void" || (tSpec.solid && tSpec.category === "b"))) {
+                    continue;
+                }
+            } else {
+                if (!walkable[idx]) continue;
+                if (tSpec && (tSpec.solid || tSpec.outside || tSpec.type === "void" || tSpec.type === "bridge")) continue;
+                if (maze.reachableMask && !maze.reachableMask[idx]) continue;
+            }
+            if (this.canEnemyOccupy(maze, (rx + 0.5) * 42, (ry + 0.5) * 42, enemy)) {
                 return { tx: rx, ty: ry };
             }
         }
@@ -5657,7 +10483,23 @@ const Game = {
             if (nx <= 0 || nx >= size - 1 || ny <= 0 || ny >= size - 1) continue;
             const idx = ny * size + nx;
             const tSpec = tiles ? tiles[idx] : null;
-            if (walkable[idx] && (!tSpec || (!tSpec.solid && !tSpec.outside))) {
+            if (isAmphibious) {
+                if (this.isTileAmphibiousPassable(maze, nx, ny)) {
+                    return { tx: nx, ty: ny };
+                }
+            } else if (isAquatic) {
+                if (tSpec && (tSpec.type === "river" || tSpec.type === "river-branch") && tSpec.type !== "bridge") {
+                    return { tx: nx, ty: ny };
+                }
+            } else if (isFlying) {
+                if (!tSpec || (!tSpec.outside && tSpec.type !== "void" && !(tSpec.solid && tSpec.category === "b"))) {
+                    return { tx: nx, ty: ny };
+                }
+            } else if (
+                walkable[idx] &&
+                (!tSpec || (!tSpec.solid && !tSpec.outside)) &&
+                this.canStepBetweenTiles(maze, startX, startY, nx, ny)
+            ) {
                 return { tx: nx, ty: ny };
             }
         }
@@ -5678,8 +10520,8 @@ const Game = {
         const startX = enemy.x;
         const startY = enemy.y;
 
-        if (this.canOccupy(maze, enemy.x + stepX, enemy.y)) enemy.x += stepX;
-        if (this.canOccupy(maze, enemy.x, enemy.y + stepY)) enemy.y += stepY;
+        if (this.canEnemyOccupy(maze, enemy.x + stepX, enemy.y, enemy, enemy.x, enemy.y)) enemy.x += stepX;
+        if (this.canEnemyOccupy(maze, enemy.x, enemy.y + stepY, enemy, enemy.x, enemy.y)) enemy.y += stepY;
 
         let movedDist = Math.hypot(enemy.x - startX, enemy.y - startY);
 
@@ -5691,13 +10533,13 @@ const Game = {
                 const offY = tileCenterY - enemy.y;
                 if (Math.abs(offY) > 1.5) {
                     const nudgeY = enemy.y + Math.sign(offY) * Math.min(Math.abs(offY), moveDist * 0.9);
-                    if (this.canOccupy(maze, enemy.x, nudgeY)) enemy.y = nudgeY;
+                    if (this.canEnemyOccupy(maze, enemy.x, nudgeY, enemy, enemy.x, enemy.y)) enemy.y = nudgeY;
                 }
             } else if (Math.abs(enemy.y - startY) < moveDist * 0.25) {
                 const offX = tileCenterX - enemy.x;
                 if (Math.abs(offX) > 1.5) {
                     const nudgeX = enemy.x + Math.sign(offX) * Math.min(Math.abs(offX), moveDist * 0.9);
-                    if (this.canOccupy(maze, nudgeX, enemy.y)) enemy.x = nudgeX;
+                    if (this.canEnemyOccupy(maze, nudgeX, enemy.y, enemy, enemy.x, enemy.y)) enemy.x = nudgeX;
                 }
             }
             movedDist = Math.hypot(enemy.x - startX, enemy.y - startY);
@@ -5722,7 +10564,7 @@ const Game = {
         if (targetPlayers) {
             for (let i = 0; i < targetPlayers.length; i += 1) {
                 const p = targetPlayers[i];
-                if (p && !p.depleted && !p.isDowned && !p.transitioning) validTargets.push(p);
+                if (p && !p.depleted && !p.isDowned && !p.transitioning && !p.enteredPortal) validTargets.push(p);
             }
         }
         if (!validTargets.length) {
@@ -5778,11 +10620,42 @@ const Game = {
                     }
                 }
                 if (foe && allyMaze) {
-                    if (!isRooted && foeDist > 24 && enemy.attackUntil <= now) {
-                        const moveDist = 45 * enemy.speed * 1.1 * delta;
-                        const moved = this.steerEnemyTowardPoint(enemy, allyMaze, foe.x, foe.y, moveDist);
+                    const canHitFoe = this.canMeleeAcrossElevation(allyMaze, enemy, foe);
+                    if (!isRooted && (foeDist > 24 || !canHitFoe) && enemy.attackUntil <= now) {
+                        const moveDist = 45 * enemy.speed * 1.1 * this.getEnemyTerrainSpeedMult(enemy, allyMaze) * delta;
+                        const directFoeWalk = this.hasWalkableLineOfSight(
+                            allyMaze,
+                            enemy.x,
+                            enemy.y,
+                            foe.x,
+                            foe.y,
+                            12,
+                            {
+                                allowOverWater: Boolean(enemy.flying || enemy.amphibious),
+                                ignoreElevation: Boolean(enemy.flying),
+                                amphibious: Boolean(enemy.amphibious),
+                            },
+                        );
+                        let steerX = foe.x;
+                        let steerY = foe.y;
+                        if (!directFoeWalk) {
+                            const nextTile = this.findEnemyNextStep(
+                                allyMaze,
+                                Math.floor(enemy.x / 42),
+                                Math.floor(enemy.y / 42),
+                                Math.floor(foe.x / 42),
+                                Math.floor(foe.y / 42),
+                                480,
+                                enemy,
+                            );
+                            if (nextTile) {
+                                steerX = (nextTile.tx + 0.5) * 42;
+                                steerY = (nextTile.ty + 0.5) * 42;
+                            }
+                        }
+                        const moved = this.steerEnemyTowardPoint(enemy, allyMaze, steerX, steerY, moveDist);
                         enemy.state = moved ? "walk" : "idle";
-                    } else if (foeDist <= 28 && (!enemy.hitCooldown || now > enemy.hitCooldown)) {
+                    } else if (foeDist <= 28 && canHitFoe && (!enemy.hitCooldown || now > enemy.hitCooldown)) {
                         enemy.hitCooldown = now + (enemy.attackCooldown || 1100);
                         enemy.attackUntil = now + 340;
                         enemy.state = "attack";
@@ -5802,9 +10675,17 @@ const Game = {
                 continue;
             }
             const abilityType = enemy.specialAbility ? enemy.specialAbility.type : null;
-            const maxSenseDist = abilityType === "throw_rock_dizzy" ? 420 : isEndless ? 210 : 147;
+            const maxSenseDist =
+                abilityType === "throw_rock_dizzy" ? 420 : abilityType === "eagle_dive" ? 360 : isEndless ? 210 : 147;
             const maxSenseDistSq = maxSenseDist * maxSenseDist;
-            const allowRangedLos = abilityType === "throw_rock_dizzy" || abilityType === "root_thrust_paralyze";
+            const allowRangedLos = Boolean(
+                enemy.flying ||
+                    enemy.aquatic ||
+                    abilityType === "throw_rock_dizzy" ||
+                    abilityType === "root_thrust_paralyze" ||
+                    abilityType === "eagle_dive" ||
+                    abilityType === "croc_jaw_clamp",
+            );
             const enemyTx = Math.floor(enemy.x / 42);
             const enemyTy = Math.floor(enemy.y / 42);
 
@@ -5817,6 +10698,7 @@ const Game = {
                 !enemy.aggroTarget.depleted &&
                 !enemy.aggroTarget.isDowned &&
                 !enemy.aggroTarget.transitioning &&
+                !enemy.aggroTarget.enteredPortal &&
                 validTargets.includes(enemy.aggroTarget)
             ) {
                 targetPlayer = enemy.aggroTarget;
@@ -5850,6 +10732,7 @@ const Game = {
                             p.x,
                             p.y,
                             allowRangedLos,
+                            allowRangedLos ? 7 : 0,
                         );
                         enemy._losCache = {
                             targetId: p.id,
@@ -5871,10 +10754,10 @@ const Game = {
             }
 
             if (!targetPlayer) {
-                if (isEndless && !isRooted && enemy.attackUntil <= now) {
+                if (!isRooted && enemy.attackUntil <= now) {
                     const patrolMaze = defaultMaze || (validTargets[0] && validTargets[0].maze) || this.sharedMaze;
                     if (patrolMaze && now >= (enemy._patrolWaitUntil || 0)) {
-                        const moveDist = 45 * enemy.speed * 0.72 * delta;
+                        const moveDist = 45 * enemy.speed * 0.72 * this.getEnemyTerrainSpeedMult(enemy, patrolMaze) * delta;
                         if (
                             !enemy._patrolTarget ||
                             (enemy._patrolTarget.tx === enemyTx && enemy._patrolTarget.ty === enemyTy)
@@ -5886,7 +10769,7 @@ const Game = {
                                 enemy.state = "idle";
                                 continue;
                             }
-                            enemy._patrolTarget = this.pickEnemyPatrolTile(patrolMaze, enemyTx, enemyTy);
+                            enemy._patrolTarget = this.pickEnemyPatrolTile(patrolMaze, enemyTx, enemyTy, enemy);
                             enemy._aiNextTile = null;
                         }
                         if (enemy._patrolTarget) {
@@ -5902,12 +10785,28 @@ const Game = {
                                     enemy._patrolTarget.tx,
                                     enemy._patrolTarget.ty,
                                     320,
+                                    enemy,
                                 );
                                 enemy._aiBfsAt = now;
                             }
                             const navTile = enemy._aiNextTile || enemy._patrolTarget;
-                            const navX = (navTile.tx + 0.5) * 42;
-                            const navY = (navTile.ty + 0.5) * 42;
+                            let navX = (navTile.tx + 0.5) * 42;
+                            let navY = (navTile.ty + 0.5) * 42;
+                            if (
+                                !enemy.flying &&
+                                (this.isTileNearElevationEdge(patrolMaze, enemyTx, enemyTy) ||
+                                    this.isTileNearElevationEdge(patrolMaze, navTile.tx, navTile.ty))
+                            ) {
+                                const curCx = (enemyTx + 0.5) * 42;
+                                const curCy = (enemyTy + 0.5) * 42;
+                                if (
+                                    (navTile.tx !== enemyTx && Math.abs(enemy.y - curCy) > 3.5) ||
+                                    (navTile.ty !== enemyTy && Math.abs(enemy.x - curCx) > 3.5)
+                                ) {
+                                    navX = curCx;
+                                    navY = curCy;
+                                }
+                            }
                             const patMoved = this.steerEnemyTowardPoint(enemy, patrolMaze, navX, navY, moveDist);
                             if (patMoved) {
                                 enemy._aiStuckTime = 0;
@@ -5916,7 +10815,7 @@ const Game = {
                                 enemy._aiStuckTime = (enemy._aiStuckTime || 0) + delta;
                                 if (enemy._aiStuckTime >= 0.35) {
                                     enemy._aiStuckTime = 0;
-                                    enemy._patrolTarget = this.pickEnemyPatrolTile(patrolMaze, enemyTx, enemyTy);
+                                    enemy._patrolTarget = this.pickEnemyPatrolTile(patrolMaze, enemyTx, enemyTy, enemy);
                                     enemy._aiNextTile = null;
                                 }
                                 enemy.state = "idle";
@@ -5943,12 +10842,44 @@ const Game = {
                 const udy = targetPlayer.y - enemy.y;
                 const uLen = Math.hypot(udx, udy) || 1;
                 let canTelegraph = false;
-                if (ult.type === "slime_nova_area" && targetDist <= (ult.radius || 84)) {
-                    canTelegraph = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, false);
-                } else if (ult.type === "goblin_rock_barrage" && targetDist >= 64 && targetDist <= 400) {
-                    canTelegraph = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, true);
+                if (
+                    (ult.type === "slime_nova_area" ||
+                        ult.type === "wolf_howl_frenzy" ||
+                        ult.type === "hyena_pack_rush") &&
+                    targetDist <= (ult.radius || 86)
+                ) {
+                    canTelegraph =
+                        this.canMeleeAcrossElevation(targetMaze, enemy, targetPlayer) &&
+                        this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, false);
+                } else if (
+                    (ult.type === "goblin_rock_barrage" || ult.type === "eagle_gale_feathers") &&
+                    targetDist >= 56 &&
+                    targetDist <= 400
+                ) {
+                    const ultShot = this.evaluateProjectileCliffShot(
+                        targetMaze,
+                        enemy.x,
+                        enemy.y,
+                        targetPlayer.x,
+                        targetPlayer.y,
+                        400,
+                        {
+                            isFlying: Boolean(enemy.flying || ult.type === "eagle_gale_feathers"),
+                            clearanceRadius: 7,
+                        },
+                    );
+                    canTelegraph = ultShot.canHit;
+                    if (!canTelegraph && ultShot.reason === "cliff_steep" && ult.type === "goblin_rock_barrage") {
+                        enemy._needUphillBackoff = true;
+                    }
                 } else if (ult.type === "golem_quake_roots" && targetDist <= (ult.range || 156)) {
-                    canTelegraph = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, true);
+                    canTelegraph =
+                        this.canMeleeAcrossElevation(targetMaze, enemy, targetPlayer) &&
+                        this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, true);
+                } else if (ult.type === "croc_tidal_surge" && targetDist <= (ult.radius || 96)) {
+                    canTelegraph =
+                        this.canMeleeAcrossElevation(targetMaze, enemy, targetPlayer) &&
+                        this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, true);
                 }
                 if (canTelegraph) {
                     enemy.facing =
@@ -5977,18 +10908,16 @@ const Game = {
                 }
             }
 
-            if (now <= (enemy.telegraphBusyUntil || 0)) {
-                enemy.state = "attack";
-                continue;
-            }
-
             // Check Evolution / Boss Special Ability
             if (enemy.specialAbility && now > (enemy.nextAbilityAt || 0)) {
                 const ability = enemy.specialAbility;
                 const pdx = targetPlayer.x - enemy.x;
                 const pdy = targetPlayer.y - enemy.y;
                 if (ability.type === "wide_slam_root" && targetDist <= 88) {
-                    if (this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, false)) {
+                    if (
+                        this.canMeleeAcrossElevation(targetMaze, enemy, targetPlayer) &&
+                        this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, false)
+                    ) {
                         enemy.nextAbilityAt = now + ((ability.cooldown || 5.0) * 1000);
                         enemy.attackUntil = now + 400;
                         enemy.state = "attack";
@@ -6001,16 +10930,31 @@ const Game = {
                         continue;
                     }
                 } else if (ability.type === "throw_rock_dizzy" && targetDist >= 92 && targetDist <= 420) {
-                    if (this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, true)) {
-                        const pLen = Math.hypot(pdx, pdy) || 1;
-                        const blindOffset = enemy.deorientedUntil > now ? (Math.random() < 0.5 ? 1 : -1) * (1.0 + Math.random() * 1.9) : 0;
+                    const rockShot = this.evaluateProjectileCliffShot(
+                        targetMaze,
+                        enemy.x,
+                        enemy.y,
+                        targetPlayer.x,
+                        targetPlayer.y,
+                        420,
+                        {
+                            isFlying: Boolean(enemy.flying),
+                            clearanceRadius: 7,
+                        },
+                    );
+                    if (rockShot.canHit) {
+                        const blindOffset =
+                            enemy.deorientedUntil > now
+                                ? (Math.random() < 0.5 ? 1 : -1) * (1.0 + Math.random() * 1.9)
+                                : 0;
                         const aimAngle = Math.atan2(pdy, pdx) + blindOffset;
                         const aimDx = Math.cos(aimAngle);
                         const aimDy = Math.sin(aimAngle);
                         const spawnX = enemy.x + aimDx * 14;
                         const spawnY = enemy.y + aimDy * 14;
-                        const clearSpawn = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, spawnX, spawnY, true);
-                        enemy.facing = Math.abs(aimDx) > Math.abs(aimDy) ? (aimDx > 0 ? "right" : "left") : (aimDy > 0 ? "down" : "up");
+                        const clearSpawn = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, spawnX, spawnY, true, 8);
+                        enemy.facing =
+                            Math.abs(aimDx) > Math.abs(aimDy) ? (aimDx > 0 ? "right" : "left") : aimDy > 0 ? "down" : "up";
                         enemy.nextAbilityAt = now + ((ability.cooldown || 5.5) * 1000);
                         enemy.attackUntil = now + 400;
                         enemy.state = "attack";
@@ -6036,18 +10980,35 @@ const Game = {
                             atk: enemy.atk,
                         });
                         continue;
+                    } else if (rockShot.reason === "cliff_steep") {
+                        enemy._needUphillBackoff = true;
                     }
                 } else if (ability.type === "root_thrust_paralyze" && targetDist <= 136) {
-                    if (this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, true)) {
-                        const pLen = Math.hypot(pdx, pdy) || 1;
-                        const blindOffset = enemy.deorientedUntil > now ? (Math.random() < 0.5 ? 1 : -1) * (1.0 + Math.random() * 1.9) : 0;
+                    const rootShot = this.evaluateProjectileCliffShot(
+                        targetMaze,
+                        enemy.x,
+                        enemy.y,
+                        targetPlayer.x,
+                        targetPlayer.y,
+                        136,
+                        {
+                            groundHugging: true,
+                            clearanceRadius: 7,
+                        },
+                    );
+                    if (rootShot.canHit) {
+                        const blindOffset =
+                            enemy.deorientedUntil > now
+                                ? (Math.random() < 0.5 ? 1 : -1) * (1.0 + Math.random() * 1.9)
+                                : 0;
                         const aimAngle = Math.atan2(pdy, pdx) + blindOffset;
                         const aimDx = Math.cos(aimAngle);
                         const aimDy = Math.sin(aimAngle);
                         const spawnX = enemy.x + aimDx * 14;
                         const spawnY = enemy.y + aimDy * 14;
-                        const clearSpawn = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, spawnX, spawnY, true);
-                        enemy.facing = Math.abs(aimDx) > Math.abs(aimDy) ? (aimDx > 0 ? "right" : "left") : (aimDy > 0 ? "down" : "up");
+                        const clearSpawn = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, spawnX, spawnY, true, 8);
+                        enemy.facing =
+                            Math.abs(aimDx) > Math.abs(aimDy) ? (aimDx > 0 ? "right" : "left") : aimDy > 0 ? "down" : "up";
                         enemy.nextAbilityAt = now + ((ability.cooldown || 6.0) * 1000);
                         enemy.attackUntil = now + 480;
                         enemy.state = "attack";
@@ -6071,32 +11032,214 @@ const Game = {
                             hitRadius: 18,
                             size: enemy.isBoss ? 32 : 28,
                             atk: enemy.atk,
+                            groundHugging: true,
                         });
+                        continue;
+                    }
+                } else if (ability.type === "wolf_lunge" && !isRooted && targetDist >= 42 && targetDist <= 130) {
+                    if (
+                        this.canMeleeAcrossElevation(targetMaze, enemy, targetPlayer) &&
+                        this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, false)
+                    ) {
+                        const pLen = Math.hypot(pdx, pdy) || 1;
+                        const dirX = pdx / pLen;
+                        const dirY = pdy / pLen;
+                        enemy.facing =
+                            Math.abs(dirX) > Math.abs(dirY) ? (dirX > 0 ? "right" : "left") : dirY > 0 ? "down" : "up";
+                        enemy.nextAbilityAt = now + ((ability.cooldown || 6.2) * 1000);
+                        enemy.attackUntil = now + 380;
+                        enemy.state = "attack";
+                        for (let st = 0; st < 4; st += 1) {
+                            const lx = enemy.x + dirX * 16;
+                            const ly = enemy.y + dirY * 16;
+                            if (this.canEnemyOccupy(targetMaze, lx, enemy.y, enemy, enemy.x, enemy.y)) enemy.x = lx;
+                            if (this.canEnemyOccupy(targetMaze, enemy.x, ly, enemy, enemy.x, enemy.y)) enemy.y = ly;
+                        }
+                        AudioManager.playSwordSwing();
+                        this.skillTelegraphs.push({
+                            kind: "hero-cross-slash",
+                            faction: "player",
+                            maze: targetMaze,
+                            x: enemy.x,
+                            y: enemy.y,
+                            radius: 38,
+                            color: "#f43f5e",
+                            createdAt: now,
+                            expiresAt: now + 220,
+                        });
+                        if (
+                            Math.hypot(targetPlayer.x - enemy.x, targetPlayer.y - enemy.y) <= 48 &&
+                            this.canMeleeAcrossElevation(targetMaze, enemy, targetPlayer)
+                        ) {
+                            this.executeEnemyAbility(enemy, targetPlayer, {
+                                ...ability,
+                                dps: ability.dps || 3,
+                                atkMult: 1.05,
+                            });
+                        }
+                        continue;
+                    }
+                } else if (ability.type === "hyena_cripple_bite" && targetDist <= 74) {
+                    if (
+                        this.canMeleeAcrossElevation(targetMaze, enemy, targetPlayer) &&
+                        this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, false)
+                    ) {
+                        const pLen = Math.hypot(pdx, pdy) || 1;
+                        const dirX = pdx / pLen;
+                        const dirY = pdy / pLen;
+                        enemy.facing =
+                            Math.abs(dirX) > Math.abs(dirY) ? (dirX > 0 ? "right" : "left") : dirY > 0 ? "down" : "up";
+                        enemy.nextAbilityAt = now + ((ability.cooldown || 6.2) * 1000);
+                        enemy.attackUntil = now + 360;
+                        enemy.state = "attack";
+                        if (!isRooted) {
+                            const lx = enemy.x + dirX * 16;
+                            const ly = enemy.y + dirY * 16;
+                            if (this.canEnemyOccupy(targetMaze, lx, enemy.y, enemy, enemy.x, enemy.y)) enemy.x = lx;
+                            if (this.canEnemyOccupy(targetMaze, enemy.x, ly, enemy, enemy.x, enemy.y)) enemy.y = ly;
+                        }
+                        this.executeEnemyAbility(enemy, targetPlayer, ability);
+                        continue;
+                    }
+                } else if (ability.type === "eagle_dive" && targetDist >= 72 && targetDist <= 340) {
+                    if (
+                        this.evaluateProjectileCliffShot(
+                            targetMaze,
+                            enemy.x,
+                            enemy.y,
+                            targetPlayer.x,
+                            targetPlayer.y,
+                            340,
+                            { isFlying: true, clearanceRadius: 7 },
+                        ).canHit
+                    ) {
+                        const blindOffset =
+                            enemy.deorientedUntil > now
+                                ? (Math.random() < 0.5 ? 1 : -1) * (1.0 + Math.random() * 1.9)
+                                : 0;
+                        const aimAngle = Math.atan2(pdy, pdx) + blindOffset;
+                        const aimDx = Math.cos(aimAngle);
+                        const aimDy = Math.sin(aimAngle);
+                        const spawnX = enemy.x + aimDx * 14;
+                        const spawnY = enemy.y + aimDy * 14;
+                        const clearSpawn = this.hasLineOfSight(targetMaze, enemy.x, enemy.y, spawnX, spawnY, true, 8);
+                        enemy.facing =
+                            Math.abs(aimDx) > Math.abs(aimDy) ? (aimDx > 0 ? "right" : "left") : aimDy > 0 ? "down" : "up";
+                        enemy.nextAbilityAt = now + ((ability.cooldown || 6.4) * 1000);
+                        enemy.attackUntil = now + 380;
+                        enemy.state = "attack";
+                        AudioManager.playSwordSwing();
+                        this.spawnProjectile({
+                            kind: "wind-feather",
+                            assetId: "bulu-angin",
+                            faction: "enemy",
+                            sourceEnemy: enemy,
+                            ability,
+                            targetPlayer,
+                            maze: targetMaze,
+                            x: clearSpawn ? spawnX : enemy.x,
+                            y: clearSpawn ? spawnY : enemy.y,
+                            checkOriginX: enemy.x,
+                            checkOriginY: enemy.y,
+                            dirX: aimDx,
+                            dirY: aimDy,
+                            speed: 335,
+                            maxRange: 360,
+                            hitRadius: 15,
+                            size: enemy.isBoss ? 28 : 24,
+                            atk: enemy.atk,
+                            isFlying: true,
+                        });
+                        continue;
+                    }
+                } else if (ability.type === "croc_jaw_clamp" && targetDist <= 68) {
+                    if (
+                        this.canMeleeAcrossElevation(targetMaze, enemy, targetPlayer) &&
+                        this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, true)
+                    ) {
+                        enemy.facing =
+                            Math.abs(pdx) > Math.abs(pdy) ? (pdx > 0 ? "right" : "left") : pdy > 0 ? "down" : "up";
+                        enemy.nextAbilityAt = now + ((ability.cooldown || 6.5) * 1000);
+                        enemy.attackUntil = now + 400;
+                        enemy.state = "attack";
+                        this.skillTelegraphs.push({
+                            kind: "hero-burst",
+                            faction: "player",
+                            maze: targetMaze,
+                            x: targetPlayer.x,
+                            y: targetPlayer.y,
+                            radius: 42,
+                            color: "#38bdf8",
+                            createdAt: now,
+                            expiresAt: now + 240,
+                        });
+                        this.executeEnemyAbility(enemy, targetPlayer, ability);
                         continue;
                     }
                 }
             }
 
             let moved = false;
+            const enemyInWater = Boolean(enemy.amphibious && this.isTileWater(targetMaze, enemy.x, enemy.y));
+            const chaseThreshold = enemy.amphibious ? (enemyInWater ? 34 : 22) : enemy.aquatic ? 38 : 22;
+            const pTx = Math.floor(targetPlayer.x / 42);
+            const pTy = Math.floor(targetPlayer.y / 42);
+            const pElev =
+                targetMaze && targetMaze.elevation && pTy >= 0 && pTy < targetMaze.gridSize && pTx >= 0 && pTx < targetMaze.gridSize
+                    ? Number(targetMaze.elevation[pTy * targetMaze.gridSize + pTx]) || 0
+                    : 0;
+            const canMeleeNow = this.canMeleeAcrossElevation(targetMaze, enemy, targetPlayer);
+            const tryBackoff = Boolean(enemy._needUphillBackoff);
+            enemy._needUphillBackoff = false;
+            const wantsChase =
+                targetDist > chaseThreshold ||
+                (!canMeleeNow && !enemy.noHills && !(enemy.aquatic && !enemy.amphibious)) ||
+                tryBackoff;
             if (enemy.attackUntil > now) {
                 enemy.state = "attack";
-            } else if (!isRooted && targetDist > 22) {
-                const moveDist = 45 * enemy.speed * delta;
-                if (isEndless) {
-                    const directWalkLos =
+            } else if (!isRooted && wantsChase) {
+                const moveDist = 45 * enemy.speed * this.getEnemyTerrainSpeedMult(enemy, targetMaze) * delta;
+                if (isEndless || enemy.aquatic || enemy.flying || targetDist < 147) {
+                    let backoffTile = null;
+                    if (tryBackoff && abilityType === "throw_rock_dizzy") {
+                        backoffTile = this.findUphillShotBackoffTile(targetMaze, enemy, targetPlayer, 420, {
+                            minRange: 92,
+                            clearanceRadius: 7,
+                        });
+                    }
+                    let directWalkLos =
+                        !backoffTile &&
                         targetDist <= 180 &&
-                        this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, false);
+                        !(enemy.aquatic && !enemy.amphibious) &&
+                        !(enemy.noHills && pElev > 0) &&
+                        this.hasWalkableLineOfSight(
+                            targetMaze,
+                            enemy.x,
+                            enemy.y,
+                            targetPlayer.x,
+                            targetPlayer.y,
+                            12,
+                            {
+                                allowOverWater: Boolean(enemy.flying || enemy.amphibious),
+                                ignoreElevation: Boolean(enemy.flying),
+                                amphibious: Boolean(enemy.amphibious),
+                            },
+                        );
                     let steerX = targetPlayer.x;
                     let steerY = targetPlayer.y;
-                    if (!directWalkLos) {
-                        const pTx = Math.floor(targetPlayer.x / 42);
-                        const pTy = Math.floor(targetPlayer.y / 42);
+                    if (enemy._aiUnstickUntil && now < enemy._aiUnstickUntil) {
+                        steerX = (enemyTx + 0.5) * 42;
+                        steerY = (enemyTy + 0.5) * 42;
+                    } else if (backoffTile) {
+                        steerX = (backoffTile.tx + 0.5) * 42;
+                        steerY = (backoffTile.ty + 0.5) * 42;
+                    } else if (!directWalkLos) {
                         const needBfs =
                             !enemy._aiNextTile ||
                             (enemy._aiNextTile.tx === enemyTx && enemy._aiNextTile.ty === enemyTy) ||
                             enemy._aiGoalTx !== pTx ||
                             enemy._aiGoalTy !== pTy ||
-                            now - (enemy._aiBfsAt || 0) >= 280;
+                            now - (enemy._aiBfsAt || 0) >= 260;
                         if (needBfs) {
                             enemy._aiNextTile = this.findEnemyNextStep(
                                 targetMaze,
@@ -6104,15 +11247,50 @@ const Game = {
                                 enemyTy,
                                 pTx,
                                 pTy,
-                                480,
+                                540,
+                                enemy,
                             );
                             enemy._aiGoalTx = pTx;
                             enemy._aiGoalTy = pTy;
                             enemy._aiBfsAt = now;
                         }
                         if (enemy._aiNextTile) {
-                            steerX = (enemy._aiNextTile.tx + 0.5) * 42;
-                            steerY = (enemy._aiNextTile.ty + 0.5) * 42;
+                            const nextTx = enemy._aiNextTile.tx;
+                            const nextTy = enemy._aiNextTile.ty;
+                            const nextCenterX = (nextTx + 0.5) * 42;
+                            const nextCenterY = (nextTy + 0.5) * 42;
+                            const curCenterX = (enemyTx + 0.5) * 42;
+                            const curCenterY = (enemyTy + 0.5) * 42;
+                            const nearElev =
+                                !enemy.flying &&
+                                (this.isTileNearElevationEdge(targetMaze, enemyTx, enemyTy) ||
+                                    this.isTileNearElevationEdge(targetMaze, nextTx, nextTy));
+                            const ldx = nextCenterX - enemy.x;
+                            const ldy = nextCenterY - enemy.y;
+                            const llen = Math.hypot(ldx, ldy);
+                            const cornerBlocked =
+                                !enemy.flying &&
+                                llen > 1 &&
+                                !this.canEnemyOccupy(
+                                    targetMaze,
+                                    enemy.x + (ldx / llen) * 10,
+                                    enemy.y + (ldy / llen) * 10,
+                                    enemy,
+                                    enemy.x,
+                                    enemy.y,
+                                );
+                            const needAxisCenter =
+                                (nearElev || cornerBlocked) &&
+                                ((nextTx !== enemyTx && Math.abs(enemy.y - curCenterY) > 3.5) ||
+                                    (nextTy !== enemyTy && Math.abs(enemy.x - curCenterX) > 3.5) ||
+                                    (cornerBlocked && Math.hypot(enemy.x - curCenterX, enemy.y - curCenterY) > 4.0));
+                            if (needAxisCenter) {
+                                steerX = curCenterX;
+                                steerY = curCenterY;
+                            } else {
+                                steerX = nextCenterX;
+                                steerY = nextCenterY;
+                            }
                         }
                     } else {
                         enemy._aiNextTile = null;
@@ -6120,17 +11298,17 @@ const Game = {
                     moved = this.steerEnemyTowardPoint(enemy, targetMaze, steerX, steerY, moveDist);
                     if (!moved) {
                         enemy._aiStuckTime = (enemy._aiStuckTime || 0) + delta;
-                        if (enemy._aiStuckTime >= 0.35) {
+                        if (enemy._aiStuckTime >= 0.3) {
                             enemy._aiStuckTime = 0;
                             enemy._aiNextTile = null;
                             enemy._aiBfsAt = 0;
+                            if (Math.hypot(enemy.x - (enemyTx + 0.5) * 42, enemy.y - (enemyTy + 0.5) * 42) > 3.5) {
+                                enemy._aiUnstickUntil = now + 260;
+                            }
                         }
                     } else {
                         enemy._aiStuckTime = 0;
                     }
-                    enemy.state = moved ? "walk" : "idle";
-                } else if (targetDist < 147) {
-                    moved = this.steerEnemyTowardPoint(enemy, targetMaze, targetPlayer.x, targetPlayer.y, moveDist);
                     enemy.state = moved ? "walk" : "idle";
                 } else {
                     enemy.state = "idle";
@@ -6138,10 +11316,14 @@ const Game = {
             } else {
                 enemy.state = "idle";
             }
+            const meleeReach = enemy.amphibious ? (enemyInWater ? 52 : 30) : enemy.aquatic ? 56 : 26;
+            const meleeOverWater = Boolean(enemy.amphibious || enemy.aquatic || enemy.flying);
             if (
-                targetDist < 26 &&
+                targetDist < meleeReach &&
+                canMeleeNow &&
+                !(enemy.noHills && pElev > 0) &&
                 (!enemy.hitCooldown || now > enemy.hitCooldown) &&
-                this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, false)
+                this.hasLineOfSight(targetMaze, enemy.x, enemy.y, targetPlayer.x, targetPlayer.y, meleeOverWater)
             ) {
                 enemy.hitCooldown = now + (enemy.attackCooldown || 1200);
                 enemy.attackUntil = now + 360;
@@ -6152,7 +11334,7 @@ const Game = {
     },
 
     executeEnemyAbility(enemy, player, ability) {
-        if (!player || player.depleted || player.isDowned) return;
+        if (!player || player.depleted || player.isDowned || player.transitioning || player.enteredPortal) return;
         const now = performance.now();
 
         // Check active reflect immunity (Benteng Cahaya)
@@ -6174,6 +11356,17 @@ const Game = {
         // Check parry chance (Shield Knight 35% parry)
         if (player.parryChance && Math.random() < player.parryChance) {
             AudioManager.playSwordSwing();
+            this.skillTelegraphs.push({
+                kind: "hero-shield-parry",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                radius: 42,
+                color: "#facc15",
+                createdAt: now,
+                expiresAt: now + 260,
+            });
             return;
         }
 
@@ -6182,12 +11375,18 @@ const Game = {
         const sourceAtk = (enemy && enemy.atk) || 16;
         const atkMult = (ability && ability.atkMult) || 0.85;
         const matchup = this.getCombatMatchup(player, enemy, true);
-        const abilityDmg = Math.max(
+        const rawAbilityDmg = this.computeCombatDamage(
+            Math.round(sourceAtk * atkMult),
+            def,
+            matchup.multiplier,
+            0.22,
             2,
-            Math.round(Math.max(3, Math.round(sourceAtk * atkMult) - def) * (matchup.multiplier || 1)),
         );
-        player.hp = Math.max(0, (player.hp || 100) - abilityDmg);
-        this.addCombatPopup(player.x, player.y, "playerDamage", abilityDmg, player.id, matchup.relation);
+        const abilityDmg = this.absorbPlayerBarrierDamage(player, rawAbilityDmg, now);
+        if (abilityDmg > 0) {
+            player.hp = Math.max(0, (player.hp || 100) - abilityDmg);
+            this.addCombatPopup(player.x, player.y, "playerDamage", abilityDmg, player.id, matchup.relation);
+        }
 
         if (player.viewport) {
             player.viewport.classList.add("hit-shake");
@@ -6203,6 +11402,10 @@ const Game = {
                 player.paralyzeUntil = now + ((ability.duration || 2.0) * 1000);
             } else if (ability.effect === "slow_attack") {
                 player.slowAttackUntil = now + ((ability.duration || 3.5) * 1000);
+            } else if (ability.effect === "poison") {
+                player.poisonTicks = Math.max(player.poisonTicks || 0, Math.round(ability.duration || 3));
+                player.poisonDps = ability.dps || 3;
+                player.poisonTimer = 0;
             }
         }
 
@@ -6211,8 +11414,34 @@ const Game = {
         }
     },
 
+    absorbPlayerBarrierDamage(player, incomingDamage, now = performance.now()) {
+        if (!player || incomingDamage <= 0) return Math.max(0, incomingDamage || 0);
+        if ((player.barrierHp || 0) <= 0 || (player.barrierUntil || 0) <= now) {
+            player.barrierHp = 0;
+            player.barrierUntil = 0;
+            return incomingDamage;
+        }
+        const absorbed = Math.min(player.barrierHp, incomingDamage);
+        player.barrierHp = Math.max(0, player.barrierHp - absorbed);
+        if (player.barrierHp <= 0) {
+            player.barrierUntil = 0;
+        }
+        this.skillTelegraphs.push({
+            kind: "hero-hammer-slam",
+            faction: "player",
+            maze: player.maze,
+            x: player.x,
+            y: player.y,
+            radius: 36,
+            color: "#38bdf8",
+            createdAt: now,
+            expiresAt: now + 220,
+        });
+        return Math.max(0, incomingDamage - absorbed);
+    },
+
     enemyHitPlayer(enemy, player) {
-        if (player.depleted || player.isDowned) return;
+        if (!player || player.depleted || player.isDowned || player.transitioning || player.enteredPortal) return;
         const now = performance.now();
 
         // Deoriented enemies attack in random blind directions and miss most melee swings
@@ -6237,18 +11466,32 @@ const Game = {
             return;
         }
 
-        // Check parry chance (Shield Knight 35% parry)
+        // Check parry chance (Shield Knight / Bastion Hammer parry)
         if (player.parryChance && Math.random() < player.parryChance) {
             AudioManager.playSwordSwing();
+            this.skillTelegraphs.push({
+                kind: "hero-shield-parry",
+                faction: "player",
+                maze: player.maze,
+                x: player.x,
+                y: player.y,
+                radius: 42,
+                color: "#facc15",
+                createdAt: now,
+                expiresAt: now + 260,
+            });
             return;
         }
 
         let def = player.def || 4;
         def = Math.round(def * this.getActiveBuffMultiplier(player, "def", now));
         const matchup = this.getCombatMatchup(player, enemy, true);
-        const damage = Math.max(2, Math.round(Math.max(2, enemy.atk - def) * (matchup.multiplier || 1)));
-        player.hp = Math.max(0, (player.hp || 100) - damage);
-        this.addCombatPopup(player.x, player.y, "playerDamage", damage, player.id, matchup.relation);
+        const rawDamage = this.computeCombatDamage(enemy.atk || 12, def, matchup.multiplier, 0.22, 2);
+        const damage = this.absorbPlayerBarrierDamage(player, rawDamage, now);
+        if (damage > 0) {
+            player.hp = Math.max(0, (player.hp || 100) - damage);
+            this.addCombatPopup(player.x, player.y, "playerDamage", damage, player.id, matchup.relation);
+        }
         AudioManager.playEnemyHit();
 
         // Apply unique enemy attack effects (from evoStage >= 2)
@@ -6266,8 +11509,8 @@ const Game = {
                 const kbDist = (enemy.attackEffect.distance || 1) * 42;
                 const kbX = player.x + (kbDirX / kbLen) * kbDist;
                 const kbY = player.y + (kbDirY / kbLen) * kbDist;
-                if (this.canOccupy(player.maze, kbX, player.y)) player.x = kbX;
-                if (this.canOccupy(player.maze, player.x, kbY)) player.y = kbY;
+                if (this.canOccupy(player.maze, kbX, player.y, player.x, player.y)) player.x = kbX;
+                if (this.canOccupy(player.maze, player.x, kbY, player.x, player.y)) player.y = kbY;
             }
         }
 
@@ -6446,7 +11689,7 @@ const Game = {
             context.save();
             context.translate(x, y);
 
-            // Boss Aura Ring
+            // Boss / Mini Boss Aura Ring
             const scale = enemy.renderScale || 1.0;
             if (enemy.isBoss) {
                 const auraPulse = 22 + Math.sin(now / 220) * 3;
@@ -6459,9 +11702,20 @@ const Game = {
                 context.fill();
                 context.stroke();
                 context.restore();
+            } else if (enemy.isMiniBoss) {
+                const miniPulse = 20 + Math.sin(now / 200) * 2.5;
+                context.save();
+                context.strokeStyle = "#a855f7";
+                context.lineWidth = 2.4;
+                context.fillStyle = "rgba(168, 85, 247, 0.24)";
+                context.beginPath();
+                context.ellipse(0, 14, miniPulse * 1.15, miniPulse * 0.45, 0, 0, Math.PI * 2);
+                context.fill();
+                context.stroke();
+                context.restore();
             }
 
-            // Bark Shield (+50% DEF from Golem Ultimate)
+            // Bark Shield (+50% DEF from Golem / Crocodile Ultimate)
             if (enemy.defBuffUntil && enemy.defBuffUntil > now) {
                 const shieldR = (20 + Math.sin(now / 150) * 2) * scale;
                 context.save();
@@ -6477,9 +11731,17 @@ const Game = {
             }
 
             // Shadow
-            context.fillStyle = "rgba(0,0,0,0.35)";
+            context.fillStyle = enemy.flying ? "rgba(0,0,0,0.28)" : "rgba(0,0,0,0.35)";
             context.beginPath();
-            context.ellipse(0, 16, 15 + (walking ? Math.abs(step) * 2 : 0), 5, 0, 0, Math.PI * 2);
+            context.ellipse(
+                0,
+                enemy.flying ? 20 : 16,
+                (enemy.flying ? 12 : 15) * scale + (walking ? Math.abs(step) * 2 : 0),
+                enemy.flying ? 4 : 5,
+                0,
+                0,
+                Math.PI * 2,
+            );
             context.fill();
 
             // Enemy Body - Upright Directional SVG Asset (No canvas rotation, pre-tinted cache)
@@ -6490,7 +11752,8 @@ const Game = {
                 right: [1, 0],
                 left: [-1, 0],
             }[enemy.facing] || [0, 1];
-            context.translate(direction[0] * attackLunge, bob + direction[1] * attackLunge);
+            const hoverOffsetY = enemy.flying ? -7 + Math.sin(now / 180 + i) * 3 : 0;
+            context.translate(direction[0] * attackLunge, bob + hoverOffsetY + direction[1] * attackLunge);
 
             const sz = 42 * scale;
             const spriteImg = this.getEnemySpriteImage(enemy.type, enemy.state || "idle", enemy.facing || "down", enemy.evoStage || 0);
@@ -6503,19 +11766,21 @@ const Game = {
             context.restore();
 
             // HP Bar above enemy
-            const barW = (enemy.isBoss ? 40 : 28) * scale;
-            const barH = enemy.isBoss ? 5 : 4;
-            const barY = -26 * scale;
+            const barW = (enemy.isBoss ? 40 : enemy.isMiniBoss ? 36 : 28) * scale;
+            const barH = enemy.isBoss || enemy.isMiniBoss ? 5 : 4;
+            const barY = (-26 - (enemy.flying ? 6 : 0)) * scale;
             const hpRatio = Math.max(0, Math.min(1, enemy.hp / enemy.maxHp));
             context.fillStyle = "rgba(0,0,0,0.75)";
             context.fillRect(-barW / 2, barY, barW, barH);
             context.fillStyle = enemy.isBoss
                 ? "#f59e0b"
-                : hpRatio > 0.5
-                  ? "#22c55e"
-                  : hpRatio > 0.25
-                    ? "#eab308"
-                    : "#ef4444";
+                : enemy.isMiniBoss
+                  ? "#c084fc"
+                  : hpRatio > 0.5
+                    ? "#22c55e"
+                    : hpRatio > 0.25
+                      ? "#eab308"
+                      : "#ef4444";
             context.fillRect(-barW / 2, barY, barW * hpRatio, barH);
 
             if (enemy.isBoss) {
@@ -6535,6 +11800,15 @@ const Game = {
                 context.closePath();
                 context.fill();
                 context.stroke();
+            } else if (enemy.isMiniBoss) {
+                context.font = "bold 9px sans-serif";
+                context.textAlign = "center";
+                context.lineWidth = 2.6;
+                context.strokeStyle = "#4c1d95";
+                context.strokeText("MINI BOSS", 0, barY - 5);
+                context.fillStyle = "#f3e8ff";
+                context.fillText("MINI BOSS", 0, barY - 5);
+                context.textAlign = "start";
             }
 
             if (enemy.sleepUntil > now) {
@@ -6618,6 +11892,74 @@ const Game = {
                 context.arc(3 + eyeOffset[0], -4 + eyeOffset[1], 2, 0, Math.PI * 2);
                 context.fill();
             }
+        } else if (enemy.type === "werewolf-rimba") {
+            context.fillStyle = "#475569";
+            context.fillRect(-9, -4, 18, 17);
+            context.beginPath();
+            context.arc(0, -8, 9, 0, Math.PI * 2);
+            context.fill();
+            context.beginPath();
+            context.moveTo(-8, -14);
+            context.lineTo(-4, -22);
+            context.lineTo(0, -14);
+            context.moveTo(0, -14);
+            context.lineTo(4, -22);
+            context.lineTo(8, -14);
+            context.fill();
+            if (facing !== "up") {
+                context.fillStyle = "#f43f5e";
+                context.fillRect(-5 + eyeOffset[0], -10 + eyeOffset[1], 3, 2.5);
+                context.fillRect(2 + eyeOffset[0], -10 + eyeOffset[1], 3, 2.5);
+            }
+        } else if (enemy.type === "hyena-liar") {
+            context.fillStyle = "#b45309";
+            context.fillRect(-8, -3, 16, 15);
+            context.fillStyle = "#d97706";
+            context.beginPath();
+            context.arc(0, -7, 8, 0, Math.PI * 2);
+            context.fill();
+            context.fillStyle = "#451a03";
+            context.beginPath();
+            context.arc(-6, -15, 3, 0, Math.PI * 2);
+            context.arc(6, -15, 3, 0, Math.PI * 2);
+            context.fill();
+            if (facing !== "up") {
+                context.fillStyle = "#fef08a";
+                context.fillRect(-4 + eyeOffset[0], -8 + eyeOffset[1], 2.5, 2.5);
+                context.fillRect(1.5 + eyeOffset[0], -8 + eyeOffset[1], 2.5, 2.5);
+            }
+        } else if (enemy.type === "elang-rimba") {
+            const wingFlap = Math.sin(phase * 1.4) * 3;
+            context.fillStyle = "#78350f";
+            context.beginPath();
+            context.moveTo(-16, -2 - wingFlap);
+            context.lineTo(-3, -6);
+            context.lineTo(3, -6);
+            context.lineTo(16, -2 - wingFlap);
+            context.lineTo(6, 7);
+            context.lineTo(-6, 7);
+            context.closePath();
+            context.fill();
+            context.fillStyle = "#fde68a";
+            context.beginPath();
+            context.arc(0, -9, 6, 0, Math.PI * 2);
+            context.fill();
+            if (facing !== "up") {
+                context.fillStyle = "#f59e0b";
+                context.fillRect(-2 + eyeOffset[0], -8 + eyeOffset[1], 4, 4);
+            }
+        } else if (enemy.type === "buaya-rawa") {
+            context.fillStyle = "#15803d";
+            context.beginPath();
+            context.ellipse(0, 2, 13, 10, 0, 0, Math.PI * 2);
+            context.fill();
+            context.fillStyle = "#22c55e";
+            context.fillRect(-6, -12, 12, 12);
+            if (facing !== "up") {
+                context.fillStyle = "#facc15";
+                context.fillRect(-5 + eyeOffset[0], -10 + eyeOffset[1], 2.5, 2.5);
+                context.fillRect(2.5 + eyeOffset[0], -10 + eyeOffset[1], 2.5, 2.5);
+            }
         } else {
             context.fillStyle = "#595959";
             context.fillRect(-12, -4, 24, 18);
@@ -6641,14 +11983,17 @@ const Game = {
 
     updatePartnerMarker(player, offsetX, offsetY, rect) {
         if (!player.partnerMarker) return;
-        const otherId = player.id === "P1" ? "P2" : "P1";
-        const other = this.Players[otherId];
-        if (!other) {
+        const other = this.getPartnerDisplayedPlayer(player);
+        if (!other || other.enteredPortal || other.transitioning) {
             player.partnerMarker.style.display = "none";
             return;
         }
         this.updatePlayerBuffVfx(other, player.partnerMarker);
         this.syncEvolutionReady(other, player.partnerMarker);
+        if (this.endlessSoloPartner) {
+            player.partnerMarker.style.pointerEvents = "auto";
+            player.partnerMarker.style.cursor = "pointer";
+        }
 
         const screenX = other.x - offsetX;
         const screenY = other.y - offsetY;
@@ -6663,58 +12008,59 @@ const Game = {
         player.partnerMarker.style.left = `${screenX}px`;
         player.partnerMarker.style.top = `${screenY}px`;
 
-        const otherState = other.isAttacking ? "attack" : other.isMoving ? "walk" : "idle";
+        const otherMoving = Boolean(other.isMoving || other.lastMovedState);
+        player.partnerMarker.classList.toggle("is-moving", otherMoving);
+        const otherState = other.isAttacking ? "attack" : otherMoving ? "walk" : "idle";
         const otherBackpack = this.getBackpackTier();
         const otherFrame = other.isAttacking ? (other.lastRenderedAttackFrame || 0) : (other.lastRenderedFrame || 0);
         const facing = other.isAttacking ? (other.attackFacing || other.facing) : other.facing;
+        const otherEvoTier = other.evolved ? Math.max(1, other.evoTier || 1) : 0;
 
-        const visualKey = `${other.color}_${otherState}_${facing}_${otherBackpack}_${otherFrame}_${other.weaponClass}_${other.isDowned}_${Math.round(other.hp || 100)}_${other.maxHp || 100}_${other.charLevel || 1}`;
-        if (player.partnerMarker.dataset.visualKey !== visualKey) {
-            player.partnerMarker.dataset.visualKey = visualKey;
-            Dom.clear(player.partnerMarker);
+        if (!player.partnerMarker.dataset.visualKey) {
+            player.partnerMarker.dataset.spriteVisualKey = "";
+            player.partnerMarker.dataset.hpVisualKey = "";
+            player.partnerMarker.dataset.badgeVisualKey = "";
+        }
 
-            player.partnerMarker.appendChild(
-                Sprites.catKnight(other.color, otherState, 38, facing, otherBackpack, otherFrame, other.weaponClass),
-            );
-
-            if (other.isAttacking && !other.attackBlocked) {
-                player.partnerMarker.appendChild(
-                    Sprites.weaponAttackVfx(other.weaponClass, facing, 38),
+        const spriteKey = `${other.id}_${other.color}_${otherState}_${facing}_${otherBackpack}_${otherFrame}_${other.weaponClass}_${otherEvoTier}_${Boolean(other.isAttacking)}_${Boolean(other.attackBlocked)}_${other.attackStrikeDist || 42}`;
+        const refs = player.partnerMarkerRefs;
+        if (refs) {
+            if (player.partnerMarker.dataset.spriteVisualKey !== spriteKey) {
+                player.partnerMarker.dataset.spriteVisualKey = spriteKey;
+                player.partnerMarker.dataset.visualKey = spriteKey;
+                Dom.clear(refs.spriteSlot);
+                refs.spriteSlot.appendChild(
+                    Sprites.catKnight(other.color, otherState, 38, facing, otherBackpack, otherFrame, other.weaponClass, otherEvoTier || 1),
                 );
+                Dom.clear(refs.vfxSlot);
+                if (other.isAttacking && !other.attackBlocked) {
+                    refs.vfxSlot.appendChild(
+                        Sprites.weaponAttackVfx(other.weaponClass, facing, 38, other.attackStrikeDist || 42),
+                    );
+                }
             }
-
-            // Partner HP Bar above head
-            const hpRatio = Math.max(0, Math.min(1, (other.hp || 100) / (other.maxHp || 100)));
-            const hpBar = Dom.el("div", { className: "player-hp-bar-holder" }, [
-                Dom.el(
-                    "div",
-                    {
-                        className: "entity-hp-bar",
-                        role: "progressbar",
-                        "aria-valuenow": String(Math.round(other.hp || 100)),
-                        "aria-valuemax": String(other.maxHp || 100),
-                    },
-                    [
-                        Dom.el("span", {
-                            className: `entity-hp-fill ${hpRatio <= 0.25 ? "hp-critical" : hpRatio <= 0.5 ? "hp-warning" : ""}`,
-                            style: `transform: scaleX(${hpRatio});`,
-                        }),
-                    ],
-                ),
-            ]);
-            player.partnerMarker.appendChild(hpBar);
-            player.partnerMarker.appendChild(this.createPlayerMetaBadgeElement(other));
-
-            if (other.isDowned) {
-                player.partnerMarker.appendChild(
-                    Dom.el("span", { className: "partner-downed-badge" }, "SEKARAT!"),
+            if (refs.downedBadge) {
+                refs.downedBadge.style.display = other.isDowned ? "inline-flex" : "none";
+            }
+            this.syncPlayerOverheadHud(refs.hpBarHolder, refs.energyHud, other);
+            this.updateActiveItemsDock(other, performance.now(), refs.activeTimerDock);
+            const shortClass = this.getPlayerShortClassLabel(other);
+            const charLevel = other.charLevel || 1;
+            const tierSuffix = otherEvoTier >= 2 ? ` • E${otherEvoTier}` : "";
+            const badgeKey = `${other.id}_${shortClass}_${charLevel}_${otherEvoTier}`;
+            if (player.partnerMarker.dataset.badgeVisualKey !== badgeKey) {
+                player.partnerMarker.dataset.badgeVisualKey = badgeKey;
+                Dom.clear(refs.metaBadgeHolder);
+                refs.metaBadgeHolder.appendChild(
+                    Dom.el("span", { className: "player-meta-pill" }, `${shortClass} Lv.${charLevel}${tierSuffix}`),
                 );
             }
         }
+        this.syncEvolutionReady(other, player.partnerMarker);
     },
 
     drawSavePortal(context, player) {
-        if (this.gameMode !== "endless" || !player || !player.maze || !player.maze.savePortal || player.isCpu) return;
+        if (!this.isSavePortalEnabled() || !player || !player.maze || !player.maze.savePortal || player.isCpu) return;
         const portal = player.maze.savePortal;
         const px = (portal.x + 0.5) * 42;
         const py = (portal.y + 0.5) * 42;
@@ -6799,7 +12145,7 @@ const Game = {
     checkSavePortal(player) {
         if (!player || player.isCpu) return;
         const isAvailable =
-            this.gameMode === "endless" &&
+            this.isSavePortalEnabled() &&
             this.isPlaying &&
             !player.depleted &&
             !player.isDowned &&
@@ -6879,12 +12225,15 @@ const Game = {
         context.fillStyle = isNear ? "#fef08a" : "#fde68a";
         context.shadowColor = "rgba(0, 0, 0, 0.9)";
         context.shadowBlur = 3;
-        context.fillText("TOKO", 0, 24);
+        context.fillText("MERCENARY", 0, 24);
         context.restore();
     },
 
     checkMerchant(player) {
-        if (!player || player.isCpu) return;
+        if (!player) return;
+        const isCpuOnly =
+            player.isCpu && !(this.endlessSoloPartner && this.getSoloPovPlayer() === player);
+        if (isCpuOnly) return;
         const isAvailable =
             this.gameMode === "endless" &&
             this.isPlaying &&
@@ -6900,12 +12249,43 @@ const Game = {
             isNear = Math.hypot(player.x - mx, player.y - my) <= 56;
         }
         player.nearMerchant = isNear;
-        if (player.merchantButton) {
-            const nextDisplay = isNear ? "inline-flex" : "none";
-            if (player.merchantButton.style.display !== nextDisplay) {
-                player.merchantButton.style.display = nextDisplay;
-            }
+        if (this.endlessSoloPartner && this.Players.P1 && player === this.Players.P2) {
+            this.syncMerchantBubblePosition({
+                ...player,
+                merchantButton: this.Players.P1.merchantButton,
+                isShopOpen: this.Players.P1.isShopOpen,
+            });
+        } else {
+            this.syncMerchantBubblePosition(player);
         }
+    },
+
+    syncMerchantBubblePosition(player) {
+        const btn = player && player.merchantButton;
+        if (!btn) return;
+        const m = player.maze && player.maze.merchant;
+        const shouldShow =
+            this.gameMode === "endless" &&
+            this.isPlaying &&
+            Boolean(player.nearMerchant) &&
+            !player.isShopOpen &&
+            !player.depleted &&
+            !player.isDowned &&
+            !player.transitioning &&
+            Boolean(m);
+        if (!shouldShow) {
+            if (btn.style.display !== "none") btn.style.display = "none";
+            return;
+        }
+        const mx = (m.x + 0.5) * 42;
+        const my = (m.y + 0.5) * 42;
+        const screenX = mx - (player.viewOffsetX || 0);
+        const screenY = my - (player.viewOffsetY || 0);
+        if (btn.style.display !== "inline-flex") btn.style.display = "inline-flex";
+        const clampedLeft = Math.max(54, Math.min((player.viewWidth || 320) - 54, Math.round(screenX)));
+        const clampedTop = Math.max(46, Math.min((player.viewHeight || 320) - 56, Math.round(screenY - 34)));
+        btn.style.left = `${clampedLeft}px`;
+        btn.style.top = `${clampedTop}px`;
     },
 
     openInGameSaveSlotOverlay(player) {
@@ -6920,7 +12300,7 @@ const Game = {
             if (knob) knob.style.transform = "";
         });
 
-        const category = this.coopMode ? "coop" : this.playerCount === 2 ? "versus" : "solo";
+        const category = this.endlessSoloPartner ? "solo" : this.coopMode ? "coop" : this.playerCount === 2 ? "versus" : "solo";
         const categoryLabels = {
             solo: "1 Pemain (Solo/CPU)",
             versus: "2 Pemain Versus",
@@ -6993,8 +12373,8 @@ const Game = {
                                       "span",
                                       {},
                                       data.player2State
-                                          ? `Koin Toko: P1 ${(data.player1State && data.player1State.sessionCoins) ?? 0} | P2 ${data.player2State.sessionCoins ?? 0}`
-                                          : `Koin Toko: ${(data.player1State && data.player1State.sessionCoins) ?? data.coins ?? 0} | Tier ${data.enemyCycleTier || 1}`,
+                                          ? `Koin Mercenary: P1 ${(data.player1State && data.player1State.sessionCoins) ?? 0} | P2 ${data.player2State.sessionCoins ?? 0}`
+                                          : `Koin Mercenary: ${(data.player1State && data.player1State.sessionCoins) ?? data.coins ?? 0} | Tier ${data.enemyCycleTier || 1}`,
                                   ),
                                   Dom.el("small", { style: "color: #94a3b8;" }, `Tersimpan: ${data.savedAtLabel || "Sesi lalu"}`),
                               ]),
@@ -7030,54 +12410,173 @@ const Game = {
         }
     },
 
+    canAutoEnterPortal(player) {
+        if (!player) return false;
+        if (!player.isCpu) {
+            return Boolean(this.endlessAutoUnlocked && player.autoStrategy === "fokus");
+        }
+        const human = this.getHumanPartnerForCpu(player);
+        if (!human) return false;
+        if (this.endlessAutoUnlocked && human.autoStrategy === "fokus") {
+            return true;
+        }
+        if (this.gameMode === "endless" && (human.enteredPortal || this.isPlayerAtPortal(human, 28))) {
+            return true;
+        }
+        return false;
+    },
+
     updateCpuPlayer(player, delta) {
-        if (!player || !player.isCpu || !this.isPlaying || player.depleted || player.isDowned || player.transitioning) return;
+        if (!player || !player.isCpu || !this.isPlaying || player.depleted || player.isDowned || player.transitioning || player.enteredPortal) return;
 
         player.cpuDecisionTimer = (player.cpuDecisionTimer || 0) + delta;
+        const cpuEnemies = (this.getEnemies(player) || []).filter(e => e && e.hp > 0);
+        const nowCpu = performance.now();
+        const worldItems = this.getWorldItems(player);
+        const humanPartner = this.getHumanPartnerForCpu(player);
+        const cpuStrat = this.getEffectivePartnerStrategy(player);
+        const teamTactic = this.getEffectivePartnerTactic(player);
+        const maxHp = Math.max(1, player.maxHp || 100);
+        const maxEnergy = Math.max(1, player.maxEnergy || 100);
+        const hpRatio = (player.hp || 0) / maxHp;
+        const energyRatio = (player.energy || 0) / maxEnergy;
+        const stageCoinsNow = this.getStageCoinsCollected(player);
+        const needCoins = stageCoinsNow < ((player.maze && player.maze.coinsRequired) || 3);
+        const bossCleared = this.isBossDefeated(player);
+        const portalReadyNow = Boolean(player.maze && player.maze.goal) && bossCleared && !needCoins;
+        const allowPortal = portalReadyNow && this.canAutoEnterPortal(player);
+        const lootingActive = Boolean(
+            this.gameMode === "endless" &&
+            this.endlessAutoUnlocked &&
+            this.getPlayerAutoLooting(humanPartner || player),
+        );
+        const lootTargetTile = lootingActive
+            ? this.pickLootingTargetTile(player, worldItems, humanPartner, {
+                  includeFruits: !cpuEnemies.length || cpuStrat === "fokus",
+              })
+            : null;
+        const fokusPortalRush = cpuStrat === "fokus" && allowPortal && !lootTargetTile;
 
-        // 1. Health & Energy Emergency: Auto eat apple if HP < 45 or Energy < 30
-        if ((player.hp < 45 || player.energy < 30) && (player.fruit > 0 || (player.bag && player.bag["buah-apel"] > 0))) {
-            const now = performance.now();
-            if (now - (player.lastEatTriggerAt || 0) > 1200) {
-                this.eatFruit(player.id);
-                player.lastEatTriggerAt = now;
+        // 1. Unified Health & Energy Auto Management (eat apples + schedule fetching apples only while fruit < maxFruit)
+        const energyRes = this.manageBotEnergyAndApples(player, worldItems, cpuEnemies, nowCpu, {
+            preferSafe: player._autoRetreating,
+            urgentOnly: fokusPortalRush,
+        });
+
+        // 1B. Strategy-aligned item consumption (Strategic uses smart items; Sapu Bersih only heals critical; Fokus saves items)
+        if (this.gameMode === "endless") {
+            if (cpuStrat === "strategic") {
+                this.tryAutoStrategicBagItems(player, cpuEnemies, nowCpu);
+            } else if (cpuStrat === "sapu_bersih" && hpRatio <= 0.35) {
+                const bag = this.getAccessibleBagCounts(player);
+                for (const healId of ["ramuan-pulih-kecil", "ramuan-pulih-sedang", "ramuan-pulih-besar", "ramuan-pulih-penuh"]) {
+                    if (bag && bag[healId] > 0 && this.useBagItem(player, healId)) break;
+                }
             }
         }
 
-        // 2. Skill & Attack: Match current weapon class reach (supports Endless Skill + Archer ranged + melee)
-        const cpuEnemies = this.getEnemies(player);
-        const nowCpu = performance.now();
+        // 1C. Retreat & Kiting Hysteresis aligned with effective strategy
+        if (cpuStrat === "sapu_bersih") {
+            if (hpRatio <= 0.35) player._autoRetreating = true;
+            else if (hpRatio >= 0.48) player._autoRetreating = false;
+        } else if (cpuStrat === "strategic") {
+            if (teamTactic === "hit_and_run") {
+                const kiteCooldown = nowCpu < (player.attackUntil || 0) + 180 && !player.isAttacking;
+                const threatClose = cpuEnemies.some(
+                    e => Math.hypot(e.x - player.x, e.y - player.y) <= (player.weaponClass === "archer" ? 130 : 78),
+                );
+                if (hpRatio <= 0.45 || (kiteCooldown && threatClose)) {
+                    player._autoRetreating = true;
+                } else if (hpRatio >= 0.56 && !kiteCooldown) {
+                    player._autoRetreating = false;
+                }
+            } else if (teamTactic === "brute_force") {
+                player._autoRetreating = hpRatio <= 0.2;
+            } else if (teamTactic === "guard_escort") {
+                if (hpRatio <= 0.38) player._autoRetreating = true;
+                else if (hpRatio >= 0.52) player._autoRetreating = false;
+            } else {
+                if (hpRatio <= 0.32) player._autoRetreating = true;
+                else if (hpRatio >= 0.46) player._autoRetreating = false;
+            }
+        } else {
+            player._autoRetreating = false;
+        }
+
+        const isKitingBack = Boolean(player._autoRetreating);
+        const allowCpuCombat = !fokusPortalRush && (!isKitingBack || teamTactic === "hit_and_run");
+        const allowCpuSkill = allowCpuCombat && (cpuStrat === "strategic" || cpuStrat === "sapu_bersih");
+
+        // 2. Skill & Attack: Match current weapon class reach & tactical priority
         if (
+            allowCpuSkill &&
             this.gameMode === "endless" &&
             player.evolved &&
             player.weaponClass &&
-            nowCpu >= (player.skillReadyAt || 0) &&
             player.energy >= 12 &&
-            cpuEnemies &&
             cpuEnemies.length
         ) {
-            const isRangedSkill = player.weaponClass === "archer" || player.weaponClass === "spear-sword";
-            const skillRange = player.weaponClass === "archer" ? 360 : player.weaponClass === "spear-sword" ? 180 : 120;
-            const skillTarget = this.findAutoAimTarget(player, skillRange, 0, isRangedSkill);
-            if (skillTarget && (player.hp < player.maxHp * 0.72 || player.weaponClass !== "shield-sword")) {
+            const evoTier = Math.max(1, player.evoTier || 1);
+            const isRangedSkill =
+                player.weaponClass === "archer" ||
+                player.weaponClass === "spear-sword" ||
+                player.weaponClass === "mage-staff";
+            const skillRange =
+                player.weaponClass === "archer"
+                    ? 360
+                    : player.weaponClass === "mage-staff"
+                      ? 250
+                      : player.weaponClass === "spear-sword"
+                        ? 180
+                        : 120;
+            const skillTarget =
+                teamTactic === "boss_hunter" || teamTactic === "guard_escort"
+                    ? this.pickPriorityEnemyForTactic(player, cpuEnemies, teamTactic, skillRange, isRangedSkill) ||
+                      this.findAutoAimTarget(player, skillRange, 0, isRangedSkill)
+                    : this.findAutoAimTarget(player, skillRange, 0, isRangedSkill);
+            const allowSkillNow =
+                teamTactic === "brute_force" ||
+                teamTactic === "flank_ambush" ||
+                teamTactic === "boss_hunter" ||
+                player.hp < player.maxHp * 0.78 ||
+                (player.weaponClass !== "shield-sword" && player.weaponClass !== "hammer-guardian");
+            if (skillTarget && allowSkillNow) {
                 this.orientPlayerToward(player, skillTarget.x, skillTarget.y);
-                if (this.useEvolutionSkill(player.id)) {
+                if (evoTier >= 2 && nowCpu >= (player.skill2ReadyAt || 0) && this.useEvolutionSecondarySkill(player.id)) {
+                    return;
+                }
+                if (nowCpu >= (player.skillReadyAt || 0) && this.useEvolutionSkill(player.id)) {
                     return;
                 }
             }
         }
-        if (!player.isAttacking && cpuEnemies && cpuEnemies.length) {
-            const strikeSpec = this.getWeaponStrikeSpec(player.weaponClass);
-            const isArcher = player.weaponClass === "archer";
-            const engageTarget = this.findAutoAimTarget(
-                player,
-                strikeSpec.maxForward,
-                Math.max(0, strikeSpec.minForward),
-                isArcher,
-            );
+        if (allowCpuCombat && !player.isAttacking && cpuEnemies.length) {
+            const strikeSpec = this.getWeaponStrikeSpec(player.weaponClass, player.evoTier || 1);
+            const isRangedShooter = player.weaponClass === "archer" || player.weaponClass === "mage-staff";
+            const engageTarget =
+                teamTactic === "boss_hunter" || teamTactic === "brute_force"
+                    ? this.pickPriorityEnemyForTactic(player, cpuEnemies, teamTactic, strikeSpec.maxForward, isRangedShooter) ||
+                      this.findAutoAimTarget(
+                          player,
+                          strikeSpec.maxForward,
+                          player.weaponClass === "archer" ? Math.max(0, strikeSpec.minForward) : 0,
+                          isRangedShooter,
+                      )
+                    : this.findAutoAimTarget(
+                          player,
+                          strikeSpec.maxForward,
+                          player.weaponClass === "archer" ? Math.max(0, strikeSpec.minForward) : 0,
+                          isRangedShooter,
+                      );
             if (engageTarget) {
                 const distToTarget = Math.hypot(engageTarget.x - player.x, engageTarget.y - player.y);
-                if (isArcher ? distToTarget >= 110 && distToTarget <= 390 : distToTarget <= Math.max(45, strikeSpec.engageRange * 0.85)) {
+                const inWindow =
+                    player.weaponClass === "archer"
+                        ? distToTarget >= 95 && distToTarget <= 390
+                        : player.weaponClass === "mage-staff"
+                          ? distToTarget <= strikeSpec.maxForward
+                          : distToTarget <= Math.max(45, strikeSpec.engageRange * 0.85);
+                if (inWindow) {
                     this.orientPlayerToward(player, engageTarget.x, engageTarget.y);
                     this.attackSword(player.id);
                     return;
@@ -7085,67 +12584,275 @@ const Game = {
             }
         }
 
-        // 3. Grid Pathfinding Decision every 0.25s
-        if (player.cpuDecisionTimer >= 0.25 || !player.cpuCurrentTarget) {
+        // 3. Grid Pathfinding Decision every 0.25s + continuous 60fps tile-center steering
+        const partnerWaitingInPortal = Boolean(
+            this.coopMode &&
+            humanPartner &&
+            (humanPartner.enteredPortal || this.isPlayerAtPortal(humanPartner, 28)) &&
+            allowPortal &&
+            !lootTargetTile,
+        );
+        if (player.cpuDecisionTimer >= 0.25 || !player.cpuCurrentTarget || partnerWaitingInPortal || fokusPortalRush) {
             player.cpuDecisionTimer = 0;
             const currentTileX = Math.floor(player.x / 42);
             const currentTileY = Math.floor(player.y / 42);
-            const worldItems = this.getWorldItems(player);
+            const pickNearestEnemyTile = list => {
+                let bestEnemy = null;
+                let minD = Infinity;
+                for (const e of list) {
+                    const ex = Math.floor(e.x / 42);
+                    const ey = Math.floor(e.y / 42);
+                    const d = Math.hypot(ex - currentTileX, ey - currentTileY);
+                    if (d < minD) {
+                        minD = d;
+                        bestEnemy = e;
+                    }
+                }
+                return bestEnemy ? this.resolveBotEnemyTargetTile(player, player.maze, bestEnemy) : null;
+            };
+            const pickNearestItemTile = list => {
+                let best = null;
+                let minD = Infinity;
+                for (const item of list || []) {
+                    const ix = item.tileX !== undefined ? item.tileX : item.x > 30 ? Math.floor(item.x / 42) : item.x;
+                    const iy = item.tileY !== undefined ? item.tileY : item.y > 30 ? Math.floor(item.y / 42) : item.y;
+                    const d = Math.hypot(ix - currentTileX, iy - currentTileY);
+                    if (d < minD) {
+                        minD = d;
+                        best = { x: ix, y: iy };
+                    }
+                }
+                return best;
+            };
 
-            // Determine Target:
             let targetTile = null;
-            if (player.energy < 50 && worldItems.fruits && worldItems.fruits.length) {
-                let minDist = Infinity;
-                worldItems.fruits.forEach(apple => {
-                    const d = Math.hypot(apple.x - currentTileX, apple.y - currentTileY);
-                    if (d < minDist) {
-                        minDist = d;
-                        targetTile = { x: apple.x, y: apple.y };
-                    }
-                });
+            if (isKitingBack && player.maze && cpuEnemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) <= 220)) {
+                if (energyRes.appleTile && teamTactic !== "hit_and_run") {
+                    targetTile = energyRes.appleTile;
+                } else {
+                    const retreatDir = this.findAutoRetreatStep(player.maze, currentTileX, currentTileY, cpuEnemies);
+                    const dirDelta = { UP: { dx: 0, dy: -1 }, DOWN: { dx: 0, dy: 1 }, LEFT: { dx: -1, dy: 0 }, RIGHT: { dx: 1, dy: 0 } }[retreatDir];
+                    if (dirDelta) targetTile = { x: currentTileX + dirDelta.dx, y: currentTileY + dirDelta.dy };
+                }
             }
 
-            if (
-                !targetTile &&
-                worldItems.coins &&
-                worldItems.coins.length &&
-                this.getStageCoinsCollected(player) < (player.maze.coinsRequired || 3)
-            ) {
-                let minDist = Infinity;
-                worldItems.coins.forEach(coin => {
-                    const d = Math.hypot(coin.x - currentTileX, coin.y - currentTileY);
-                    if (d < minDist) {
-                        minDist = d;
-                        targetTile = { x: coin.x, y: coin.y };
-                    }
-                });
+            if (!targetTile && (fokusPortalRush || partnerWaitingInPortal)) {
+                if (energyRes.appleTile) {
+                    targetTile = energyRes.appleTile;
+                } else if (player.maze && player.maze.goal) {
+                    targetTile = { x: player.maze.goal.x, y: player.maze.goal.y };
+                }
             }
 
-            if (!targetTile && player.maze && player.maze.goal) {
-                targetTile = { x: player.maze.goal.x, y: player.maze.goal.y };
+            if (!targetTile && lootTargetTile && (cpuStrat === "fokus" || !cpuEnemies.length || cpuStrat === "strategic")) {
+                if (cpuStrat === "fokus" || cpuEnemies.length === 0) {
+                    targetTile = lootTargetTile;
+                }
+            }
+
+            if (!targetTile && cpuStrat === "fokus") {
+                if (energyRes.appleTile) {
+                    targetTile = energyRes.appleTile;
+                } else if (needCoins) {
+                    const coinDrops = (worldItems.drops || []).filter(d => d && d.itemId === "koin-emas");
+                    if (coinDrops.length) targetTile = pickNearestItemTile(coinDrops);
+                    if (!targetTile && worldItems.coins && worldItems.coins.length) {
+                        targetTile = pickNearestItemTile(worldItems.coins);
+                    }
+                    if (!targetTile && cpuEnemies.length) {
+                        targetTile = pickNearestEnemyTile(cpuEnemies);
+                    }
+                } else if (!bossCleared) {
+                    const boss = cpuEnemies.find(e => e.isBoss) || cpuEnemies[0];
+                    if (boss) targetTile = this.resolveBotEnemyTargetTile(player, player.maze, boss);
+                } else if (lootTargetTile) {
+                    targetTile = lootTargetTile;
+                } else if (allowPortal && player.maze && player.maze.goal) {
+                    targetTile = { x: player.maze.goal.x, y: player.maze.goal.y };
+                }
+            } else if (!targetTile && cpuStrat === "sapu_bersih") {
+                if (energyRes.appleTile && ((player.fruit || 0) === 0 || energyRatio <= 0.45)) {
+                    targetTile = energyRes.appleTile;
+                } else if (cpuEnemies.length) {
+                    targetTile = pickNearestEnemyTile(cpuEnemies);
+                } else if (lootTargetTile) {
+                    targetTile = lootTargetTile;
+                } else if (energyRes.appleTile) {
+                    targetTile = energyRes.appleTile;
+                } else if (needCoins && worldItems.coins && worldItems.coins.length) {
+                    targetTile = pickNearestItemTile(worldItems.coins);
+                }
+            } else if (!targetTile && cpuStrat === "strategic") {
+                const bag = this.getAccessibleBagCounts(player);
+                if (this.coopMode && humanPartner && humanPartner.isDowned && (bag?.["bunga-kebangkitan"] || 0) > 0) {
+                    targetTile = { x: Math.floor(humanPartner.x / 42), y: Math.floor(humanPartner.y / 42) };
+                }
+                if (!targetTile && energyRes.appleTile && ((player.fruit || 0) === 0 || energyRatio <= 0.45)) {
+                    targetTile = energyRes.appleTile;
+                }
+                if (
+                    !targetTile &&
+                    humanPartner &&
+                    !humanPartner.enteredPortal &&
+                    teamTactic === "guard_escort"
+                ) {
+                    const distToHuman = Math.hypot(humanPartner.x - player.x, humanPartner.y - player.y);
+                    const threatNearHuman = cpuEnemies
+                        .filter(e => Math.hypot(e.x - humanPartner.x, e.y - humanPartner.y) <= 175)
+                        .sort((a, b) => Math.hypot(a.x - humanPartner.x, a.y - humanPartner.y) - Math.hypot(b.x - humanPartner.x, b.y - humanPartner.y))[0];
+                    if (threatNearHuman && distToHuman <= 200) {
+                        targetTile = this.resolveBotEnemyTargetTile(player, player.maze, threatNearHuman);
+                    } else if (distToHuman > 110) {
+                        targetTile = { x: Math.floor(humanPartner.x / 42), y: Math.floor(humanPartner.y / 42) };
+                    }
+                }
+                if (
+                    !targetTile &&
+                    cpuEnemies.length &&
+                    (teamTactic === "flank_ambush" || teamTactic === "boss_hunter" || teamTactic === "brute_force" || teamTactic === "hit_and_run")
+                ) {
+                    const priEnemy = this.pickPriorityEnemyForTactic(player, cpuEnemies, teamTactic) || cpuEnemies[0];
+                    if (priEnemy) {
+                        targetTile =
+                            teamTactic === "flank_ambush" && humanPartner
+                                ? this.findFlankApproachTile(player.maze, priEnemy, humanPartner, player) ||
+                                  this.resolveBotEnemyTargetTile(player, player.maze, priEnemy)
+                                : this.resolveBotEnemyTargetTile(player, player.maze, priEnemy);
+                    }
+                }
+                if (!targetTile && lootTargetTile) {
+                    targetTile = lootTargetTile;
+                }
+                if (!targetTile && this.hasBagSpace(player) && worldItems.drops && worldItems.drops.length) {
+                    const nearDrop = pickNearestItemTile(worldItems.drops);
+                    if (nearDrop && Math.hypot(nearDrop.x - currentTileX, nearDrop.y - currentTileY) <= 4.5) {
+                        targetTile = nearDrop;
+                    }
+                }
+                if (!targetTile && needCoins && worldItems.coins && worldItems.coins.length) {
+                    targetTile = pickNearestItemTile(worldItems.coins);
+                }
+                if (!targetTile && cpuEnemies.length) {
+                    targetTile = pickNearestEnemyTile(cpuEnemies);
+                }
+            }
+
+            if (!targetTile) {
+                if (allowPortal && portalReadyNow && player.maze && player.maze.goal) {
+                    targetTile = { x: player.maze.goal.x, y: player.maze.goal.y };
+                } else if (humanPartner && !humanPartner.enteredPortal) {
+                    const distToHuman = Math.hypot(humanPartner.x - player.x, humanPartner.y - player.y);
+                    if (distToHuman > 96) {
+                        targetTile = { x: Math.floor(humanPartner.x / 42), y: Math.floor(humanPartner.y / 42) };
+                    }
+                }
             }
 
             player.cpuCurrentTarget = targetTile;
+        }
 
-            if (targetTile && player.maze) {
-                const nextStep = this.findCpuBfsStep(player.maze, currentTileX, currentTileY, targetTile.x, targetTile.y);
-                if (nextStep) {
-                    player.keys.clear();
-                    player.keys.add(nextStep);
-                }
-            }
+        if (player.cpuCurrentTarget && player.maze) {
+            this.steerBotTowardTile(player, player.maze, player.cpuCurrentTarget, delta, true, {
+                enemies: cpuEnemies,
+                combatWeave: !fokusPortalRush && !partnerWaitingInPortal && teamTactic !== "brute_force",
+            });
         }
     },
 
-    findCpuBfsStep(maze, startX, startY, goalX, goalY) {
-        if (!maze || !maze.walkable) return null;
-        if (startX === goalX && startY === goalY) return null;
-        const size = maze.gridSize || 30;
-        const walkable = maze.walkable;
+    resolveBotEnemyTargetTile(player, maze, enemy) {
+        if (!enemy) return null;
+        const size = (maze && maze.gridSize) || 30;
+        const ex = Math.max(0, Math.min(size - 1, Math.floor(enemy.x / 42)));
+        const ey = Math.max(0, Math.min(size - 1, Math.floor(enemy.y / 42)));
+        if (!player || !maze || !maze.walkable) return { x: ex, y: ey };
+        const isRangedShooter = player.weaponClass === "archer" || player.weaponClass === "mage-staff";
+        if (isRangedShooter && maze.elevation) {
+            const strikeSpec = this.getWeaponStrikeSpec(player.weaponClass, player.evoTier || 1);
+            const minR = player.weaponClass === "archer" ? Math.max(0, strikeSpec.minForward) : 0;
+            const shot = this.evaluateProjectileCliffShot(
+                maze,
+                player.x,
+                player.y,
+                enemy.x,
+                enemy.y,
+                strikeSpec.maxForward,
+                { isFlying: Boolean(enemy.flying), clearanceRadius: 6 },
+            );
+            if (!shot.canHit && shot.reason === "cliff_steep") {
+                const backoff = this.findUphillShotBackoffTile(maze, player, enemy, strikeSpec.maxForward, {
+                    minRange: minR,
+                    clearanceRadius: 6,
+                });
+                if (backoff) {
+                    return { x: backoff.x, y: backoff.y };
+                }
+            }
+        }
+        // Snap flying/aquatic enemy targets over unwalkable river/hole/tree cells to nearest passable bank/ground tile
+        if (!this.isTilePassableForBot(maze, ex, ey)) {
+            const ptx = Math.floor(player.x / 42);
+            const pty = Math.floor(player.y / 42);
+            let bestTile = null;
+            let bestScore = Infinity;
+            for (let radius = 1; radius <= 6 && !bestTile; radius += 1) {
+                for (let dy = -radius; dy <= radius; dy += 1) {
+                    for (let dx = -radius; dx <= radius; dx += 1) {
+                        if (Math.abs(dx) !== radius && Math.abs(dy) !== radius) continue;
+                        const tx = ex + dx;
+                        const ty = ey + dy;
+                        if (tx <= 0 || tx >= size - 1 || ty <= 0 || ty >= size - 1) continue;
+                        if (!this.isTilePassableForBot(maze, tx, ty)) continue;
+                        if (maze.reachableMask && !maze.reachableMask[ty * size + tx]) continue;
+                        const distToEnemy = Math.hypot(dx, dy);
+                        const distToPlayer = Math.hypot(tx - ptx, ty - pty);
+                        const score = distToEnemy * 4 + distToPlayer * 0.25;
+                        if (score < bestScore) {
+                            bestScore = score;
+                            bestTile = { x: tx, y: ty };
+                        }
+                    }
+                }
+            }
+            if (bestTile) return bestTile;
+        }
+        return { x: ex, y: ey };
+    },
 
-        const queue = [{ x: startX, y: startY, firstStep: null }];
-        const visited = new Uint8Array(size * size);
-        visited[startY * size + startX] = 1;
+    isNarrowCorridorOrBridgeTile(maze, tx, ty) {
+        if (!maze || !maze.walkable || !maze.gridSize) return false;
+        const size = maze.gridSize;
+        if (tx < 0 || tx >= size || ty < 0 || ty >= size) return true;
+        const idx = ty * size + tx;
+        const t = maze.tiles && maze.tiles[idx];
+        if (t && (t.type === "bridge" || t.type === "ramp")) return true;
+        const n = this.isTilePassableForBot(maze, tx, ty - 1) && this.canStepBetweenTiles(maze, tx, ty, tx, ty - 1);
+        const s = this.isTilePassableForBot(maze, tx, ty + 1) && this.canStepBetweenTiles(maze, tx, ty, tx, ty + 1);
+        const w = this.isTilePassableForBot(maze, tx - 1, ty) && this.canStepBetweenTiles(maze, tx, ty, tx - 1, ty);
+        const e = this.isTilePassableForBot(maze, tx + 1, ty) && this.canStepBetweenTiles(maze, tx, ty, tx + 1, ty);
+        return (n ? 1 : 0) + (s ? 1 : 0) + (w ? 1 : 0) + (e ? 1 : 0) <= 2;
+    },
+
+    isTilePassableForBot(maze, tx, ty) {
+        if (!maze || !maze.walkable) return false;
+        const size = maze.gridSize || 30;
+        if (tx < 0 || tx >= size || ty < 0 || ty >= size) return false;
+        const idx = ty * size + tx;
+        if (!maze.walkable[idx]) return false;
+        const tile = maze.tiles && maze.tiles[idx];
+        if (tile && (tile.solid || tile.blocked || tile.type === "wall" || tile.type === "river")) {
+            return false;
+        }
+        return this.canOccupy(maze, (tx + 0.5) * 42, (ty + 0.5) * 42);
+    },
+
+    findCpuBfsPath(maze, startX, startY, goalX, goalY) {
+        if (!maze || !maze.walkable) return { waypoints: [], dir: null, reachable: false };
+        const size = maze.gridSize || 30;
+        const clamp = v => Math.max(0, Math.min(size - 1, Math.floor(v)));
+        const sx = clamp(startX);
+        const sy = clamp(startY);
+        const gx = clamp(goalX);
+        const gy = clamp(goalY);
 
         const dirs = [
             { name: "UP", dx: 0, dy: -1 },
@@ -7154,63 +12861,1096 @@ const Game = {
             { name: "RIGHT", dx: 1, dy: 0 },
         ];
 
+        // Snap out immediately if current tile is impassable
+        if (!this.isTilePassableForBot(maze, sx, sy)) {
+            let bestExit = null;
+            let bestExitDist = Infinity;
+            for (const d of dirs) {
+                const nx = sx + d.dx;
+                const ny = sy + d.dy;
+                if (this.isTilePassableForBot(maze, nx, ny) && this.canStepBetweenTiles(maze, sx, sy, nx, ny)) {
+                    const dist = Math.hypot(gx - nx, gy - ny);
+                    if (dist < bestExitDist) {
+                        bestExitDist = dist;
+                        bestExit = { waypoints: [{ x: nx, y: ny }], dir: d.name, reachable: false };
+                    }
+                }
+            }
+            if (bestExit) return bestExit;
+        }
+
+        if (sx === gx && sy === gy) {
+            return { waypoints: [{ x: sx, y: sy }], dir: null, reachable: true };
+        }
+
+        const total = size * size;
+        const visited = new Uint8Array(total);
+        const parent = new Int32Array(total).fill(-1);
+        const startIdx = sy * size + sx;
+        const goalIdx = gy * size + gx;
+        const queue = [startIdx];
+        visited[startIdx] = 1;
+
         let head = 0;
-        const maxNodes = 600;
+        const maxNodes = Math.max(1200, total + 64);
+        let reached = false;
+        let bestFallbackIdx = startIdx;
+        let bestFallbackDist = Math.hypot(gx - sx, gy - sy);
 
         while (head < queue.length && head < maxNodes) {
-            const curr = queue[head++];
-            if (curr.x === goalX && curr.y === goalY) {
-                return curr.firstStep;
+            const currIdx = queue[head++];
+            if (currIdx === goalIdx) {
+                reached = true;
+                break;
             }
-
+            const cx = currIdx % size;
+            const cy = Math.floor(currIdx / size);
             for (const d of dirs) {
-                const nx = curr.x + d.dx;
-                const ny = curr.y + d.dy;
+                const nx = cx + d.dx;
+                const ny = cy + d.dy;
                 if (nx >= 0 && nx < size && ny >= 0 && ny < size) {
-                    const idx = ny * size + nx;
-                    if (!visited[idx] && walkable[idx]) {
-                        visited[idx] = 1;
-                        queue.push({
-                            x: nx,
-                            y: ny,
-                            firstStep: curr.firstStep || d.name,
-                        });
+                    const nIdx = ny * size + nx;
+                    if (!visited[nIdx] && this.isTilePassableForBot(maze, nx, ny) && this.canStepBetweenTiles(maze, cx, cy, nx, ny)) {
+                        visited[nIdx] = 1;
+                        parent[nIdx] = currIdx;
+                        const distToGoal = Math.hypot(gx - nx, gy - ny);
+                        if (distToGoal < bestFallbackDist) {
+                            bestFallbackDist = distToGoal;
+                            bestFallbackIdx = nIdx;
+                        }
+                        queue.push(nIdx);
                     }
                 }
             }
         }
+
+        const endIdx = reached ? goalIdx : bestFallbackIdx;
+        if (endIdx === startIdx) {
+            return { waypoints: [], dir: null, reachable: false };
+        }
+        const reversed = [];
+        let cursor = endIdx;
+        while (cursor !== -1 && cursor !== startIdx) {
+            reversed.push({ x: cursor % size, y: Math.floor(cursor / size) });
+            cursor = parent[cursor];
+        }
+        const waypoints = reversed.reverse();
+        const first = waypoints[0];
+        let dir = null;
+        if (first) {
+            if (first.x > sx) dir = "RIGHT";
+            else if (first.x < sx) dir = "LEFT";
+            else if (first.y > sy) dir = "DOWN";
+            else if (first.y < sy) dir = "UP";
+        }
+        return { waypoints, dir, reachable: reached };
+    },
+
+    findCpuBfsNextTile(maze, startX, startY, goalX, goalY) {
+        const res = this.findCpuBfsPath(maze, startX, startY, goalX, goalY);
+        if (!res.waypoints.length) return res.reachable ? { x: startX, y: startY, dir: null, reachable: true } : null;
+        const first = res.waypoints[0];
+        return { x: first.x, y: first.y, dir: res.dir, reachable: res.reachable };
+    },
+
+    findCpuBfsStep(maze, startX, startY, goalX, goalY) {
+        const next = this.findCpuBfsNextTile(maze, startX, startY, goalX, goalY);
+        return next ? next.dir : null;
+    },
+
+    steerBotTowardTile(player, maze, targetTile, delta, allowUnstick = true, options = {}) {
+        if (!player || !maze || !targetTile) return false;
+        const now = performance.now();
+        const cx = Math.floor(player.x / 42);
+        const cy = Math.floor(player.y / 42);
+        const goalCenterX = (targetTile.x + 0.5) * 42;
+        const goalCenterY = (targetTile.y + 0.5) * 42;
+        const distToGoal = Math.hypot(goalCenterX - player.x, goalCenterY - player.y);
+
+        if (player._botStuckLastX == null || distToGoal <= 12) {
+            player._botStuckLastX = player.x;
+            player._botStuckLastY = player.y;
+            player._botStuckTime = 0;
+        } else if (Math.hypot(player.x - player._botStuckLastX, player.y - player._botStuckLastY) < 2.8) {
+            player._botStuckTime = (player._botStuckTime || 0) + (delta || 0);
+        } else {
+            player._botStuckTime = 0;
+            player._botStuckLastX = player.x;
+            player._botStuckLastY = player.y;
+        }
+
+        let isUnsticking = false;
+        if (allowUnstick && player._botStuckTime >= 0.38) {
+            player._botStuckTime = 0;
+            player.autoDecisionTimer = 0.25;
+            player.cpuDecisionTimer = 0.25;
+            player.cpuCurrentTarget = null;
+            const curCenterX = (cx + 0.5) * 42;
+            const curCenterY = (cy + 0.5) * 42;
+            if (this.isTilePassableForBot(maze, cx, cy) && Math.hypot(player.x - curCenterX, player.y - curCenterY) > 4.0) {
+                player._botUnstickTarget = { x: cx, y: cy, until: now + 300 };
+            } else {
+                const dirs = [
+                    { name: "UP", dx: 0, dy: -1 },
+                    { name: "DOWN", dx: 0, dy: 1 },
+                    { name: "LEFT", dx: -1, dy: 0 },
+                    { name: "RIGHT", dx: 1, dy: 0 },
+                ];
+                let bestAdj = null;
+                let bestScore = Infinity;
+                for (const d of dirs) {
+                    const nx = cx + d.dx;
+                    const ny = cy + d.dy;
+                    if (!this.isTilePassableForBot(maze, nx, ny) || !this.canStepBetweenTiles(maze, cx, cy, nx, ny)) {
+                        continue;
+                    }
+                    const penalty = player._botLastUnstickDir === d.name ? 10 : 0;
+                    const score = Math.hypot(targetTile.x - nx, targetTile.y - ny) + penalty;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestAdj = { x: nx, y: ny, dir: d.name };
+                    }
+                }
+                if (bestAdj) {
+                    player._botLastUnstickDir = bestAdj.dir;
+                    player._botUnstickTarget = { x: bestAdj.x, y: bestAdj.y, until: now + 340 };
+                }
+            }
+        }
+
+        let wpX = goalCenterX;
+        let wpY = goalCenterY;
+        const nearElevTile = this.isTileNearElevationEdge(maze, cx, cy);
+        const isNarrowNow = this.isNarrowCorridorOrBridgeTile(maze, cx, cy);
+        let isNarrowNext = false;
+        if (player._botUnstickTarget && now < player._botUnstickTarget.until) {
+            isUnsticking = true;
+            wpX = (player._botUnstickTarget.x + 0.5) * 42;
+            wpY = (player._botUnstickTarget.y + 0.5) * 42;
+        } else if (cx !== targetTile.x || cy !== targetTile.y) {
+            const pathRes = this.findCpuBfsPath(maze, cx, cy, targetTile.x, targetTile.y);
+            const waypoints = pathRes.waypoints;
+            if (!waypoints || !waypoints.length) {
+                player.keys.clear();
+                player.input = { x: 0, y: 0 };
+                player._botSteerActive = false;
+                return false;
+            }
+            const nextStep = waypoints[0];
+            const secondStep = waypoints[1] || null;
+            isNarrowNext = Boolean(nextStep && this.isNarrowCorridorOrBridgeTile(maze, nextStep.x, nextStep.y));
+            const dir1x = nextStep.x - cx;
+            const dir1y = nextStep.y - cy;
+            const dir2x = secondStep ? secondStep.x - nextStep.x : dir1x;
+            const dir2y = secondStep ? secondStep.y - nextStep.y : dir1y;
+            const pathTurnAhead = Boolean(secondStep && (dir1x !== dir2x || dir1y !== dir2y));
+            const nearElevStep =
+                nearElevTile || (nextStep && this.isTileNearElevationEdge(maze, nextStep.x, nextStep.y));
+            // String-pulling LOS diagonal lookahead: only shortcut when walkable LOS is clear and not crossing elevation, bridge, or 1-tile corridor turns
+            let chosenWp = null;
+            if (!nearElevStep && !isNarrowNow && !isNarrowNext) {
+                const maxLookahead = Math.min(waypoints.length - 1, 14);
+                for (let k = maxLookahead; k >= 1; k -= 1) {
+                    let crossesElevEdge = false;
+                    for (let m = 0; m <= k; m += 1) {
+                        const w = waypoints[m];
+                        if (
+                            this.isTileNearElevationEdge(maze, w.x, w.y) ||
+                            this.isNarrowCorridorOrBridgeTile(maze, w.x, w.y)
+                        ) {
+                            crossesElevEdge = true;
+                            break;
+                        }
+                    }
+                    if (crossesElevEdge) continue;
+                    const cand = waypoints[k];
+                    const candX = (cand.x + 0.5) * 42;
+                    const candY = (cand.y + 0.5) * 42;
+                    if (
+                        this.hasLineOfSight(maze, player.x, player.y, candX, candY, false, 12) &&
+                        this.hasWalkableLineOfSight(maze, player.x, player.y, candX, candY, 12)
+                    ) {
+                        chosenWp = { x: candX, y: candY };
+                        break;
+                    }
+                }
+            }
+            if (chosenWp) {
+                wpX = chosenWp.x;
+                wpY = chosenWp.y;
+            } else {
+                const nextCenterX = (nextStep.x + 0.5) * 42;
+                const nextCenterY = (nextStep.y + 0.5) * 42;
+                const curCenterX = (cx + 0.5) * 42;
+                const curCenterY = (cy + 0.5) * 42;
+                const ldx = nextCenterX - player.x;
+                const ldy = nextCenterY - player.y;
+                const llen = Math.hypot(ldx, ldy);
+                const cornerAheadBlocked =
+                    llen > 1 &&
+                    !this.canOccupy(maze, player.x + (ldx / llen) * 12, player.y + (ldy / llen) * 12, player.x, player.y);
+                const requireCenterAlign = nearElevStep || isNarrowNow || isNarrowNext || pathTurnAhead || cornerAheadBlocked;
+                const needAxisAlign =
+                    requireCenterAlign &&
+                    ((nextStep.x !== cx && Math.abs(player.y - curCenterY) > 2.8) ||
+                        (nextStep.y !== cy && Math.abs(player.x - curCenterX) > 2.8) ||
+                        (cornerAheadBlocked && Math.hypot(player.x - curCenterX, player.y - curCenterY) > 3.2));
+                if (needAxisAlign) {
+                    wpX = curCenterX;
+                    wpY = curCenterY;
+                } else {
+                    wpX = nextCenterX;
+                    wpY = nextCenterY;
+                }
+            }
+        }
+
+        const dx = wpX - player.x;
+        const dy = wpY - player.y;
+        const dist = Math.hypot(dx, dy);
+        player.keys.clear();
+        if (dist > 2) {
+            let vx = dx / dist;
+            let vy = dy / dist;
+
+            // Dynamic combat footwork / organic curved strafe when closing on nearby threats (disabled near cliff/ramp/bridge/narrow edges)
+            if (
+                !isUnsticking &&
+                !nearElevTile &&
+                !isNarrowNow &&
+                !isNarrowNext &&
+                options.combatWeave &&
+                Array.isArray(options.enemies) &&
+                options.enemies.length &&
+                dist > 18
+            ) {
+                const closeThreat = options.enemies.some(
+                    e => e && e.hp > 0 && Math.hypot(e.x - player.x, e.y - player.y) <= 135,
+                );
+                if (closeThreat) {
+                    const seed = player.id === "P2" ? 1.7 : 0;
+                    const weaveAmt = Math.sin(now / 320 + seed) * 0.42;
+                    const candX = vx + -vy * weaveAmt;
+                    const candY = vy + vx * weaveAmt;
+                    const candLen = Math.hypot(candX, candY) || 1;
+                    const nvx = candX / candLen;
+                    const nvy = candY / candLen;
+                    if (this.canOccupy(maze, player.x + nvx * 12, player.y + nvy * 12, player.x, player.y)) {
+                        vx = nvx;
+                        vy = nvy;
+                    }
+                }
+            }
+
+            // Smooth turn interpolation (disabled near cliff/ramp edges, bridges & 1-tile narrow corridors for crisp turns)
+            const prevLen = Math.hypot(player.input?.x || 0, player.input?.y || 0);
+            if (!isUnsticking && !nearElevTile && !isNarrowNow && !isNarrowNext && prevLen > 0.25) {
+                const blend = Math.min(1, Math.max(0.32, (delta || 0.016) * 16));
+                const bx = player.input.x + (vx - player.input.x) * blend;
+                const by = player.input.y + (vy - player.input.y) * blend;
+                const bLen = Math.hypot(bx, by);
+                if (
+                    bLen > 0.1 &&
+                    this.canOccupy(maze, player.x + (bx / bLen) * 8, player.y + (by / bLen) * 8, player.x, player.y)
+                ) {
+                    vx = bx / bLen;
+                    vy = by / bLen;
+                }
+            }
+
+            player.input = { x: vx, y: vy };
+            player._botSteerActive = true;
+            player.keys.add(Math.abs(vx) >= Math.abs(vy) ? (vx >= 0 ? "RIGHT" : "LEFT") : vy >= 0 ? "DOWN" : "UP");
+        } else {
+            player.input = { x: 0, y: 0 };
+            player._botSteerActive = false;
+        }
+        return true;
+    },
+
+    manageBotEnergyAndApples(player, worldItems, enemies = [], now = performance.now(), options = {}) {
+        if (!player) return { ate: false, appleTile: null };
+        const maxHp = Math.max(1, player.maxHp || 100);
+        const maxEnergy = Math.max(1, player.maxEnergy || 100);
+        const hpRatio = (player.hp || 0) / maxHp;
+        const energyRatio = (player.energy || 0) / maxEnergy;
+        const bag = this.getAccessibleBagCounts(player);
+        const bagAppleCount = (bag && bag["buah-apel"]) || 0;
+        const heldFruit = player.fruit || 0;
+        let ate = false;
+
+        if ((energyRatio <= 0.45 || (player.energy || 0) <= 45 || hpRatio <= 0.42) && (heldFruit > 0 || bagAppleCount > 0)) {
+            if (now - (player.lastEatTriggerAt || 0) > 950) {
+                this.eatFruit(player.id);
+                player.lastEatTriggerAt = now;
+                ate = true;
+            }
+        } else if (
+            this.gameMode === "endless" &&
+            (energyRatio <= 0.35 || (player.energy || 0) <= 35) &&
+            heldFruit === 0 &&
+            bagAppleCount === 0 &&
+            bag &&
+            (bag["madu-emas"] || 0) > 0
+        ) {
+            if (now - (player.lastEatTriggerAt || 0) > 950 && this.useBagItem(player, "madu-emas")) {
+                player.lastEatTriggerAt = now;
+                ate = true;
+            }
+        }
+
+        const updatedHeldFruit = player.fruit || 0;
+        const maxFruit = Math.max(1, player.maxFruit || 3);
+        const urgentOnly = Boolean(options.urgentOnly);
+        const canFitMoreApples = updatedHeldFruit < maxFruit;
+        const shouldSeekApple =
+            canFitMoreApples &&
+            (urgentOnly
+                ? updatedHeldFruit === 0 && energyRatio <= 0.28
+                : updatedHeldFruit === 0 || energyRatio <= 0.55);
+
+        let appleTile = null;
+        if (shouldSeekApple && worldItems && worldItems.fruits && worldItems.fruits.length) {
+            const cx = Math.floor(player.x / 42);
+            const cy = Math.floor(player.y / 42);
+            const preferSafe = Boolean(options.preferSafe);
+            let bestScore = Infinity;
+            for (const apple of worldItems.fruits) {
+                if (!apple) continue;
+                const ax = apple.tileX !== undefined ? apple.tileX : apple.x > 30 ? Math.floor(apple.x / 42) : apple.x;
+                const ay = apple.tileY !== undefined ? apple.tileY : apple.y > 30 ? Math.floor(apple.y / 42) : apple.y;
+                const dist = Math.hypot(ax - cx, ay - cy);
+                const nearEnemy =
+                    preferSafe &&
+                    enemies.some(
+                        e => e && e.hp > 0 && Math.hypot(e.x - (ax + 0.5) * 42, e.y - (ay + 0.5) * 42) < 90,
+                    );
+                const score = dist + (nearEnemy ? 100 : 0);
+                if (score < bestScore) {
+                    bestScore = score;
+                    appleTile = { x: ax, y: ay };
+                }
+            }
+        }
+        return { ate, appleTile };
+    },
+
+    findAutoRetreatStep(maze, startX, startY, threats = []) {
+        if (!maze || !maze.walkable) return null;
+        const size = maze.gridSize || 30;
+        const dirs = [
+            { name: "UP", dx: 0, dy: -1 },
+            { name: "DOWN", dx: 0, dy: 1 },
+            { name: "LEFT", dx: -1, dy: 0 },
+            { name: "RIGHT", dx: 1, dy: 0 },
+        ];
+        const minThreatDist = (tx, ty) => {
+            const wx = (tx + 0.5) * 42;
+            const wy = (ty + 0.5) * 42;
+            let nearest = Infinity;
+            for (const enemy of threats) {
+                if (!enemy || enemy.hp <= 0) continue;
+                const d = Math.hypot(enemy.x - wx, enemy.y - wy);
+                if (d < nearest) nearest = d;
+            }
+            return nearest;
+        };
+        let bestDir = null;
+        let bestScore = minThreatDist(startX, startY);
+        for (const d of dirs) {
+            const nx = startX + d.dx;
+            const ny = startY + d.dy;
+            if (nx <= 0 || nx >= size - 1 || ny <= 0 || ny >= size - 1) continue;
+            if (!this.isTilePassableForBot(maze, nx, ny) || !this.canStepBetweenTiles(maze, startX, startY, nx, ny)) {
+                continue;
+            }
+            const score = minThreatDist(nx, ny);
+            if (score > bestScore) {
+                bestScore = score;
+                bestDir = d.name;
+            }
+        }
+        return bestDir;
+    },
+
+    pickPriorityEnemyForTactic(player, enemies, tactic = "boss_hunter", maxRange = Infinity, allowOverWater = false) {
+        if (!player || !Array.isArray(enemies) || !enemies.length) return null;
+        let best = null;
+        let bestScore = -Infinity;
+        for (let i = 0; i < enemies.length; i += 1) {
+            const e = enemies[i];
+            if (!e || e.hp <= 0) continue;
+            const dist = Math.hypot(e.x - player.x, e.y - player.y);
+            if (dist > maxRange) continue;
+            if (maxRange < Infinity && player.maze) {
+                if (allowOverWater) {
+                    if (
+                        !this.evaluateProjectileCliffShot(player.maze, player.x, player.y, e.x, e.y, maxRange, {
+                            isFlying: Boolean(player.flying || e.flying),
+                            allowOverWater: true,
+                            clearanceRadius: 6,
+                        }).canHit
+                    ) {
+                        continue;
+                    }
+                } else if (
+                    !this.canMeleeAcrossElevation(player.maze, player, e) ||
+                    !this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, Boolean(e.aquatic || e.flying), 0)
+                ) {
+                    continue;
+                }
+            }
+            let score = -dist;
+            if (tactic === "boss_hunter") {
+                if (e.isBoss) score += 2000;
+                else if ((e.coinDropCount || 0) > 0 || e.hasCoinDrop) score += 450;
+                score += Math.min(400, (e.maxHp || 50) * 0.6);
+            } else if (tactic === "guard_escort") {
+                const anchor = this.Players && this.Players.P1 ? this.Players.P1 : player;
+                const dAnchor = Math.hypot(e.x - anchor.x, e.y - anchor.y);
+                score = -dAnchor + (e.isBoss ? 300 : 0);
+            } else if (tactic === "brute_force") {
+                score = -dist + (e.isBoss ? 220 : 0);
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = e;
+            }
+        }
+        return best;
+    },
+
+    findFlankApproachTile(maze, enemy, ally, actor) {
+        if (!maze || !enemy || !ally || !actor) return null;
+        const size = maze.gridSize || 30;
+        const ex = Math.floor(enemy.x / 42);
+        const ey = Math.floor(enemy.y / 42);
+        const enemyElev = this.getTileElevation(maze, ex, ey);
+        const dx = ally.x - enemy.x;
+        const dy = ally.y - enemy.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const oppDx = Math.round(-(dx / len));
+        const oppDy = Math.round(-(dy / len));
+        const candidates = [
+            { x: ex + oppDx, y: ey + oppDy },
+            { x: ex + oppDx * 2, y: ey + oppDy * 2 },
+            { x: ex - oppDy, y: ey + oppDx },
+            { x: ex + oppDy, y: ey - oppDx },
+            { x: ex, y: ey },
+        ];
+        for (const c of candidates) {
+            if (c.x <= 0 || c.x >= size - 1 || c.y <= 0 || c.y >= size - 1) continue;
+            if (this.isTilePassableForBot(maze, c.x, c.y) && this.getTileElevation(maze, c.x, c.y) === enemyElev) {
+                return c;
+            }
+        }
+        for (const c of candidates) {
+            if (c.x <= 0 || c.x >= size - 1 || c.y <= 0 || c.y >= size - 1) continue;
+            if (this.isTilePassableForBot(maze, c.x, c.y)) return c;
+        }
         return null;
+    },
+
+    tryAutoStrategicBagItems(player, enemies, now) {
+        if (!player || this.gameMode !== "endless") return false;
+        const bag = this.getAccessibleBagCounts(player);
+        if (!bag || typeof GameData === "undefined" || !GameData.ITEM_CATALOG) return false;
+        if (player.lastAutoItemAt && now - player.lastAutoItemAt < 1800) return false;
+
+        const humanAnchor = this.endlessSoloPartner
+            ? this.getHumanPartnerForCpu(player) || (this.Players && this.Players.P1) || player
+            : player;
+        const inStrategicMode =
+            player.autoStrategy === "strategic" ||
+            (this.endlessSoloPartner && humanAnchor && humanAnchor.autoStrategy === "strategic");
+        const prefs =
+            (this.endlessSoloPartner && inStrategicMode
+                ? (humanAnchor && humanAnchor.strategicItemPrefs) || player.strategicItemPrefs
+                : player.strategicItemPrefs) || { enabled: true, heal: true, buff: true, debuff: true, permanent: true };
+        if (inStrategicMode && prefs.enabled === false) return false;
+
+        const catalog = GameData.ITEM_CATALOG;
+        const entries = Object.entries(bag).filter(([, count]) => count > 0);
+        if (!entries.length) return false;
+
+        // 1. Revive downed coop partner when nearby
+        if (this.coopMode && (bag["bunga-kebangkitan"] || 0) > 0) {
+            const other = this.Players[player.id === "P1" ? "P2" : "P1"];
+            if (other && other.isDowned && Math.hypot(other.x - player.x, other.y - player.y) <= 72) {
+                if (this.useBagItem(player, "bunga-kebangkitan")) {
+                    player.lastAutoItemAt = now;
+                    return true;
+                }
+            }
+        }
+
+        // 2. Permanent stat/bag/speed upgrades: HUMAN ONLY (Partner AI never consumes permanent items)
+        if (!player.isCpu && (!inStrategicMode || prefs.permanent !== false)) {
+            for (const [itemId] of entries) {
+                if (catalog[itemId]?.type === "permanent") {
+                    if (this.useBagItem(player, itemId)) {
+                        player.lastAutoItemAt = now;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        const maxHp = Math.max(1, player.maxHp || 100);
+        const hpRatio = (player.hp || 0) / maxHp;
+        const missingHp = Math.max(0, maxHp - (player.hp || 0));
+        const energyRatio = (player.energy || 0) / Math.max(1, player.maxEnergy || 100);
+        const isRegenActive = Boolean(player.activeBuffs && player.activeBuffs.regenUntil > now);
+
+        // 3. Smart Heal without wasting Full/Large potions on small wounds or stacking over Embun Regenerasi
+        if (!inStrategicMode || prefs.heal !== false) {
+            if (hpRatio <= 0.52 && (!isRegenActive || hpRatio <= 0.35)) {
+                const candidates = [];
+                if (hpRatio <= 0.28 && missingHp >= 90) candidates.push("ramuan-pulih-penuh");
+                if (missingHp >= 85 || hpRatio <= 0.34) candidates.push("ramuan-pulih-besar");
+                if (missingHp >= 45 || hpRatio <= 0.48) candidates.push("ramuan-pulih-sedang");
+                if (missingHp >= 20) candidates.push("ramuan-pulih-kecil");
+                for (const healId of candidates) {
+                    if ((bag[healId] || 0) > 0 && this.useBagItem(player, healId)) {
+                        player.lastAutoItemAt = now;
+                        return true;
+                    }
+                }
+            }
+            if ((energyRatio <= 0.28 || (hpRatio <= 0.42 && energyRatio <= 0.55)) && (bag["madu-emas"] || 0) > 0) {
+                if (this.useBagItem(player, "madu-emas")) {
+                    player.lastAutoItemAt = now;
+                    return true;
+                }
+            }
+        }
+
+        // Strict Line-of-Sight + Combat Engagement Verification (Anti-Waste Rule)
+        const isProjectileClass = player.weaponClass === "archer" || player.weaponClass === "mage-staff";
+        const allowRangedLos = isProjectileClass || player.weaponClass === "spear-sword";
+        const engageMaxDist = allowRangedLos ? 280 : 145;
+        const visibleCombatEnemies = (enemies || []).filter(
+            e =>
+                e &&
+                e.hp > 0 &&
+                Math.hypot(e.x - player.x, e.y - player.y) <= engageMaxDist &&
+                (!player.maze ||
+                    (isProjectileClass
+                        ? this.evaluateProjectileCliffShot(player.maze, player.x, player.y, e.x, e.y, engageMaxDist, {
+                              isFlying: Boolean(e.flying),
+                              clearanceRadius: 6,
+                          }).canHit
+                        : this.canMeleeAcrossElevation(player.maze, player, e) &&
+                          this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, allowRangedLos, allowRangedLos ? 7 : 0))),
+        );
+        if (!visibleCombatEnemies.length) return false;
+
+        // Global team spacing in Co-op (prevents P1 and P2 burning team consumables back-to-back in the same second)
+        if (this.coopMode && this._lastTeamAutoItemAt && now - this._lastTeamAutoItemAt < 2200) return false;
+
+        const hasMeaningfulThreat =
+            visibleCombatEnemies.length >= 2 ||
+            visibleCombatEnemies.some(
+                e => e.isBoss || (e.maxHp || 0) >= (player.atk || 14) * 2.5 || (e.hp || 0) > (player.atk || 14) * 1.8,
+            );
+
+        // 4. Smart Debuffs strictly on visible enemies INSIDE actual debuff radius
+        if ((!inStrategicMode || prefs.debuff !== false) && (!this._lastTeamDebuffAt || now - this._lastTeamDebuffAt >= 3600)) {
+            for (const [itemId] of entries) {
+                const spec = catalog[itemId];
+                if (!spec || spec.type !== "debuff") continue;
+                const radiusPx = Math.min(148, Math.round((spec.radius || 3.5) * 40));
+                const inRadiusVisible = visibleCombatEnemies.filter(
+                    e => Math.hypot(e.x - player.x, e.y - player.y) <= radiusPx,
+                );
+                if (!inRadiusVisible.length) continue;
+
+                const validTargets = inRadiusVisible.filter(e => {
+                    const notOneHitFodder = e.isBoss || e.hp > (player.atk || 14) * 1.1 || inRadiusVisible.length >= 2;
+                    if (!notOneHitFodder) return false;
+                    if (spec.debuffType === "sleep") return !(e.sleepUntil > now);
+                    if (spec.debuffType === "root") return !(e.rootUntil > now);
+                    if (spec.debuffType === "deoriented") return !(e.deorientedUntil > now);
+                    if (spec.debuffType === "poison") return !(e.poisonTicks > 0);
+                    if (spec.debuffType === "hypnotize") return !e.isBoss && !(e.hypnotizedUntil > now);
+                    return true;
+                });
+                if (validTargets.length > 0 && this.useBagItem(player, itemId)) {
+                    player.lastAutoItemAt = now;
+                    this._lastTeamAutoItemAt = now;
+                    this._lastTeamDebuffAt = now;
+                    return true;
+                }
+            }
+        }
+
+        // 5. Smart non-redundant Buffs ONLY against meaningful visible threats
+        if (inStrategicMode && prefs.buff === false) return false;
+        if (!hasMeaningfulThreat) return false;
+        const buffs = player.activeBuffs || {};
+        for (const [itemId] of entries) {
+            const spec = catalog[itemId];
+            if (!spec || spec.type !== "buff") continue;
+            const untilKey = `${spec.buffType}Until`;
+            if (buffs[untilKey] && buffs[untilKey] > now) continue;
+            if (spec.buffType === "regen" && hpRatio > 0.78) continue;
+            if (spec.buffType === "neutralizeCounter") {
+                const hasDisadvantage = visibleCombatEnemies.some(
+                    e => this.getCombatMatchup(player, e, false).multiplier < 1 || Boolean(e.isBoss),
+                );
+                if (!hasDisadvantage) continue;
+            }
+            if (this.useBagItem(player, itemId)) {
+                player.lastAutoItemAt = now;
+                this._lastTeamAutoItemAt = now;
+                return true;
+            }
+        }
+        return false;
+    },
+
+    pickLootingTargetTile(player, worldItems, otherPlayer = null, options = {}) {
+        if (!player || !worldItems) return null;
+        const mazeSize = (player.maze && player.maze.gridSize) || 30;
+        const cx = Math.floor(player.x / 42);
+        const cy = Math.floor(player.y / 42);
+        const toTile = item => {
+            if (!item) return null;
+            const rawX = item.tileX !== undefined ? item.tileX : item.x;
+            const rawY = item.tileY !== undefined ? item.tileY : item.y;
+            if (rawX === undefined || rawY === undefined) return null;
+            return {
+                x: rawX >= mazeSize ? Math.floor(rawX / 42) : rawX,
+                y: rawY >= mazeSize ? Math.floor(rawY / 42) : rawY,
+            };
+        };
+
+        const candidates = [];
+        const coinDrops = (worldItems.drops || []).filter(d => d && d.itemId === "koin-emas");
+        coinDrops.forEach(item => {
+            const tile = toTile(item);
+            if (tile) candidates.push({ x: tile.x, y: tile.y, weight: 0, kind: "coin" });
+        });
+        (worldItems.coins || []).forEach(item => {
+            const tile = toTile(item);
+            if (tile) candidates.push({ x: tile.x, y: tile.y, weight: 0, kind: "coin" });
+        });
+        const allowBagDrops = this.hasBagSpace(player);
+        if (allowBagDrops) {
+            (worldItems.drops || []).forEach(item => {
+                if (!item || item.itemId === "koin-emas") return;
+                if (!this.hasBagSpaceForItem(player, item.itemId)) return;
+                const tile = toTile(item);
+                if (tile) candidates.push({ x: tile.x, y: tile.y, weight: 0.45, kind: "drop" });
+            });
+        }
+
+        const hasFruitRoom = (player.fruit || 0) < (player.maxFruit || 3);
+        const needFruit =
+            options.includeFruits !== false &&
+            hasFruitRoom &&
+            ((player.energy || 0) < (player.maxEnergy || 100) * 0.85 ||
+                (player.hp || 0) < (player.maxHp || 100) * 0.85 ||
+                (player.fruit || 0) < Math.min(2, player.maxFruit || 3));
+        if (needFruit) {
+            (worldItems.fruits || []).forEach(item => {
+                const tile = toTile(item);
+                if (tile) candidates.push({ x: tile.x, y: tile.y, weight: 0.75, kind: "fruit" });
+            });
+        }
+        if (!candidates.length) return null;
+
+        const otherCanSplit = Boolean(
+            otherPlayer &&
+            !otherPlayer.depleted &&
+            !otherPlayer.isDowned &&
+            !otherPlayer.enteredPortal &&
+            otherPlayer.maze === player.maze,
+        );
+        const otherTarget = otherCanSplit ? otherPlayer._botTargetTile || otherPlayer.cpuCurrentTarget || null : null;
+        const ox = otherCanSplit ? Math.floor(otherPlayer.x / 42) : cx;
+        const oy = otherCanSplit ? Math.floor(otherPlayer.y / 42) : cy;
+
+        const filtered =
+            otherTarget && candidates.length > 1
+                ? candidates.filter(c => !(c.x === otherTarget.x && c.y === otherTarget.y))
+                : candidates;
+        const pool = filtered.length ? filtered : candidates;
+
+        let best = null;
+        let bestScore = Infinity;
+        for (const c of pool) {
+            const dSelf = Math.hypot(c.x - cx, c.y - cy);
+            const dOther = otherCanSplit ? Math.hypot(c.x - ox, c.y - oy) : 0;
+            const splitBias = otherCanSplit && pool.length > 1 ? Math.min(4, dOther * 0.35) : 0;
+            const score = dSelf + c.weight * 1.5 - splitBias;
+            if (score < bestScore) {
+                bestScore = score;
+                best = { x: c.x, y: c.y };
+            }
+        }
+        return best;
+    },
+
+    updateAutoStrategyPlayer(player, delta) {
+        if (
+            !player ||
+            player.isCpu ||
+            this.gameMode !== "endless" ||
+            !this.endlessAutoUnlocked ||
+            !player.autoStrategy ||
+            player.autoStrategy === "manual"
+        ) {
+            return;
+        }
+        const strategy = player.autoStrategy;
+        const teamTactic = strategy === "strategic" ? player.strategicTactic || "hit_and_run" : null;
+        const now = performance.now();
+        const maxHp = Math.max(1, player.maxHp || 100);
+        const maxEnergy = Math.max(1, player.maxEnergy || 100);
+        const enemies = (this.getEnemies(player) || []).filter(e => e && e.hp > 0);
+        const worldItems = this.getWorldItems(player);
+        const maze = player.maze;
+        if (!maze) return;
+
+        const hpRatio = (player.hp || 0) / maxHp;
+        const energyRatio = (player.energy || 0) / maxEnergy;
+        const coinsCollected = this.getStageCoinsCollected(player);
+        const needCoins = coinsCollected < (maze.coinsRequired || 3);
+        const bossCleared = this.isBossDefeated(player);
+        const otherPlayer = this.coopMode ? this.Players[player.id === "P1" ? "P2" : "P1"] || null : null;
+        const lootingActive = this.getPlayerAutoLooting(player);
+        const allowPortal = this.canAutoEnterPortal(player);
+        const lootTargetTile = lootingActive
+            ? this.pickLootingTargetTile(player, worldItems, otherPlayer, {
+                  includeFruits: !enemies.length || strategy === "fokus",
+              })
+            : null;
+        const fokusPortalRush = strategy === "fokus" && allowPortal && !needCoins && bossCleared && !lootTargetTile;
+
+        // 1. Unified energy/HP apple & arena apple-fetch check across all Auto modes
+        const energyRes = this.manageBotEnergyAndApples(player, worldItems, enemies, now, {
+            preferSafe: player._autoRetreating,
+            urgentOnly: fokusPortalRush,
+        });
+
+        // 2. Strategic smart bag item consumption (with anti-overuse & LOS checks)
+        if (strategy === "strategic") {
+            this.tryAutoStrategicBagItems(player, enemies, now);
+        } else if (strategy === "sapu_bersih" && hpRatio <= 0.35) {
+            const bag = this.getAccessibleBagCounts(player);
+            for (const healId of ["ramuan-pulih-kecil", "ramuan-pulih-sedang", "ramuan-pulih-besar", "ramuan-pulih-penuh"]) {
+                if (bag && bag[healId] > 0 && this.useBagItem(player, healId)) break;
+            }
+        }
+
+        // 3. Tactical Retreat & Kiting Hysteresis
+        if (strategy === "sapu_bersih") {
+            if (hpRatio <= 0.35) player._autoRetreating = true;
+            else if (hpRatio >= 0.48) player._autoRetreating = false;
+        } else if (strategy === "strategic") {
+            if (teamTactic === "hit_and_run") {
+                const kiteCooldown = now < (player.attackUntil || 0) + 210 && !player.isAttacking;
+                const threatClose = enemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) <= (player.weaponClass === "archer" ? 132 : 76));
+                if (hpRatio <= 0.45 || (kiteCooldown && threatClose)) {
+                    player._autoRetreating = true;
+                } else if (hpRatio >= 0.56 && !kiteCooldown) {
+                    player._autoRetreating = false;
+                }
+            } else if (teamTactic === "brute_force") {
+                player._autoRetreating = hpRatio <= 0.2;
+            } else if (teamTactic === "guard_escort") {
+                if (hpRatio <= 0.38) player._autoRetreating = true;
+                else if (hpRatio >= 0.52) player._autoRetreating = false;
+            } else {
+                if (hpRatio <= 0.32) player._autoRetreating = true;
+                else if (hpRatio >= 0.46) player._autoRetreating = false;
+            }
+        } else {
+            player._autoRetreating = false;
+        }
+
+        // 4. Combat Skill + Strike Execution (skipped when Fokus already has coins & is rushing portal)
+        const allowCombat = !fokusPortalRush && (!player._autoRetreating || teamTactic === "hit_and_run");
+        const allowSkill = allowCombat && (strategy === "strategic" || strategy === "sapu_bersih");
+        if (
+            allowSkill &&
+            player.evolved &&
+            player.weaponClass &&
+            (player.energy || 0) >= 14 &&
+            enemies.length
+        ) {
+            const evoTier = Math.max(1, player.evoTier || 1);
+            const isRangedSkill =
+                player.weaponClass === "archer" ||
+                player.weaponClass === "spear-sword" ||
+                player.weaponClass === "mage-staff";
+            const skillRange =
+                player.weaponClass === "archer"
+                    ? 360
+                    : player.weaponClass === "mage-staff"
+                      ? 250
+                      : player.weaponClass === "spear-sword"
+                        ? 180
+                        : 120;
+            const skillTarget =
+                teamTactic === "boss_hunter" || teamTactic === "guard_escort"
+                    ? this.pickPriorityEnemyForTactic(player, enemies, teamTactic, skillRange, isRangedSkill) ||
+                      this.findAutoAimTarget(player, skillRange, 0, isRangedSkill)
+                    : this.findAutoAimTarget(player, skillRange, 0, isRangedSkill);
+            if (skillTarget) {
+                this.orientPlayerToward(player, skillTarget.x, skillTarget.y);
+                if (evoTier >= 2 && now >= (player.skill2ReadyAt || 0) && this.useEvolutionSecondarySkill(player.id)) {
+                    return;
+                }
+                if (now >= (player.skillReadyAt || 0) && this.useEvolutionSkill(player.id)) {
+                    return;
+                }
+            }
+        }
+
+        if (allowCombat && !player.isAttacking && enemies.length) {
+            const strikeSpec = this.getWeaponStrikeSpec(player.weaponClass, player.evoTier || 1);
+            const isRangedShooter = player.weaponClass === "archer" || player.weaponClass === "mage-staff";
+            const minRange = player.weaponClass === "archer" ? Math.max(0, strikeSpec.minForward) : 0;
+            const engageTarget =
+                teamTactic === "boss_hunter" || teamTactic === "brute_force"
+                    ? this.pickPriorityEnemyForTactic(player, enemies, teamTactic, strikeSpec.maxForward, isRangedShooter) ||
+                      this.findAutoAimTarget(player, strikeSpec.maxForward, minRange, isRangedShooter)
+                    : this.findAutoAimTarget(
+                          player,
+                          strikeSpec.maxForward,
+                          minRange,
+                          isRangedShooter,
+                      );
+            if (engageTarget) {
+                const distToTarget = Math.hypot(engageTarget.x - player.x, engageTarget.y - player.y);
+                const inStrikeWindow =
+                    player.weaponClass === "archer"
+                        ? distToTarget >= 95 && distToTarget <= 390
+                        : player.weaponClass === "mage-staff"
+                          ? distToTarget <= strikeSpec.maxForward
+                          : distToTarget <= Math.max(46, strikeSpec.engageRange * 0.85);
+                if (inStrikeWindow) {
+                    this.orientPlayerToward(player, engageTarget.x, engageTarget.y);
+                    this.attackSword(player.id);
+                    if (strategy !== "fokus") return;
+                }
+            }
+        }
+
+        // 5. Strategy Target Decision (every 0.22s, or immediately on Fokus Portal Rush transition)
+        player.autoDecisionTimer = (player.autoDecisionTimer || 0) + delta;
+        const needsInstantPortalUpdate =
+            fokusPortalRush &&
+            (!player._botTargetTile ||
+                (maze.goal && (player._botTargetTile.x !== maze.goal.x || player._botTargetTile.y !== maze.goal.y) && !energyRes.appleTile));
+        if (player.autoDecisionTimer >= 0.22 || !player._botTargetTile || needsInstantPortalUpdate) {
+            player.autoDecisionTimer = 0;
+
+            const cx = Math.floor(player.x / 42);
+            const cy = Math.floor(player.y / 42);
+            let targetTile = null;
+
+            const pickNearestEnemyTile = list => {
+                const chosen =
+                    teamTactic === "boss_hunter" || teamTactic === "guard_escort" || teamTactic === "brute_force"
+                        ? this.pickPriorityEnemyForTactic(player, list, teamTactic)
+                        : null;
+                if (chosen) {
+                    return this.resolveBotEnemyTargetTile(player, maze, chosen);
+                }
+                let bestEnemy = null;
+                let minD = Infinity;
+                for (const e of list) {
+                    const ex = Math.floor(e.x / 42);
+                    const ey = Math.floor(e.y / 42);
+                    const d = Math.hypot(ex - cx, ey - cy);
+                    if (d < minD) {
+                        minD = d;
+                        bestEnemy = e;
+                    }
+                }
+                return bestEnemy ? this.resolveBotEnemyTargetTile(player, maze, bestEnemy) : null;
+            };
+            const pickNearestTile = list => {
+                let best = null;
+                let minD = Infinity;
+                for (const item of list || []) {
+                    const ix = item.tileX !== undefined ? item.tileX : item.x > 30 ? Math.floor(item.x / 42) : item.x;
+                    const iy = item.tileY !== undefined ? item.tileY : item.y > 30 ? Math.floor(item.y / 42) : item.y;
+                    const d = Math.hypot(ix - cx, iy - cy);
+                    if (d < minD) {
+                        minD = d;
+                        best = { x: ix, y: iy };
+                    }
+                }
+                return best;
+            };
+
+            if (player._autoRetreating && enemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) <= 220)) {
+                if (energyRes.appleTile && teamTactic !== "hit_and_run") {
+                    targetTile = energyRes.appleTile;
+                } else {
+                    const retreatDir = this.findAutoRetreatStep(maze, cx, cy, enemies);
+                    const dirDelta = {
+                        UP: { dx: 0, dy: -1 },
+                        DOWN: { dx: 0, dy: 1 },
+                        LEFT: { dx: -1, dy: 0 },
+                        RIGHT: { dx: 1, dy: 0 },
+                    }[retreatDir];
+                    if (dirDelta) targetTile = { x: cx + dirDelta.dx, y: cy + dirDelta.dy };
+                }
+            }
+
+            if (!targetTile && fokusPortalRush) {
+                if (energyRes.appleTile) {
+                    targetTile = energyRes.appleTile;
+                } else if (maze.goal) {
+                    targetTile = { x: maze.goal.x, y: maze.goal.y };
+                }
+            } else if (!targetTile && strategy === "fokus") {
+                if (energyRes.appleTile) {
+                    targetTile = energyRes.appleTile;
+                } else if (needCoins) {
+                    const coinDrops = (worldItems.drops || []).filter(d => d && d.itemId === "koin-emas");
+                    if (coinDrops.length) targetTile = pickNearestTile(coinDrops);
+                    if (!targetTile && worldItems.coins && worldItems.coins.length) {
+                        targetTile = pickNearestTile(worldItems.coins);
+                    }
+                    if (!targetTile && lootTargetTile) {
+                        targetTile = lootTargetTile;
+                    }
+                    if (!targetTile && enemies.length) {
+                        targetTile = pickNearestEnemyTile(enemies);
+                    }
+                } else if (lootTargetTile) {
+                    targetTile = lootTargetTile;
+                } else if (!bossCleared) {
+                    const boss = enemies.find(e => e.isBoss) || enemies[0];
+                    if (boss) targetTile = this.resolveBotEnemyTargetTile(player, maze, boss);
+                }
+                if (!targetTile && allowPortal && maze.goal) {
+                    targetTile = { x: maze.goal.x, y: maze.goal.y };
+                }
+            } else if (!targetTile && strategy === "sapu_bersih") {
+                if (energyRes.appleTile && ((player.fruit || 0) === 0 || energyRatio <= 0.45)) {
+                    targetTile = energyRes.appleTile;
+                } else if (enemies.length) {
+                    targetTile = pickNearestEnemyTile(enemies);
+                } else if (lootTargetTile) {
+                    targetTile = lootTargetTile;
+                } else if (energyRes.appleTile) {
+                    targetTile = energyRes.appleTile;
+                } else if (needCoins && worldItems.coins && worldItems.coins.length) {
+                    targetTile = pickNearestTile(worldItems.coins);
+                }
+            } else if (!targetTile && strategy === "strategic") {
+                const bag = this.getAccessibleBagCounts(player);
+                if (this.coopMode && (bag?.["bunga-kebangkitan"] || 0) > 0) {
+                    const other = this.Players[player.id === "P1" ? "P2" : "P1"];
+                    if (other && other.isDowned) {
+                        targetTile = { x: Math.floor(other.x / 42), y: Math.floor(other.y / 42) };
+                    }
+                }
+                if (!targetTile && energyRes.appleTile && ((player.fruit || 0) === 0 || energyRatio <= 0.45)) {
+                    targetTile = energyRes.appleTile;
+                }
+                if (!targetTile && !bossCleared) {
+                    const boss = enemies.find(e => e.isBoss);
+                    if (boss) targetTile = this.resolveBotEnemyTargetTile(player, maze, boss);
+                }
+                if (
+                    !targetTile &&
+                    enemies.length &&
+                    (teamTactic === "brute_force" || teamTactic === "boss_hunter" || teamTactic === "flank_ambush")
+                ) {
+                    targetTile = pickNearestEnemyTile(enemies);
+                }
+                if (
+                    !targetTile &&
+                    worldItems.drops &&
+                    worldItems.drops.some(d => d && (d.itemId === "koin-emas" || this.hasBagSpaceForItem(player, d.itemId)))
+                ) {
+                    const reachableDrops = worldItems.drops.filter(
+                        d => d && (d.itemId === "koin-emas" || this.hasBagSpaceForItem(player, d.itemId)),
+                    );
+                    const nearDrop = pickNearestTile(reachableDrops);
+                    if (nearDrop && Math.hypot(nearDrop.x - cx, nearDrop.y - cy) <= 4.5) {
+                        targetTile = nearDrop;
+                    }
+                }
+                if (!targetTile && lootTargetTile) {
+                    targetTile = lootTargetTile;
+                }
+                if (!targetTile && needCoins && worldItems.coins && worldItems.coins.length) {
+                    targetTile = pickNearestTile(worldItems.coins);
+                }
+                if (!targetTile && enemies.length && (needCoins || !bossCleared || enemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) < 190))) {
+                    targetTile = pickNearestEnemyTile(enemies);
+                }
+                if (!targetTile && otherPlayer && !otherPlayer.depleted && !otherPlayer.enteredPortal && Math.hypot(otherPlayer.x - player.x, otherPlayer.y - player.y) > 120) {
+                    targetTile = { x: Math.floor(otherPlayer.x / 42), y: Math.floor(otherPlayer.y / 42) };
+                }
+            }
+
+            player._botTargetTile = targetTile;
+        }
+
+        // 6. Continuous 60fps Tile-Center Steering (Dynamic LOS + Combat Weave + Anti-Stuck)
+        if (player._botTargetTile) {
+            this.steerBotTowardTile(player, maze, player._botTargetTile, delta, true, {
+                enemies,
+                combatWeave: !fokusPortalRush && teamTactic !== "brute_force",
+            });
+        }
     },
 
     closeEndlessShop(player) {
         if (!player) return;
+        const viewportHost = player.viewport ? player : this.Players.P1 || player;
+        viewportHost.isShopOpen = false;
         player.isShopOpen = false;
-        player.keys.clear();
-        player.input = { x: 0, y: 0 };
-        player.touchMovePointerId = null;
-        player.lastTouchPos = null;
-        const knob = player.dock?.querySelector(".analog-stick-knob");
+        viewportHost.keys.clear();
+        viewportHost.input = { x: 0, y: 0 };
+        viewportHost.touchMovePointerId = null;
+        viewportHost.lastTouchPos = null;
+        const knob = viewportHost.dock?.querySelector(".analog-stick-knob");
         if (knob) knob.style.transform = "";
-        if (player.shopBackdrop && player.shopBackdrop.isConnected) {
-            player.shopBackdrop.remove();
+        if (viewportHost.shopBackdrop && viewportHost.shopBackdrop.isConnected) {
+            viewportHost.shopBackdrop.remove();
         }
-        player.shopBackdrop = null;
+        viewportHost.shopBackdrop = null;
+        this.syncMerchantBubblePosition(viewportHost);
     },
 
     openEndlessShop(activePlayerId = "P1") {
         if (this.gameMode !== "endless") {
-            if (window.App) App.showToast("Toko Rimba hanya tersedia pada Mode Endless.");
+            if (window.App) App.showToast("Layanan Mercenary hanya tersedia pada Mode Endless.");
             return;
         }
 
-        const isTwoPlayer = this.playerCount === 2 && Boolean(this.Players.P2);
-        const resolvedId = activePlayerId === "P2" && isTwoPlayer ? "P2" : "P1";
-        const activePlayer = this.Players[resolvedId] || this.Players.P1;
-        if (!activePlayer || activePlayer.isCpu || !activePlayer.viewport) return;
+        const hasP2 = Boolean(this.Players.P2);
+        const isTwoPlayer = this.playerCount === 2 && hasP2;
+        const resolvedId = activePlayerId === "P2" && hasP2 ? "P2" : "P1";
+        const requestedBuyer = this.Players[resolvedId] || this.Players.P1;
+        const activePlayer =
+            requestedBuyer && requestedBuyer.viewport
+                ? requestedBuyer
+                : this.Players.P1 && this.Players.P1.viewport
+                  ? this.Players.P1
+                  : requestedBuyer;
+        if (!activePlayer || !activePlayer.viewport) return;
+
+        let shopBuyer = requestedBuyer || activePlayer;
+        const hasCpuPartner = Boolean(
+            this.Players.P2 && this.Players.P1 && (this.endlessSoloPartner || this.Players.P2.isCpu),
+        );
 
         this.closeBagOverlay(activePlayer);
         this.closeStatusOverlay(activePlayer);
         activePlayer.isShopOpen = true;
+        this.syncMerchantBubblePosition(activePlayer);
         activePlayer.keys.clear();
         activePlayer.input = { x: 0, y: 0 };
         activePlayer.touchMovePointerId = null;
@@ -7228,7 +13968,7 @@ const Game = {
             dataset: { owner: activePlayer.id },
             role: "dialog",
             "aria-modal": "true",
-            "aria-label": `Toko Rimba${shopTitleSuffix}`,
+            "aria-label": `Mercenary Rimba${shopTitleSuffix}`,
         });
         this.bindFastTap(
             backdrop,
@@ -7243,14 +13983,14 @@ const Game = {
         const modalBox = Dom.el("div", {
             className: `endless-shop-modal shop-theme-${activePlayer.color}`,
             role: "region",
-            "aria-label": `Menu Toko ${activePlayer.id}`,
+            "aria-label": `Menu Mercenary ${activePlayer.id}`,
         });
 
         const headerTitleLeft = Dom.el("div", { className: "endless-shop-header-titles" }, [
             Sprites.merchantNpcBadge(28),
             Dom.el("div", { className: "endless-shop-header-text" }, [
-                Dom.el("strong", { className: "endless-shop-header-name" }, `Toko Rimba${shopTitleSuffix}`),
-                Dom.el("small", { className: "endless-shop-header-sub" }, "Paman Mercenary Pedagang Rimba"),
+                Dom.el("strong", { className: "endless-shop-header-name" }, `Mercenary Rimba${shopTitleSuffix}`),
+                Dom.el("small", { className: "endless-shop-header-sub" }, "Paman Mercenary Penjaga Rimba"),
             ]),
         ]);
 
@@ -7268,7 +14008,7 @@ const Game = {
             {
                 type: "button",
                 className: "endless-shop-close-x",
-                "aria-label": `Tutup Toko ${activePlayer.id}`,
+                "aria-label": `Tutup Mercenary ${activePlayer.id}`,
             },
             "×",
         );
@@ -7280,7 +14020,7 @@ const Game = {
             headerRightGroup,
         ]);
 
-        const scrollBody = Dom.el("div", { className: "endless-shop-scroll-body" });
+        const scrollBody = Dom.el("div", { className: "endless-shop-scroll-body ui-scroll-hidden" });
 
         const closeShopBtn = Dom.el(
             "button",
@@ -7288,7 +14028,7 @@ const Game = {
                 type: "button",
                 className: "btn btn-primary endless-shop-close-btn",
             },
-            "Tutup Toko",
+            "Tutup Mercenary",
         );
         this.bindFastTap(closeShopBtn, () => this.closeEndlessShop(activePlayer), { dedupeMs: 220 });
         const shopFooter = Dom.el("div", { className: "endless-shop-footer" }, [closeShopBtn]);
@@ -7299,26 +14039,72 @@ const Game = {
             const prevScroll = preserveScroll ? scrollBody.scrollTop : 0;
             Dom.clear(scrollBody);
 
-            const currentCoins = activePlayer.sessionCoins || 0;
-            const historyList = Array.isArray(activePlayer.upgradeHistory) ? activePlayer.upgradeHistory : [];
-            const targetBag = this.coopMode ? this.sharedBag : activePlayer.bag;
-            const totalBagItems = Object.entries(targetBag || {})
-                .filter(([k]) => k !== "buah-apel")
-                .reduce((sum, [, count]) => sum + count, 0);
-            const bagCapacity = this.getBagCapacity(activePlayer);
+            const buyer = shopBuyer || activePlayer;
+            const buyerLabel = buyer.id === "P2" && (this.endlessSoloPartner || buyer.isCpu) ? "Partner (P2)" : buyer.id;
+            const currentCoins = buyer.sessionCoins || 0;
+            const historyList = Array.isArray(buyer.upgradeHistory) ? buyer.upgradeHistory : [];
+            const isSplitCoop = this.isSplitCoopEndless();
+            const totalBagItems = this.getTotalBagItems(buyer);
+            const bagCapacity = this.getBagCapacity(buyer);
+            const itemSlotText = isSplitCoop
+                ? `Slot Tim: ${this.getTeamBagItemCount()}/${this.getTeamBagCapacity()} • Pribadi: ${this.getPersonalBagItemCount(buyer)}/${this.getPersonalBagCapacity(buyer)}`
+                : `Slot Tas: ${totalBagItems}/${bagCapacity}`;
+
+            let buyerSwitcher = null;
+            if (hasCpuPartner) {
+                const p1 = this.Players.P1;
+                const p2 = this.Players.P2;
+                const makeBuyerBtn = (targetP, titleText) => {
+                    const isSelected = buyer === targetP;
+                    const btn = Dom.el(
+                        "button",
+                        {
+                            type: "button",
+                            className: `shop-buyer-pill ${isSelected ? "selected" : ""}`,
+                            dataset: { buyerId: targetP.id },
+                            "aria-pressed": String(isSelected),
+                        },
+                        [
+                            Sprites.catKnight(targetP.color, "idle", 16, "down", this.getBackpackTier()),
+                            Dom.el("span", {}, `${titleText} (${targetP.sessionCoins || 0})`),
+                        ],
+                    );
+                    this.bindFastTap(
+                        btn,
+                        () => {
+                            if (shopBuyer === targetP) return;
+                            shopBuyer = targetP;
+                            rebuildShopBody(false);
+                        },
+                        { allowScroll: true, dedupeMs: 200 },
+                    );
+                    return btn;
+                };
+                buyerSwitcher = Dom.el(
+                    "div",
+                    {
+                        className: "endless-shop-buyer-switcher",
+                        role: "group",
+                        "aria-label": "Pilih pembeli Mercenary Rimba",
+                    },
+                    [makeBuyerBtn(p1, "Ksatria Kamu"), makeBuyerBtn(p2, "Partner AI")],
+                );
+            }
 
             const walletBar = Dom.el("div", { className: "endless-shop-wallet-bar" }, [
                 Dom.el("div", { style: "display: flex; align-items: center; gap: 8px;" }, [
                     Sprites.icon("coin", 20, "#fde047"),
-                    Dom.el("span", {}, `Koin ${activePlayer.id}: `),
+                    Dom.el("span", {}, `Koin ${buyerLabel}: `),
                     Dom.el("strong", { style: "color: #fde047; font-size: 1.05rem;" }, `${currentCoins} Koin`),
                 ]),
                 Dom.el(
                     "small",
                     { style: "color: #cbd5e1;" },
                     activeShopTab === "items"
-                        ? `Slot Tas: ${totalBagItems}/${bagCapacity}`
-                        : "Khusus koin stage milikmu",
+                        ? itemSlotText
+                        : buyer.isCpu
+                          ? "Belanja manual memakai koin Partner AI"
+                          : "Khusus koin stage milikmu",
                 ),
             ]);
 
@@ -7345,10 +14131,15 @@ const Game = {
                 return btn;
             };
 
-            const shopTabs = Dom.el("div", { className: "endless-shop-tabs" }, [
+            const shopTabs = Dom.el("div", { className: "endless-shop-tabs ui-scroll-hidden ui-scroll-x" }, [
                 makeShopTabBtn("upgrades", "Upgrade Status", "star"),
                 makeShopTabBtn("items", "Bekal & Jimat", "backpack"),
             ]);
+            this.bindIndependentScroll(shopTabs, {
+                axis: "x",
+                mirrored: this.isPlayerViewportMirrored(activePlayer),
+                fadeHost: shopTabs,
+            });
 
             const cards =
                 activeShopTab === "items"
@@ -7357,9 +14148,16 @@ const Game = {
                           .map(entry => {
                               const spec = GameData.ITEM_CATALOG[entry.itemId];
                               if (!spec) return null;
-                              const ownedQty = (targetBag && targetBag[spec.id]) || 0;
-                              const isBagFull = totalBagItems >= bagCapacity;
+                              const itemBag = this.getTargetBagForItem(buyer, spec.id);
+                              const ownedQty = (itemBag && itemBag[spec.id]) || 0;
+                              const isBagFull = !this.hasBagSpaceForItem(buyer, spec.id);
                               const canAfford = !isBagFull && currentCoins >= entry.cost;
+                              const isTeamItem = isSplitCoop && this.isTeamCoopItem(spec);
+                              const fullLabel = isSplitCoop
+                                  ? isTeamItem
+                                      ? "Tas Tim Penuh"
+                                      : "Tas Pribadi Penuh"
+                                  : "Tas Penuh";
                               const buyItemBtn = Dom.el(
                                   "button",
                                   {
@@ -7370,7 +14168,7 @@ const Game = {
                                   },
                                   [
                                       Sprites.icon("coin", 14, "#fde047"),
-                                      Dom.el("span", {}, isBagFull ? "Tas Penuh" : `${entry.cost} Koin`),
+                                      Dom.el("span", {}, isBagFull ? fullLabel : `${entry.cost} Koin`),
                                   ],
                               );
                               if (canAfford) {
@@ -7378,43 +14176,54 @@ const Game = {
                                       buyItemBtn,
                                       () => {
                                           const nowBuy = performance.now();
-                                          if (activePlayer._lastShopBuyAt && nowBuy - activePlayer._lastShopBuyAt < 280) return;
-                                          const liveCoins = activePlayer.sessionCoins || 0;
-                                          const liveBag = this.coopMode ? this.sharedBag : activePlayer.bag;
-                                          const liveTotal = Object.entries(liveBag || {})
-                                              .filter(([k]) => k !== "buah-apel")
-                                              .reduce((sum, [, c]) => sum + c, 0);
-                                          if (liveCoins < entry.cost || liveTotal >= this.getBagCapacity(activePlayer)) return;
-                                          activePlayer._lastShopBuyAt = nowBuy;
-                                          activePlayer.sessionCoins = Math.max(0, liveCoins - entry.cost);
+                                          if (buyer._lastShopBuyAt && nowBuy - buyer._lastShopBuyAt < 280) return;
+                                          const liveCoins = buyer.sessionCoins || 0;
+                                          const liveBag = this.getTargetBagForItem(buyer, spec.id);
+                                          if (!liveBag || liveCoins < entry.cost || !this.hasBagSpaceForItem(buyer, spec.id)) return;
+                                          buyer._lastShopBuyAt = nowBuy;
+                                          buyer.sessionCoins = Math.max(0, liveCoins - entry.cost);
                                           liveBag[spec.id] = (liveBag[spec.id] || 0) + 1;
 
-                                          activePlayer.upgradeHistory = activePlayer.upgradeHistory || [];
-                                          activePlayer.upgradeHistory.unshift({
+                                          buyer.upgradeHistory = buyer.upgradeHistory || [];
+                                          buyer.upgradeHistory.unshift({
                                               id: spec.id,
                                               name: spec.name,
                                               icon: "backpack",
                                               level: `x${liveBag[spec.id]}`,
                                               cost: entry.cost,
-                                              stage: activePlayer.level || 1,
+                                              stage: buyer.level || 1,
                                               atLabel: new Date().toLocaleTimeString([], {
                                                   hour: "2-digit",
                                                   minute: "2-digit",
                                               }),
                                           });
-                                          if (activePlayer.upgradeHistory.length > 30) {
-                                              activePlayer.upgradeHistory.length = 30;
+                                          if (buyer.upgradeHistory.length > 30) {
+                                              buyer.upgradeHistory.length = 30;
                                           }
 
                                           AudioManager.playSuccess();
                                           this.saveCurrentEndlessSession();
                                           this.updateStats();
+                                          this.refreshOpenBagOverlays();
                                           if (window.App) {
-                                              App.showToast(`${activePlayer.id} membeli ${spec.name}! (Di tas: x${liveBag[spec.id]})`);
+                                              const scopeNote = isTeamItem ? " [Item Tim]" : isSplitCoop ? " [Pribadi]" : "";
+                                              App.showToast(`${buyerLabel} membeli ${spec.name}${scopeNote}! (Di tas: x${liveBag[spec.id]})`);
                                           }
                                           rebuildShopBody(true);
                                       },
                                       { allowScroll: true, dedupeMs: 280 },
+                                  );
+                              }
+                              const titleMetaRow = [
+                                  Dom.el("span", { className: "shop-lvl-badge" }, `Di Tas: x${ownedQty}`),
+                              ];
+                              if (isSplitCoop) {
+                                  titleMetaRow.push(
+                                      Dom.el(
+                                          "span",
+                                          { className: `bag-scope-pill ${isTeamItem ? "scope-team" : "scope-personal"}` },
+                                          isTeamItem ? "Item Tim" : "Item Pribadi",
+                                      ),
                                   );
                               }
                               return Dom.el("div", { className: "endless-shop-card" }, [
@@ -7422,7 +14231,7 @@ const Game = {
                                       Sprites.itemIcon(spec.id, 24),
                                       Dom.el("div", { style: "flex: 1; min-width: 0;" }, [
                                           Dom.el("strong", { className: "endless-shop-card-title" }, spec.name),
-                                          Dom.el("span", { className: "shop-lvl-badge" }, `Di Tas: x${ownedQty}`),
+                                          Dom.el("div", { className: "shop-meta-badges-row" }, titleMetaRow),
                                       ]),
                                   ]),
                                   Dom.el("p", { className: "endless-shop-card-desc" }, spec.desc),
@@ -7431,7 +14240,7 @@ const Game = {
                           })
                           .filter(Boolean)
                     : GameData.ENDLESS_SHOP_CATALOG.map(item => {
-                const currentLvl = (activePlayer.shopUpgrades && activePlayer.shopUpgrades[item.id]) || 0;
+                const currentLvl = (buyer.shopUpgrades && buyer.shopUpgrades[item.id]) || 0;
                 const isMax = currentLvl >= item.maxLevel;
                 const cost = isMax ? 0 : item.calcCost(currentLvl);
                 const canAfford = !isMax && currentCoins >= cost;
@@ -7462,45 +14271,45 @@ const Game = {
                             buyBtn,
                             () => {
                                 const nowBuy = performance.now();
-                                if (activePlayer._lastShopBuyAt && nowBuy - activePlayer._lastShopBuyAt < 280) return;
-                                const liveCoins = activePlayer.sessionCoins || 0;
+                                if (buyer._lastShopBuyAt && nowBuy - buyer._lastShopBuyAt < 280) return;
+                                const liveCoins = buyer.sessionCoins || 0;
                                 if (liveCoins < cost) return;
-                                activePlayer._lastShopBuyAt = nowBuy;
-                                activePlayer.sessionCoins = Math.max(0, liveCoins - cost);
+                                buyer._lastShopBuyAt = nowBuy;
+                                buyer.sessionCoins = Math.max(0, liveCoins - cost);
 
-                                activePlayer.shopUpgrades = activePlayer.shopUpgrades || {};
-                                activePlayer.shopUpgrades[item.id] = (activePlayer.shopUpgrades[item.id] || 0) + 1;
+                                buyer.shopUpgrades = buyer.shopUpgrades || {};
+                                buyer.shopUpgrades[item.id] = (buyer.shopUpgrades[item.id] || 0) + 1;
 
-                                const prevMaxHp = activePlayer.maxHp || 100;
-                                const prevMaxEnergy = activePlayer.maxEnergy || 100;
-                                this.recalculateAllUpgradesAndStats(activePlayer);
+                                const prevMaxHp = buyer.maxHp || 100;
+                                const prevMaxEnergy = buyer.maxEnergy || 100;
+                                this.recalculateAllUpgradesAndStats(buyer);
                                 if (item.id === "statHp") {
-                                    activePlayer.hp = Math.min(
-                                        activePlayer.maxHp,
-                                        (activePlayer.hp || prevMaxHp) + 20,
+                                    buyer.hp = Math.min(
+                                        buyer.maxHp,
+                                        (buyer.hp || prevMaxHp) + (item.bonusPerLevel || 30),
                                     );
                                 } else if (item.id === "statEnergy") {
-                                    activePlayer.energy = Math.min(
-                                        activePlayer.maxEnergy,
-                                        (activePlayer.energy || prevMaxEnergy) + 15,
+                                    buyer.energy = Math.min(
+                                        buyer.maxEnergy,
+                                        (buyer.energy || prevMaxEnergy) + 15,
                                     );
                                 }
 
-                                activePlayer.upgradeHistory = activePlayer.upgradeHistory || [];
-                                activePlayer.upgradeHistory.unshift({
+                                buyer.upgradeHistory = buyer.upgradeHistory || [];
+                                buyer.upgradeHistory.unshift({
                                     id: item.id,
                                     name: item.name,
                                     icon: item.icon,
-                                    level: activePlayer.shopUpgrades[item.id],
+                                    level: buyer.shopUpgrades[item.id],
                                     cost,
-                                    stage: activePlayer.level || 1,
+                                    stage: buyer.level || 1,
                                     atLabel: new Date().toLocaleTimeString([], {
                                         hour: "2-digit",
                                         minute: "2-digit",
                                     }),
                                 });
-                                if (activePlayer.upgradeHistory.length > 30) {
-                                    activePlayer.upgradeHistory.length = 30;
+                                if (buyer.upgradeHistory.length > 30) {
+                                    buyer.upgradeHistory.length = 30;
                                 }
 
                                 AudioManager.playSuccess();
@@ -7508,7 +14317,7 @@ const Game = {
                                 this.updateStats();
                                 if (window.App) {
                                     App.showToast(
-                                        `${activePlayer.id} meningkatkan ${item.name} ke Lv.${activePlayer.shopUpgrades[item.id]}!`,
+                                        `${buyerLabel} meningkatkan ${item.name} ke Lv.${buyer.shopUpgrades[item.id]}!`,
                                     );
                                 }
                                 rebuildShopBody(true);
@@ -7542,14 +14351,14 @@ const Game = {
 
             const historySection = Dom.el("div", { className: "endless-shop-history" }, [
                 Dom.el("div", { className: "endless-shop-history-header" }, [
-                    Dom.el("span", {}, `Riwayat Upgrade ${activePlayer.id}`),
+                    Dom.el("span", {}, `Riwayat Upgrade ${buyerLabel}`),
                     Dom.el("small", {}, `${historyList.length} transaksi`),
                 ]),
                 historyList.length === 0
                     ? Dom.el(
                           "p",
                           { className: "endless-shop-history-empty" },
-                          `Belum ada transaksi di toko untuk ${activePlayer.id}.`,
+                          `Belum ada transaksi dengan Mercenary untuk ${buyerLabel}.`,
                       )
                     : Dom.el(
                           "div",
@@ -7567,6 +14376,7 @@ const Game = {
                       ),
             ]);
 
+            if (buyerSwitcher) scrollBody.append(buyerSwitcher);
             scrollBody.append(
                 walletBar,
                 shopTabs,
@@ -7576,9 +14386,15 @@ const Game = {
             if (preserveScroll) {
                 scrollBody.scrollTop = prevScroll;
             }
+            this.syncScrollFadeState(scrollBody, scrollBody);
         };
 
         rebuildShopBody(false);
+        this.bindIndependentScroll(scrollBody, {
+            axis: "y",
+            mirrored: this.isPlayerViewportMirrored(activePlayer),
+            fadeHost: scrollBody,
+        });
         modalBox.append(shopHeader, scrollBody, shopFooter);
         backdrop.appendChild(modalBox);
         activePlayer.shopBackdrop = backdrop;
@@ -7779,7 +14595,7 @@ const Game = {
         }
     },
 
-    canOccupy(maze, x, y) {
+    canOccupy(maze, x, y, fromX = null, fromY = null) {
         if (!maze || !maze.walkable) return false;
         const radius = 11;
         const tile = 42;
@@ -7794,12 +14610,51 @@ const Game = {
 
         if (left < 0 || right >= size || top < 0 || bottom >= size) return false;
 
-        return Boolean(
-            walkable[top * size + left] &&
-            walkable[top * size + right] &&
-            walkable[bottom * size + left] &&
-            walkable[bottom * size + right],
-        );
+        if (
+            !(
+                walkable[top * size + left] &&
+                walkable[top * size + right] &&
+                walkable[bottom * size + left] &&
+                walkable[bottom * size + right]
+            )
+        ) {
+            return false;
+        }
+
+        if (maze.elevation) {
+            const elev = maze.elevation;
+            const tiles = maze.tiles;
+            const centerTx = Math.max(0, Math.min(size - 1, Math.floor(x / tile)));
+            const centerTy = Math.max(0, Math.min(size - 1, Math.floor(y / tile)));
+            const centerIdx = centerTy * size + centerTx;
+            const centerElev = Number(elev[centerIdx]) || 0;
+            const isRamp = idx => Boolean(tiles && tiles[idx] && tiles[idx].type === "ramp");
+            const centerIsRamp = isRamp(centerIdx);
+            const fromTx = fromX !== null ? Math.max(0, Math.min(size - 1, Math.floor(fromX / tile))) : centerTx;
+            const fromTy = fromY !== null ? Math.max(0, Math.min(size - 1, Math.floor(fromY / tile))) : centerTy;
+            const fromIdx = fromTy * size + fromTx;
+            const fromIsRamp = fromX !== null && fromY !== null ? isRamp(fromIdx) : false;
+
+            const tl = top * size + left;
+            const tr = top * size + right;
+            const bl = bottom * size + left;
+            const br = bottom * size + right;
+            if (!(centerIsRamp || fromIsRamp || isRamp(tl) || isRamp(tr) || isRamp(bl) || isRamp(br))) {
+                const eTL = Number(elev[tl]) || 0;
+                const eTR = Number(elev[tr]) || 0;
+                const eBL = Number(elev[bl]) || 0;
+                const eBR = Number(elev[br]) || 0;
+                if (eTL !== centerElev || eTR !== centerElev || eBL !== centerElev || eBR !== centerElev) {
+                    return false;
+                }
+            }
+            if (fromX !== null && fromY !== null) {
+                if (!this.canStepBetweenTiles(maze, fromTx, fromTy, centerTx, centerTy)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     },
 
     collectItems(player) {
@@ -7846,23 +14701,34 @@ const Game = {
                     this.applyItemEffect(player, drop.itemId);
                     this.updateStats();
                 } else {
-                    const bag = this.coopMode ? this.sharedBag : player.bag;
+                    const bag = this.getTargetBagForItem(player, drop.itemId);
                     if (bag) {
-                        const totalBagItems = Object.entries(bag)
-                            .filter(([k]) => k !== "buah-apel")
-                            .reduce((sum, [, count]) => sum + count, 0);
-                        if (totalBagItems >= this.getBagCapacity(player)) {
+                        if (!this.hasBagSpaceForItem(player, drop.itemId)) {
                             const now = performance.now();
                             if (now - (player.lastFullBagNoticeAt || 0) >= 1800) {
                                 player.lastFullBagNoticeAt = now;
-                                this.showPlayerNotice(player, `Tas penuh! ${spec.name} tetap di arena.`);
+                                const bagKindLabel = this.isSplitCoopEndless()
+                                    ? this.isTeamCoopItem(drop.itemId)
+                                        ? "Tas Tim penuh!"
+                                        : `Tas Pribadi ${player.id} penuh!`
+                                    : "Tas penuh!";
+                                this.showPlayerNotice(player, `${bagKindLabel} ${spec.name} tetap di arena.`);
                             }
                         } else {
                             dropsList.splice(dropIndex, 1);
                             bag[drop.itemId] = (bag[drop.itemId] || 0) + 1;
                             AudioManager.playBuffApply();
-                            this.showPlayerNotice(player, `Dapat ${spec.name}!`);
+                            if (this.isSplitCoopEndless() && this.isTeamCoopItem(drop.itemId)) {
+                                this.showPlayerNotice(player, `Dapat Item Tim: ${spec.name} (tas P1 & P2)!`);
+                                const other = this.Players[player.id === "P1" ? "P2" : "P1"];
+                                if (other && !other.isCpu) {
+                                    this.showPlayerNotice(other, `${player.id} mengambil Item Tim: ${spec.name}!`);
+                                }
+                            } else {
+                                this.showPlayerNotice(player, `Dapat ${spec.name}!`);
+                            }
                             this.updateStats();
+                            this.refreshOpenBagOverlays();
                             this.saveCurrentEndlessSession();
                         }
                     }
@@ -7874,7 +14740,9 @@ const Game = {
     eatFruit(owner) {
         const player = this.Players[owner];
         if (!player || !this.isPlaying || player.depleted || player.isDowned || player.isShopOpen) return;
-        if (player.fruit <= 0) {
+        const bag = this.getTargetBagForItem(player, "buah-apel");
+        const bagAppleCount = (bag && bag["buah-apel"]) || 0;
+        if (player.fruit <= 0 && bagAppleCount <= 0) {
             this.showPlayerNotice(player, "Apel habis! Ayo cari apel di labirin.");
             return;
         }
@@ -7882,7 +14750,11 @@ const Game = {
             this.showPlayerNotice(player, "Energi dan HP masih penuh!");
             return;
         }
-        player.fruit -= 1;
+        if (player.fruit > 0) {
+            player.fruit -= 1;
+        } else if (bag && (bag["buah-apel"] || 0) > 0) {
+            bag["buah-apel"] -= 1;
+        }
         player.applesEatenCount = (player.applesEatenCount || 0) + 1;
         const energyBefore = player.energy;
         const hpBefore = player.hp || 100;
@@ -7998,31 +14870,47 @@ const Game = {
                     continue;
                 }
 
+                if (typeof GameData !== "undefined" && typeof GameData.drawGeologyTile === "function") {
+                    GameData.drawGeologyTile(
+                        context,
+                        worldX,
+                        worldY,
+                        tile,
+                        maze.geology ? maze.geology[index] : 0,
+                        maze.theme,
+                        random,
+                    );
+                }
+
                 // Bridge Tile (Category h)
                 if (tileSpec && tileSpec.type === "bridge") {
-                    context.fillStyle = maze.theme.water || "#1d4ed8";
-                    context.fillRect(worldX, worldY, tile + 1, tile + 1);
-                    context.fillStyle = maze.theme.bridgeWood || "#78350f";
-                    const isV =
-                        tileSpec.kind.includes("v") || tileSpec.kind.includes("n") || tileSpec.kind.includes("s");
-                    if (isV) {
-                        context.fillRect(worldX + 7, worldY, tile - 14, tile);
-                        context.fillStyle = maze.theme.bridgeRailing || "#a16207";
-                        context.fillRect(worldX + 5, worldY, 3, tile);
-                        context.fillRect(worldX + tile - 8, worldY, 3, tile);
-                        context.fillStyle = "rgba(0,0,0,0.35)";
-                        context.fillRect(worldX + 7, worldY + 10, tile - 14, 1.5);
-                        context.fillRect(worldX + 7, worldY + 22, tile - 14, 1.5);
-                        context.fillRect(worldX + 7, worldY + 34, tile - 14, 1.5);
+                    if (typeof GameData !== "undefined" && typeof GameData.drawBridgeTile === "function") {
+                        GameData.drawBridgeTile(context, worldX, worldY, tile, tileSpec, maze.theme);
                     } else {
-                        context.fillRect(worldX, worldY + 7, tile, tile - 14);
-                        context.fillStyle = maze.theme.bridgeRailing || "#a16207";
-                        context.fillRect(worldX, worldY + 5, tile, 3);
-                        context.fillRect(worldX, worldY + tile - 8, tile, 3);
-                        context.fillStyle = "rgba(0,0,0,0.35)";
-                        context.fillRect(worldX + 10, worldY + 7, 1.5, tile - 14);
-                        context.fillRect(worldX + 22, worldY + 7, 1.5, tile - 14);
-                        context.fillRect(worldX + 34, worldY + 7, 1.5, tile - 14);
+                        context.fillStyle = maze.theme.water || "#1d4ed8";
+                        context.fillRect(worldX, worldY, tile + 1, tile + 1);
+                        context.fillStyle = maze.theme.bridgeWood || "#78350f";
+                        const isV =
+                            tileSpec.kind.includes("v") || tileSpec.kind.includes("n") || tileSpec.kind.includes("s");
+                        if (isV) {
+                            context.fillRect(worldX + 7, worldY, tile - 14, tile);
+                            context.fillStyle = maze.theme.bridgeRailing || "#a16207";
+                            context.fillRect(worldX + 5, worldY, 3, tile);
+                            context.fillRect(worldX + tile - 8, worldY, 3, tile);
+                            context.fillStyle = "rgba(0,0,0,0.35)";
+                            context.fillRect(worldX + 7, worldY + 10, tile - 14, 1.5);
+                            context.fillRect(worldX + 7, worldY + 22, tile - 14, 1.5);
+                            context.fillRect(worldX + 7, worldY + 34, tile - 14, 1.5);
+                        } else {
+                            context.fillRect(worldX, worldY + 7, tile, tile - 14);
+                            context.fillStyle = maze.theme.bridgeRailing || "#a16207";
+                            context.fillRect(worldX, worldY + 5, tile, 3);
+                            context.fillRect(worldX, worldY + tile - 8, tile, 3);
+                            context.fillStyle = "rgba(0,0,0,0.35)";
+                            context.fillRect(worldX + 10, worldY + 7, 1.5, tile - 14);
+                            context.fillRect(worldX + 22, worldY + 7, 1.5, tile - 14);
+                            context.fillRect(worldX + 34, worldY + 7, 1.5, tile - 14);
+                        }
                     }
                 }
                 // River & Branch Tiles (Categories f, g)
@@ -8053,10 +14941,12 @@ const Game = {
                     if (isWalkableAt(x, y - 1)) context.fillRect(worldX, worldY, tile, 2.5);
                     if (isWalkableAt(x, y + 1)) context.fillRect(worldX, worldY + tile - 2.5, tile, 2.5);
                 }
-                // Walkable Ground Tile (Categories a, b, c, d, e)
-                else if (maze.walkable[index]) {
-                    context.fillStyle = maze.theme.ground;
-                    context.fillRect(worldX, worldY, tile + 1, tile + 1);
+                // Walkable Ground & Barrier Object Tiles (Categories a, b, c, d, e)
+                else if (maze.walkable[index] || (tileSpec && tileSpec.object)) {
+                    if (!tileSpec || tileSpec.geology !== 1) {
+                        context.fillStyle = maze.theme.ground;
+                        context.fillRect(worldX, worldY, tile + 1, tile + 1);
+                    }
                     if (random % 5 === 0) {
                         context.fillStyle = "rgba(215,194,133,.18)";
                         context.beginPath();
@@ -8070,6 +14960,9 @@ const Game = {
                             Math.PI * 2,
                         );
                         context.fill();
+                    }
+                    if (typeof GameData !== "undefined" && typeof GameData.drawElevationOverlay === "function") {
+                        GameData.drawElevationOverlay(context, worldX, worldY, tile, maze, x, y, tileSpec);
                     }
                     // Natural Objects (Category e)
                     if (tileSpec && tileSpec.object) {
@@ -8132,17 +15025,6 @@ const Game = {
                         }
                     }
                 }
-                // Forest Wall Block
-                else {
-                    context.fillStyle = maze.theme.wall;
-                    context.beginPath();
-                    context.arc(worldX + 21, worldY + 21, 21, 0, Math.PI * 2);
-                    context.fill();
-                    context.fillStyle = "rgba(10,31,21,.24)";
-                    context.beginPath();
-                    context.arc(worldX + 22, worldY + 25, 16, 0, Math.PI * 2);
-                    context.fill();
-                }
             }
         }
         context.lineCap = "round";
@@ -8150,9 +15032,8 @@ const Game = {
         context.strokeStyle = maze.theme.trim;
         context.beginPath();
         const isWallBorder = nIdx => {
-            if (maze.walkable[nIdx]) return false;
             const nTile = maze.tiles ? maze.tiles[nIdx] : null;
-            return !nTile || (nTile.type !== "river" && nTile.type !== "river-branch" && nTile.type !== "bridge");
+            return Boolean(nTile && !nTile.outside && !nTile.object && nTile.type === "forest");
         };
         for (let y = startY; y < endY; y += 1) {
             for (let x = startX; x < endX; x += 1) {
@@ -8160,19 +15041,19 @@ const Game = {
                 if (!maze.walkable[index]) continue;
                 const px = x * tile;
                 const py = y * tile;
-                if (x === 0 || isWallBorder(index - 1)) {
+                if (x > 0 && isWallBorder(index - 1)) {
                     context.moveTo(px, py + 4);
                     context.lineTo(px, py + tile - 4);
                 }
-                if (x === size - 1 || isWallBorder(index + 1)) {
+                if (x < size - 1 && isWallBorder(index + 1)) {
                     context.moveTo(px + tile, py + 4);
                     context.lineTo(px + tile, py + tile - 4);
                 }
-                if (y === 0 || isWallBorder(index - size)) {
+                if (y > 0 && isWallBorder(index - size)) {
                     context.moveTo(px + 4, py);
                     context.lineTo(px + tile - 4, py);
                 }
-                if (y === size - 1 || isWallBorder(index + size)) {
+                if (y < size - 1 && isWallBorder(index + size)) {
                     context.moveTo(px + 4, py + tile);
                     context.lineTo(px + tile - 4, py + tile);
                 }
@@ -8368,13 +15249,39 @@ const Game = {
               ? "rgba(239,68,68,.32)"
               : "rgba(243,185,76,.28)";
         context.fill();
+        if (open && this.coopMode) {
+            const playersList = Object.values(this.Players || {}).filter(Boolean);
+            const inPortalCount = playersList.filter(p => this.isPlayerAtPortal(p, 26)).length;
+            if (playersList.length >= 2 && inPortalCount > 0 && inPortalCount < playersList.length) {
+                context.font = "900 10px sans-serif";
+                context.textAlign = "center";
+                context.fillStyle = "#fde047";
+                context.strokeStyle = "#062118";
+                context.lineWidth = 3;
+                const badgeText = `${inPortalCount}/${playersList.length}`;
+                context.strokeText(badgeText, 0, -24);
+                context.fillText(badgeText, 0, -24);
+            }
+        }
         context.restore();
     },
 
-    checkPortal(player) {
+    isPlayerAtPortal(player, radius = 24) {
+        if (!player || !player.maze || !player.maze.goal || player.depleted || player.isDowned) return false;
+        if (player.enteredPortal) return true;
         const portalX = (player.maze.goal.x + 0.5) * 42;
         const portalY = (player.maze.goal.y + 0.5) * 42;
-        if (Math.hypot(player.x - portalX, player.y - portalY) > 20 || player.transitioning) return;
+        return Math.hypot(player.x - portalX, player.y - portalY) <= radius;
+    },
+
+    checkPortal(player) {
+        if (!player || !player.maze || !player.maze.goal || player.transitioning) return;
+        const portalX = (player.maze.goal.x + 0.5) * 42;
+        const portalY = (player.maze.goal.y + 0.5) * 42;
+        if (!player.enteredPortal && Math.hypot(player.x - portalX, player.y - portalY) > 24) {
+            player._waitingInPortal = false;
+            return;
+        }
         const bossCleared = this.isBossDefeated(player);
         if (!bossCleared) {
             if (performance.now() - player.lastPortalNotice > 1600) {
@@ -8388,17 +15295,71 @@ const Game = {
         const hasEnoughCoins = this.coopMode
             ? stageCoins >= player.maze.coinsRequired
             : player.coins >= player.maze.coinsRequired;
-        if (hasEnoughCoins) {
-            this.advanceLevel(player);
-        } else if (performance.now() - player.lastPortalNotice > 1600) {
-            player.lastPortalNotice = performance.now();
-            const missing = Math.max(1, player.maze.coinsRequired - stageCoins);
-            this.showPlayerNotice(
-                player,
-                `Kurang ${missing} koin lagi untuk buka pintu!`,
-            );
-            AudioManager.playBump();
+        if (!hasEnoughCoins) {
+            if (performance.now() - player.lastPortalNotice > 1600) {
+                player.lastPortalNotice = performance.now();
+                const missing = Math.max(1, player.maze.coinsRequired - stageCoins);
+                this.showPlayerNotice(
+                    player,
+                    `Kurang ${missing} koin lagi untuk buka pintu!`,
+                );
+                AudioManager.playBump();
+            }
+            return;
         }
+        const isBotOrAuto = Boolean(
+            player.isCpu || (this.endlessAutoUnlocked && player.autoStrategy && player.autoStrategy !== "manual"),
+        );
+        if (isBotOrAuto) {
+            if (!this.canAutoEnterPortal(player)) {
+                return;
+            }
+            if (this.endlessAutoUnlocked && this.getPlayerAutoLooting(player)) {
+                const otherP = this.Players[player.id === "P1" ? "P2" : "P1"] || null;
+                if (this.pickLootingTargetTile(player, this.getWorldItems(player), otherP)) {
+                    return;
+                }
+            }
+        }
+        if (this.coopMode) {
+            const allPlayers = Object.values(this.Players || {}).filter(Boolean);
+            const allInPortal = allPlayers.every(p => this.isPlayerAtPortal(p, 26));
+            if (!allInPortal) {
+                if (!player.enteredPortal) {
+                    player.enteredPortal = true;
+                    player._waitingInPortal = true;
+                    player.x = portalX;
+                    player.y = portalY;
+                    player.keys.clear();
+                    player.input = { x: 0, y: 0 };
+                    player.touchMovePointerId = null;
+                    player.lastTouchPos = null;
+                    player.isMoving = false;
+                    player.isAttacking = false;
+                    const knob = player.dock?.querySelector(".analog-stick-knob");
+                    if (knob) knob.style.transform = "";
+                    this.closeBagOverlay(player);
+                    this.closeStatusOverlay(player);
+                    this.closeEndlessShop(player);
+                    this.syncPlayerPortalVisibility(player);
+                    AudioManager.playHintAlert();
+                }
+                const partner = allPlayers.find(p => p !== player);
+                const noticeHost = player.isCpu && partner && !partner.isCpu ? partner : player;
+                if (performance.now() - (noticeHost.lastPortalWaitNoticeAt || 0) > 1600) {
+                    noticeHost.lastPortalWaitNoticeAt = performance.now();
+                    const partnerLabel = partner && partner.isCpu ? "Partner AI" : partner ? partner.id : "rekan";
+                    this.showPlayerNotice(
+                        noticeHost,
+                        player.isCpu
+                            ? `${player.id} AI sudah masuk portal & menunggu! Ayo masuk ke portal.`
+                            : `Masuk portal! Menunggu ${partnerLabel} masuk portal!`,
+                    );
+                }
+                return;
+            }
+        }
+        this.advanceLevel(player);
     },
 
     showPlayerNotice(player, message) {
@@ -8412,6 +15373,8 @@ const Game = {
         if (this.coopMode) {
             Object.values(this.Players).forEach(p => {
                 p.transitioning = true;
+                p.enteredPortal = true;
+                p._waitingInPortal = false;
                 p.keys.clear();
                 p.input = { x: 0, y: 0 };
                 p.touchMovePointerId = null;
@@ -8423,6 +15386,7 @@ const Game = {
                 this.closeBagOverlay(p);
                 this.closeStatusOverlay(p);
                 this.closeEndlessShop(p);
+                this.syncPlayerPortalVisibility(p);
                 if (p.retryOverlay) {
                     p.retryOverlay.remove();
                     p.retryOverlay = null;
@@ -8431,6 +15395,7 @@ const Game = {
             });
         } else {
             player.transitioning = true;
+            player.enteredPortal = true;
             player.keys.clear();
             player.input = { x: 0, y: 0 };
             player.touchMovePointerId = null;
@@ -8442,94 +15407,123 @@ const Game = {
             this.closeBagOverlay(player);
             this.closeStatusOverlay(player);
             this.closeEndlessShop(player);
+            this.syncPlayerPortalVisibility(player);
             if (player.viewport) player.viewport.classList.add("level-transition");
         }
         AudioManager.playVictoryFanfare();
         await new Promise(resolve => window.setTimeout(resolve, 360));
         if (!this.isPlaying || this.sessionToken !== token) return;
 
-        // Award Stage Coins to each player's independent In-Session Shop Wallet & persistent totals
-        if (this.coopMode) {
-            let totalAwardedCoins = 0;
-            Object.values(this.Players).forEach(p => {
-                const earned = p.coins || 0;
-                p.sessionCoins = (p.sessionCoins || 0) + earned;
-                totalAwardedCoins += earned;
-            });
-            if (window.App && App.progress) {
-                App.progress.coins = (App.progress.coins || 0) + totalAwardedCoins;
-                App.saveProgress();
-            }
-        } else {
-            const stageCoins = player.coins || 0;
-            player.sessionCoins = (player.sessionCoins || 0) + stageCoins;
-            if (window.App && App.progress) {
-                App.progress.coins = (App.progress.coins || 0) + stageCoins;
-                App.saveProgress();
-            }
-        }
-
-        if (this.gameMode === "stage_run" && player.level >= this.targetStages) {
-            this.finishStageRun(player);
-            return;
-        }
-
-        player.level += 1;
-        const mazeOpts = {
-            coopMode: this.coopMode,
-            gameMode: this.gameMode,
-            difficultyStars: this.difficultyStars,
-        };
-        const nextMaze = GameData.generateThemedMaze(
-            player.level,
-            Math.floor(Math.random() * 0xffffffff),
-            30,
-            mazeOpts,
-        );
-
-        if (this.coopMode) {
-            this.clearProjectiles();
-            this.skillTelegraphs = [];
-            this.releaseMazeCache(this.sharedMaze);
-            this.sharedMaze = nextMaze;
-            this.sharedItems = this.createWorldItemsFromMaze(this.sharedMaze);
-            this.spawnEnemiesForStage(player.level, this.sharedMaze, this.Players.P1);
-            Object.values(this.Players).forEach(p => {
-                p.level = player.level;
-                p.maze = nextMaze;
-                this.resetPlayerAtLevel(p, false);
-                if (p.partnerMarker) p.partnerMarker.dataset.visualKey = "";
-                if (p.viewport) p.viewport.classList.remove("level-transition");
-                p.transitioning = false;
-                if (p.canvas) {
-                    p.canvas.setAttribute("aria-label", `${p.maze.theme.name}, Level ${p.level}; kamera mengikuti ${p.id}`);
+        try {
+            // Award Stage Coins to each player's independent In-Session Shop Wallet & persistent totals
+            if (this.coopMode) {
+                let totalAwardedCoins = 0;
+                Object.values(this.Players).forEach(p => {
+                    const earned = p.coins || 0;
+                    p.sessionCoins = (p.sessionCoins || 0) + earned;
+                    totalAwardedCoins += earned;
+                });
+                if (window.App && App.progress) {
+                    App.progress.coins = (App.progress.coins || 0) + totalAwardedCoins;
+                    App.saveProgress();
                 }
+            } else {
+                const stageCoins = player.coins || 0;
+                player.sessionCoins = (player.sessionCoins || 0) + stageCoins;
+                if (window.App && App.progress) {
+                    App.progress.coins = (App.progress.coins || 0) + stageCoins;
+                    App.saveProgress();
+                }
+            }
+
+            if (this.gameMode === "stage_run" && player.level >= this.targetStages) {
+                this.finishStageRun(player);
+                return;
+            }
+
+            player.level += 1;
+            const mazeOpts = {
+                coopMode: this.coopMode,
+                gameMode: this.gameMode,
+                difficultyStars: this.difficultyStars,
+                disableSavePortal: this.isSplitViewportMode(),
+            };
+            const nextMaze = GameData.generateThemedMaze(
+                player.level,
+                Math.floor(Math.random() * 0xffffffff),
+                GameData.getStageGridSize(player.level),
+                mazeOpts,
+            );
+
+            if (this.coopMode) {
+                this.clearProjectiles();
+                this.skillTelegraphs = [];
+                this.releaseMazeCache(this.sharedMaze);
+                this.sharedMaze = nextMaze;
+                this.sharedItems = this.createWorldItemsFromMaze(this.sharedMaze);
+                this.spawnEnemiesForStage(player.level, this.sharedMaze, this.Players.P1);
+                Object.values(this.Players).forEach(p => {
+                    p.level = player.level;
+                    p.maze = nextMaze;
+                    this.resetPlayerAtLevel(p, false);
+                    if (p.partnerMarker) p.partnerMarker.dataset.visualKey = "";
+                    if (p.viewport) p.viewport.classList.remove("level-transition");
+                    p.transitioning = false;
+                    p.enteredPortal = false;
+                    this.syncPlayerPortalVisibility(p);
+                    if (p.canvas) {
+                        p.canvas.setAttribute("aria-label", `${p.maze.theme.name}, Level ${p.level}; kamera mengikuti ${p.id}`);
+                    }
+                });
+            } else {
+                this.clearProjectiles(player);
+                this.skillTelegraphs = [];
+                this.releaseMazeCache(player.maze);
+                player.maze = nextMaze;
+                this.spawnEnemiesForStage(player.level, player.maze, player);
+                this.resetPlayerAtLevel(player, false);
+                if (player.viewport) player.viewport.classList.remove("level-transition");
+                player.transitioning = false;
+                player.enteredPortal = false;
+                this.syncPlayerPortalVisibility(player);
+                if (player.canvas) {
+                    player.canvas.setAttribute(
+                        "aria-label",
+                        `${player.maze.theme.name}, Level ${player.level}; kamera mengikuti ${player.id}`,
+                    );
+                }
+            }
+            this.invalidateViewportRects();
+            this.updateStats();
+            if (this.gameMode === "endless") {
+                if (this._endlessSaveTimer) {
+                    window.clearTimeout(this._endlessSaveTimer);
+                    this._endlessSaveTimer = null;
+                }
+                this._endlessSavePending = false;
+                this.saveCurrentEndlessSession();
+                if (this.isSplitViewportMode()) {
+                    const miniSuffix = nextMaze && nextMaze.miniBossName ? ` • Mini Boss: ${nextMaze.miniBossName}!` : "";
+                    const msg = `Progres Stage ${player.level} tersimpan otomatis!${miniSuffix}`;
+                    if (this.coopMode) {
+                        Object.values(this.Players || {}).forEach(unit => {
+                            if (unit && !unit.isCpu) this.showPlayerNotice(unit, msg);
+                        });
+                    } else {
+                        this.showPlayerNotice(player, msg);
+                    }
+                }
+            }
+        } catch (err) {
+            console.error("Ksatria Kucing: gagal berpindah stage, memulihkan status pemain:", err);
+            const affected = this.coopMode ? Object.values(this.Players).filter(Boolean) : [player];
+            affected.forEach(p => {
+                p.transitioning = false;
+                p.enteredPortal = false;
+                p._waitingInPortal = false;
+                if (p.viewport) p.viewport.classList.remove("level-transition");
+                this.syncPlayerPortalVisibility(p);
             });
-        } else {
-            this.clearProjectiles(player);
-            this.skillTelegraphs = [];
-            this.releaseMazeCache(player.maze);
-            player.maze = nextMaze;
-            this.spawnEnemiesForStage(player.level, player.maze, player);
-            this.resetPlayerAtLevel(player, false);
-            if (player.viewport) player.viewport.classList.remove("level-transition");
-            player.transitioning = false;
-            if (player.canvas) {
-                player.canvas.setAttribute(
-                    "aria-label",
-                    `${player.maze.theme.name}, Level ${player.level}; kamera mengikuti ${player.id}`,
-                );
-            }
-        }
-        this.invalidateViewportRects();
-        this.updateStats();
-        if (this.gameMode === "endless") {
-            if (this._endlessSaveTimer) {
-                window.clearTimeout(this._endlessSaveTimer);
-                this._endlessSaveTimer = null;
-            }
-            this._endlessSavePending = false;
-            this.saveCurrentEndlessSession();
         }
     },
 
@@ -8563,15 +15557,23 @@ const Game = {
             player.items = this.createWorldItemsFromMaze(player.maze);
         }
         player.energy = retry ? player.maxEnergy : Math.min(player.maxEnergy, Math.max(1, player.energy));
-        player.hp = retry ? player.maxHp : Math.min(player.maxHp, Math.max(1, player.hp || 100));
+        player.hp = retry
+            ? player.maxHp
+            : player.isCpu && (player.isDowned || (player.hp || 0) <= 0)
+              ? Math.round(player.maxHp * 0.65)
+              : Math.min(player.maxHp, Math.max(1, player.hp || 100));
         player.keys.clear();
         player.input = { x: 0, y: 0 };
         player.touchMovePointerId = null;
         player.lastTouchPos = null;
         player.depleted = false;
         player.isDowned = false;
+        player.enteredPortal = false;
+        player._waitingInPortal = false;
+        player.transitioning = false;
         player.isAttacking = false;
         player.attackBlocked = false;
+        this.syncPlayerPortalVisibility(player);
         player.attackUntil = 0;
         player.slowAttackUntil = 0;
         player.poisonTimer = 0;
@@ -8652,6 +15654,8 @@ const Game = {
             }
             Dom.clear(p.retryOverlay);
 
+            const isSoloPartnerDefeat = Boolean(this.endlessSoloPartner && p.id === "P1");
+            const showFinalStatsBtn = allFainted || isSoloPartnerDefeat;
             const tiredTitle = allFainted
                 ? "Kedua Ksatria Pingsan!"
                 : this.gameMode === "endless"
@@ -8660,8 +15664,8 @@ const Game = {
 
             const subtitleText = this.coopMode
                 ? this.gameMode === "endless"
-                    ? allFainted
-                        ? "Kedua ksatria tumbang! Pilih Ulang Stage (-50% EXP) atau Lihat Statistik."
+                    ? showFinalStatsBtn
+                        ? "Ksatria tumbang! Pilih Ulang Stage (-50% EXP) atau Lihat Statistik."
                         : "Koin tim tetap utuh! Pilih Ulang Stage (-50% EXP) atau tunggu Bunga Kebangkitan dari rekan."
                     : allFainted
                       ? "Kedua pemain pingsan bersamaan! Pilih Ulang Stage (-50% EXP) atau Lihat Statistik."
@@ -8688,7 +15692,7 @@ const Game = {
                 actionRow.appendChild(retryBtn);
             }
 
-            if (allFainted) {
+            if (showFinalStatsBtn) {
                 const statsBtn = Dom.el(
                     "button",
                     {
@@ -8788,6 +15792,7 @@ const Game = {
             coopMode: this.coopMode,
             gameMode: this.gameMode,
             difficultyStars: this.difficultyStars,
+            disableSavePortal: this.isSplitViewportMode(),
         };
         if (this.coopMode) {
             // Keep team coins, sharedMaze, sharedItems, sharedBag, and sharedEnemies intact.
@@ -8818,7 +15823,10 @@ const Game = {
             player.lastTouchPos = null;
             player.depleted = false;
             player.isDowned = false;
+            player.enteredPortal = false;
+            player._waitingInPortal = false;
             player.transitioning = false;
+            this.syncPlayerPortalVisibility(player);
             player.isAttacking = false;
             player.attackBlocked = false;
             player.attackUntil = 0;
@@ -8862,7 +15870,12 @@ const Game = {
                 player.maze && player.maze.seed !== undefined
                     ? player.maze.seed
                     : Math.floor(Math.random() * 0xffffffff);
-            player.maze = GameData.generateThemedMaze(player.level, retrySeed, 30, mazeOpts);
+            player.maze = GameData.generateThemedMaze(
+                player.level,
+                retrySeed,
+                GameData.getStageGridSize(player.level),
+                mazeOpts,
+            );
             this.spawnEnemiesForStage(player.level, player.maze, player);
             this.resetPlayerAtLevel(player, true);
             if (player.canvas) {
@@ -8879,6 +15892,10 @@ const Game = {
     stopTimer() {
         this.sessionToken = (this.sessionToken || 0) + 1;
         this.isPlaying = false;
+        this.isCinematicPaused = false;
+        if (typeof document !== "undefined") {
+            document.querySelectorAll(".evo-cinematic-overlay").forEach(el => el.remove());
+        }
         if (this._rafId) {
             cancelAnimationFrame(this._rafId);
             this._rafId = null;

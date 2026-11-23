@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Tepi Tebing Bukit Utara 2.5D">
+  <defs>
+    <linearGradient id="aoNorth" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f172a" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="strataNorth" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#57534e"/>
+      <stop offset="55%" stop-color="#78716c"/>
+      <stop offset="100%" stop-color="#a8a29e"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="14" width="48" height="34" fill="#84cc16" opacity="0.22"/>
+  <rect x="0" y="0" width="48" height="6" fill="url(#aoNorth)"/>
+  <rect x="0" y="3" width="48" height="11" fill="url(#strataNorth)"/>
+  <path d="M9 3 L11 9 L8 13 M23 3 L25 8 L22 14 M37 4 L39 10 L36 13" stroke="#292524" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <rect x="0" y="12" width="48" height="3" fill="#bef264" opacity="0.82"/>
+  <rect x="0" y="14" width="48" height="1.5" fill="#ecfccb" opacity="0.75"/>
+</svg>

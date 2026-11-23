@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Ksatria Kucing mage_staff Tier 2 - mengayunkan-pedang left Frame 4">
+  <ellipse cx="32" cy="59" rx="18" ry="4.5" fill="rgba(0,0,0,0.38)"/>
+  <ellipse cx="32" cy="58" rx="20" ry="5.5" fill="rgba(56, 189, 248, 0.28)" stroke="#38bdf8" stroke-width="1.2"/>
+  <g transform="translate(64, 0) scale(-1, 1)"><g transform="translate(0, 0)">
+    <path d="M20 44 C10 44 8 28 15 22 C18 28 17 38 24 48 Z" fill="#f59e0b" stroke="#fef08a" stroke-width="1.8"/>
+    <g transform="translate(0, 0)"><rect x="23" y="49" width="8" height="9" rx="2.5" fill="#1e293b" stroke="#a78bfa" stroke-width="1"/></g>
+    <g transform="translate(0, 0)"><rect x="33" y="49" width="8" height="9" rx="2.5" fill="#1e293b" stroke="#a78bfa" stroke-width="1"/></g>
+    <rect x="22" y="31" width="20" height="15" rx="4" fill="#6366f1" stroke="#a78bfa" stroke-width="1.8"/>
+    <path d="M22 31 L14 47 L32 43 Z" fill="#4338ca" stroke="#a78bfa" stroke-width="1.4"/>
+    <path d="M24 23 L30 10 L38 18 L46 22 C52 26 50 36 42 39 C34 40 26 36 24 23 Z" fill="#f59e0b" stroke="#fef08a" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M23 21 L43 21 L41 15 L25 15 Z" fill="#3730a3" stroke="#a78bfa" stroke-width="1.5"/>
+    <polygon points="33,14 36,18 33,22 30,18" fill="#38bdf8" stroke="#ffffff" stroke-width="1"/>
+    <circle cx="41" cy="28" r="3" fill="#0f172a"/><circle cx="42" cy="27" r="1.2" fill="#ffffff"/>
+  <g transform="rotate(3.6, 45, 42)">
+    <line x1="45" y1="19" x2="51" y2="55" stroke="#78350f" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="45" cy="18" r="6.2" fill="#38bdf8" stroke="#fef08a" stroke-width="1.6"/>
+    <polygon points="45,11 47,16 52,18 47,20 45,25 43,20 38,18 43,16" fill="#fef08a"/>
+  </g><path d="M20 33 Q24 28 31 32 L29 37 L22 36 Z" fill="#818cf8" stroke="#fde047" stroke-width="1.2"/><polygon points="25,15 27,8 31,12 35,5 38,12 41,9 42,15" fill="#fde047" stroke="#fef9c3" stroke-width="1"/>
+  </g></g>
+</svg>
