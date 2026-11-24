@@ -8,7 +8,7 @@ const App = {
     _teacherToolsUnlocked: false,
     progress: {
         schemaVersion: 4,
-        appVersion: "2.34.1",
+        appVersion: "2.35.0",
         coins: 5,
         unlockedLevels: 1,
         highestQuizScore: 0,
@@ -2373,7 +2373,7 @@ const App = {
                 target &&
                     target.closest &&
                     target.closest(
-                        ".modal-body, #modal-body, .endless-shop-scroll-body, .endless-shop-history-list, .bag-modal-body, .bag-popup-body, .player-status-body, .status-rpg-body, .strategic-tactics-popover, .glossary-cards-grid, .glossary-detail-panel, .worksheet-scroll-container, .save-slot-list, .presentation-workspace, .quiz-workspace, [data-independent-scroll]",
+                        ".modal-body, #modal-body, .endless-shop-scroll-body, .endless-shop-history-list, .bag-modal-body, .bag-popup-body, .player-status-body, .status-rpg-body, .strategic-tactics-popover, .strategy-wheel-scroll-body, .glossary-cards-grid, .glossary-detail-panel, .worksheet-scroll-container, .save-slot-list, .presentation-workspace, .quiz-workspace, [data-independent-scroll]",
                     ),
             );
         const isUiInteractiveTarget = target =>
@@ -2381,7 +2381,7 @@ const App = {
                 target &&
                     target.closest &&
                     target.closest(
-                        ".app-header, #btn-header-home, #btn-fullscreen-global, #header-general-timer, .modal-overlay, .bag-overlay-backdrop, .status-overlay-backdrop, .endless-shop-backdrop, .bag-custom-modal, .player-status-panel, .status-rpg-card, .endless-shop-modal, .strategic-tactics-wrap, .strategic-tactics-popover, .control-dock, .player-retry-overlay, .merchant-interact-btn, .save-portal-interact-btn, .pov-switch-floating-btn, .viewport-interact-stack, .player-stat-set, button",
+                        ".app-header, #btn-header-home, #btn-fullscreen-global, #header-general-timer, .modal-overlay, .bag-overlay-backdrop, .status-overlay-backdrop, .endless-shop-backdrop, .bag-custom-modal, .player-status-panel, .status-rpg-card, .endless-shop-modal, .strategic-tactics-wrap, .strategic-tactics-popover, .strategy-wheel-wrap, .strategy-wheel-trigger, .strategy-wheel-backdrop, .strategy-wheel-popover, .strategy-wheel-scroll-body, .control-dock, .player-retry-overlay, .merchant-interact-btn, .save-portal-interact-btn, .pov-switch-floating-btn, .viewport-interact-stack, .player-stat-set, button",
                     ),
             );
         const touchHitsProtectedUi = event => {

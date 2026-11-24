@@ -192,10 +192,17 @@ class PlayerState {
         this.cpuCurrentTarget = null;
         this.autoStrategy = "manual";
         this.autoLooting = false;
+        this.strategicObjective = "fokus";
+        this.partnerObjective = "fokus";
         this.strategicTactic = "hit_and_run";
         this.partnerManualStrategy = "strategic";
         this.partnerManualTactic = "guard_escort";
         this.strategicPopoverOpen = false;
+        this._botUnreachableTargets = new Map();
+        this._botUnstickStrikes = 0;
+        this._botMacroAnchorX = null;
+        this._botMacroAnchorY = null;
+        this._botMacroStallTime = 0;
         this._refreshBagOverlay = null;
         this.strategicItemPrefs = {
             enabled: true,
@@ -506,14 +513,22 @@ const Game = {
             element.addEventListener("pointerdown", event => {
                 if ((event.button !== undefined && event.button !== 0) || element.disabled) return;
                 const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
-                state.scrollStarts.set(pid, { x: event.clientX, y: event.clientY });
+                state.scrollStarts.set(pid, { x: event.clientX, y: event.clientY, scrolled: false });
+            });
+            element.addEventListener("pointermove", event => {
+                const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
+                const start = state.scrollStarts.get(pid);
+                if (!start || start.scrolled) return;
+                if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+                    start.scrolled = true;
+                }
             });
             element.addEventListener("pointerup", event => {
                 const pid = event.pointerId !== undefined ? event.pointerId : "mouse";
                 const start = state.scrollStarts.get(pid);
                 state.scrollStarts.delete(pid);
-                if (!start || element.disabled) return;
-                if (Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 14) {
+                if (!start || start.scrolled || element.disabled) return;
+                if (Math.hypot(event.clientX - start.x, event.clientY - start.y) <= 10) {
                     if (stopPropagation) event.stopPropagation();
                     invokeOnce(event);
                 }
@@ -584,6 +599,7 @@ const Game = {
         const host = fadeHost || container;
         container.classList.add("ui-scroll-hidden");
         container.dataset.independentScroll = axis;
+        container.dataset.mirroredScroll = mirrored ? "1" : "0";
         if (axis === "y" || axis === "both") host.classList.add("ui-scroll-fade-y");
         if (axis === "x" || axis === "both") host.classList.add("ui-scroll-fade-x");
 
@@ -628,9 +644,24 @@ const Game = {
         };
         container.addEventListener("scroll", sync, { passive: true });
         container.addEventListener("wheel", () => requestAnimationFrame(sync), { passive: true });
+        // Native momentum scroll on non-mirrored mobile containers: isolate propagation without blocking native scroll
+        container.addEventListener(
+            "touchstart",
+            event => {
+                if (!container._independentScrollMirrored) event.stopPropagation();
+            },
+            { passive: true },
+        );
+        container.addEventListener(
+            "touchmove",
+            event => {
+                if (!container._independentScrollMirrored) event.stopPropagation();
+            },
+            { passive: true },
+        );
         container.addEventListener("pointerdown", event => {
-            // Only engage custom touch/pen drag-scroll; desktop mouse clicks buttons & scrolls via wheel natively
-            if (event.pointerType === "mouse") return;
+            // Only engage custom touch/pen drag-scroll on upside-down 180° mirrored 2P viewports; desktop & normal mobile use native momentum scroll
+            if (event.pointerType === "mouse" || !container._independentScrollMirrored) return;
             if (
                 event.target &&
                 event.target.closest &&
@@ -653,7 +684,7 @@ const Game = {
             window.addEventListener("blur", onWindowBlur);
         });
         container.addEventListener("pointermove", event => {
-            if (!activeDrag || event.pointerType === "mouse") return;
+            if (!activeDrag || event.pointerType === "mouse" || !container._independentScrollMirrored) return;
             const pid = event.pointerId !== undefined ? event.pointerId : "touch";
             if (activeDrag.id !== pid) return;
             if ((event.buttons || 0) === 0 && event.pointerType === "mouse") {
@@ -1219,7 +1250,7 @@ const Game = {
                         startedAt: now - Math.max(0, durMs - remMs),
                         expiresAt: now + remMs,
                         durationMs: Math.max(durMs, remMs),
-                        kind: "buff",
+                        kind: k === "regen" ? "heal" : "buff",
                     };
                 }
             });
@@ -1231,9 +1262,15 @@ const Game = {
         player.skillReadyAt = saved.skillRemainingMs > 0 ? performance.now() + saved.skillRemainingMs : 0;
         player.skill2ReadyAt = saved.skill2RemainingMs > 0 ? performance.now() + saved.skill2RemainingMs : 0;
         player.strategicTactic = saved.strategicTactic || "hit_and_run";
-        player.partnerManualStrategy = ["strategic", "sapu_bersih", "fokus"].includes(saved.partnerManualStrategy)
-            ? saved.partnerManualStrategy
-            : "strategic";
+        player.strategicObjective = ["fokus", "sapu_bersih"].includes(saved.strategicObjective)
+            ? saved.strategicObjective
+            : ["fokus", "sapu_bersih"].includes(saved.partnerManualStrategy)
+              ? saved.partnerManualStrategy
+              : "fokus";
+        player.partnerObjective = ["fokus", "sapu_bersih"].includes(saved.partnerObjective)
+            ? saved.partnerObjective
+            : player.strategicObjective;
+        player.partnerManualStrategy = "strategic";
         player.partnerManualTactic = saved.partnerManualTactic || "guard_escort";
         player.strategicItemPrefs = {
             enabled: true,
@@ -1470,6 +1507,8 @@ const Game = {
                 skillRemainingMs: Math.max(0, Math.round((p.skillReadyAt || 0) - now)),
                 skill2RemainingMs: Math.max(0, Math.round((p.skill2ReadyAt || 0) - now)),
                 strategicTactic: p.strategicTactic || "hit_and_run",
+                strategicObjective: p.strategicObjective || "fokus",
+                partnerObjective: p.partnerObjective || p.strategicObjective || "fokus",
                 partnerManualStrategy: p.partnerManualStrategy || "strategic",
                 partnerManualTactic: p.partnerManualTactic || "guard_escort",
                 strategicItemPrefs: structuredClone(
@@ -1714,6 +1753,8 @@ const Game = {
         if (this.gameMode === "endless" && this.Players.P2 && this.Players.P2.isCpu) {
             this.syncPartnerAiLevelWithPlayer();
         }
+        if (this.Players.P1) this.sanitizeWorldItemsOnLand(this.Players.P1);
+        if (!this.coopMode && this.Players.P2) this.sanitizeWorldItemsOnLand(this.Players.P2);
     },
 
     syncViewportLayout() {
@@ -2660,32 +2701,177 @@ const Game = {
             player.merchantButton = merchantBtn;
             player.savePortalButton = savePortalBtn;
 
-            // Floating Partner / Team Tactics & Auto-Item Selector
+            // Unified Strategy Wheel Button + Radial Pop-Up (Strategic / Manual / Looting + Objective + Tactics + Auto-Item)
             const tacticsCatalog =
                 typeof GameData !== "undefined" && Array.isArray(GameData.STRATEGIC_TACTICS)
                     ? GameData.STRATEGIC_TACTICS
                     : [];
             const activeTacticSpec =
-                tacticsCatalog.find(t => t.id === (player.partnerManualTactic || "guard_escort")) || tacticsCatalog[0];
+                tacticsCatalog.find(t => t.id === (player.strategicTactic || player.partnerManualTactic || "hit_and_run")) ||
+                tacticsCatalog[0];
             const tacticsBtn = Dom.el(
                 "button",
                 {
                     type: "button",
-                    className: "strategic-tactics-floating-btn",
+                    className: "strategy-wheel-trigger strategic-tactics-floating-btn",
                     dataset: { owner: player.id },
                     "aria-haspopup": "true",
                     "aria-expanded": "false",
-                    "aria-label": `Pilih Strategi Partner & Taktik Tim ${player.id}`,
+                    "aria-label": `Buka Roda Strategi & Taktik ${player.id}`,
                 },
                 [
-                    Sprites.icon(activeTacticSpec ? activeTacticSpec.icon : "shield", 15, "#e0f2fe"),
+                    Dom.el("span", { className: "strategy-wheel-trigger-emblem", "aria-hidden": "true" }, [
+                        Sprites.icon(activeTacticSpec ? activeTacticSpec.icon : "bolt", 18, "#fde047"),
+                    ]),
                     Dom.el(
                         "span",
                         { className: "strategic-tactics-btn-label" },
-                        `Partner: ${activeTacticSpec ? activeTacticSpec.shortName : "Guard"}`,
+                        "Strategi",
                     ),
+                    Dom.el("span", { className: "strategy-wheel-looting-dot", "aria-hidden": "true" }),
                 ],
             );
+
+            const closeWheel = () => {
+                if (!player.strategicPopoverOpen) return;
+                player.strategicPopoverOpen = false;
+                this.syncStrategicTacticUI(player);
+            };
+
+            const wheelBackdrop = Dom.el("div", {
+                className: "strategy-wheel-backdrop",
+                dataset: { owner: player.id },
+                style: "display: none;",
+                "aria-hidden": "true",
+            });
+            this.bindFastTap(wheelBackdrop, closeWheel, { dedupeMs: 180 });
+
+            // Radial 3-Button Wheel Dial: strictly 3 primary controls (Strategic, Manual, Looting) + center close hub
+            const autoStrategyDefs = [
+                { id: "strategic", label: "Strategic", icon: "bolt", posClass: "wheel-slot-nw", title: "Aktifkan Auto Strategi Cerdas" },
+                { id: "manual", label: "Manual", icon: "compass", posClass: "wheel-slot-ne", title: "Kembali ke kontrol manual" },
+            ];
+            const autoButtons = {};
+            const wheelModeNodes = autoStrategyDefs.map(def => {
+                const isActive = (player.autoStrategy || "manual") === def.id;
+                const btn = Dom.el(
+                    "button",
+                    {
+                        type: "button",
+                        className: `auto-strategy-btn strategy-wheel-node ${def.posClass} ${isActive ? "active" : ""}`,
+                        dataset: { strategy: def.id, owner: player.id },
+                        title: def.title,
+                        "aria-pressed": String(isActive),
+                    },
+                    [Sprites.icon(def.icon, 16), Dom.el("span", {}, def.label)],
+                );
+                this.bindFastTap(
+                    btn,
+                    () => {
+                        this.setPlayerAutoStrategy(player.id, def.id);
+                        if (def.id === "manual") {
+                            player.strategicPopoverOpen = false;
+                            this.syncStrategicTacticUI(player);
+                        }
+                    },
+                    { dedupeMs: 180 },
+                );
+                autoButtons[def.id] = btn;
+                return btn;
+            });
+
+            const isLootingNow = Boolean(player.autoLooting || (!this.isSplitViewportMode() && this.autoLooting));
+            const lootingBtn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: `auto-strategy-btn auto-looting-toggle-btn strategy-wheel-node wheel-slot-s ${isLootingNow ? "active" : ""}`,
+                    dataset: { lootingToggle: "1", owner: player.id },
+                    title: "Aktifkan/matikan mode Looting agar ksatria menyapu semua koin, drop item, dan apel arena",
+                    "aria-pressed": String(isLootingNow),
+                },
+                [Sprites.icon("coin", 16), Dom.el("span", {}, isLootingNow ? "Looting ON" : "Looting")],
+            );
+            this.bindFastTap(lootingBtn, () => this.toggleAutoLooting(player.id), { dedupeMs: 180 });
+
+            const wheelHubBtn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: "strategy-wheel-hub-close",
+                    "aria-label": "Tutup roda strategi",
+                },
+                [
+                    Dom.el("strong", { className: "strategy-wheel-hub-state" }, "Manual"),
+                    Dom.el("small", {}, "Tutup ×"),
+                ],
+            );
+            this.bindFastTap(wheelHubBtn, closeWheel, { dedupeMs: 180 });
+
+            const autoStrategyPanel = Dom.el(
+                "div",
+                {
+                    className: "auto-strategy-panel strategy-wheel-dial",
+                    dataset: { owner: player.id },
+                    role: "group",
+                    "aria-label": `Roda Strategi Auto ${player.id}`,
+                },
+                [
+                    Dom.el("div", { className: "strategy-wheel-ring", "aria-hidden": "true" }),
+                    ...wheelModeNodes,
+                    lootingBtn,
+                    wheelHubBtn,
+                ],
+            );
+            player.autoStrategyPanel = autoStrategyPanel;
+            player.autoStrategyButtons = autoButtons;
+            player.autoLootingButton = lootingBtn;
+            player.strategyWheelHubState = wheelHubBtn.querySelector(".strategy-wheel-hub-state");
+
+            // Objective Priority Chips (Integrated across all strategies: Fokus vs Sapu Bersih)
+            const objectiveDefs = [
+                { id: "fokus", label: "Fokus", sub: "Koin & Boss → Portal", icon: "coin" },
+                { id: "sapu_bersih", label: "Sapu Bersih", sub: "Habisi Musuh → Portal", icon: "sword" },
+            ];
+            const objectiveBtns = {};
+            const objectiveSection = Dom.el("div", { className: "strategic-objective-section" }, [
+                Dom.el("div", { className: "strategic-item-prefs-heading" }, "Objektif Semua Strategi:"),
+                Dom.el(
+                    "div",
+                    {
+                        className: "strategic-objective-chips",
+                        role: "group",
+                        "aria-label": `Pilih Objektif Strategi ${player.id}`,
+                    },
+                    objectiveDefs.map(def => {
+                        const isActive = (player.strategicObjective || "fokus") === def.id;
+                        const objBtn = Dom.el(
+                            "button",
+                            {
+                                type: "button",
+                                className: `strategic-objective-chip partner-manual-mode-chip ${isActive ? "active" : ""}`,
+                                dataset: { objective: def.id, owner: player.id },
+                                "aria-pressed": String(isActive),
+                            },
+                            [
+                                Sprites.icon(def.icon, 15, isActive ? "#fde047" : "#93c5fd"),
+                                Dom.el("div", { className: "strategic-objective-text" }, [
+                                    Dom.el("strong", {}, def.label),
+                                    Dom.el("small", {}, def.sub),
+                                ]),
+                            ],
+                        );
+                        this.bindFastTap(
+                            objBtn,
+                            () => this.setPlayerStrategicObjective(player.id, def.id),
+                            { allowScroll: true, dedupeMs: 180 },
+                        );
+                        objectiveBtns[def.id] = objBtn;
+                        return objBtn;
+                    }),
+                ),
+            ]);
+
             const itemPrefs = player.strategicItemPrefs || {
                 enabled: true,
                 heal: true,
@@ -2719,46 +2905,12 @@ const Game = {
                     const cur = !(actor.strategicItemPrefs && actor.strategicItemPrefs.enabled === false);
                     this.setPlayerStrategicItemPref(actor.id, "enabled", !cur);
                 },
-                { dedupeMs: 180 },
+                { allowScroll: true, dedupeMs: 180 },
             );
 
-            const partnerModeDefs = [
-                { id: "strategic", label: "Strategic", icon: "shield" },
-                { id: "sapu_bersih", label: "Sapu Bersih", icon: "sword" },
-                { id: "fokus", label: "Fokus", icon: "coin" },
-            ];
+            // Legacy partnerModeSection ref kept hidden (Fokus & Sapu Bersih now unified via objectiveSection)
             const partnerModeBtns = {};
-            const partnerModeSection = Dom.el("div", { className: "partner-manual-strategy-section" }, [
-                Dom.el("div", { className: "strategic-item-prefs-heading" }, "Strategi Partner (Saat Manual):"),
-                Dom.el(
-                    "div",
-                    {
-                        className: "partner-manual-strategy-chips",
-                        role: "group",
-                        "aria-label": `Pilih Mode Strategi Partner ${player.id}`,
-                    },
-                    partnerModeDefs.map(def => {
-                        const isActive = (player.partnerManualStrategy || "strategic") === def.id;
-                        const modeBtn = Dom.el(
-                            "button",
-                            {
-                                type: "button",
-                                className: `partner-manual-mode-chip ${isActive ? "active" : ""}`,
-                                dataset: { partnerMode: def.id, owner: player.id },
-                                "aria-pressed": String(isActive),
-                            },
-                            [Sprites.icon(def.icon, 13, isActive ? "#fde047" : "#cbd5e1"), Dom.el("span", {}, def.label)],
-                        );
-                        this.bindFastTap(
-                            modeBtn,
-                            () => this.setPartnerManualStrategy(player.id, def.id),
-                            { allowScroll: true, dedupeMs: 180 },
-                        );
-                        partnerModeBtns[def.id] = modeBtn;
-                        return modeBtn;
-                    }),
-                ),
-            ]);
+            const partnerModeSection = Dom.el("div", { className: "partner-manual-strategy-section", style: "display: none;" });
 
             const tacticCards = {};
             const itemCategoryBtns = {};
@@ -2769,7 +2921,10 @@ const Game = {
                 { key: "permanent", label: "Permanen" },
             ];
             const itemCatRow = Dom.el("div", { className: "strategic-item-prefs-section" }, [
-                Dom.el("div", { className: "strategic-item-prefs-heading" }, "Otomatis Pakai Item:"),
+                Dom.el("div", { className: "strategic-item-prefs-header-row" }, [
+                    Dom.el("div", { className: "strategic-item-prefs-heading" }, "Otomatis Pakai Item:"),
+                    autoItemMasterBtn,
+                ]),
                 Dom.el(
                     "div",
                     { className: "strategic-item-prefs-chips", role: "group", "aria-label": "Kategori Auto Item Strategic" },
@@ -2834,42 +2989,55 @@ const Game = {
                 }),
             );
 
+            const wheelScrollBody = Dom.el(
+                "div",
+                { className: "strategy-wheel-scroll-body ui-scroll-hidden" },
+                [objectiveSection, partnerModeSection, tacticsListContainer, itemCatRow],
+            );
+            this.bindIndependentScroll(wheelScrollBody, {
+                axis: "y",
+                mirrored: this.isPlayerViewportMirrored(player),
+                fadeHost: wheelScrollBody,
+            });
+
             const tacticsPopover = Dom.el(
                 "div",
                 {
-                    className: "strategic-tactics-popover ui-scroll-hidden",
+                    className: "strategic-tactics-popover strategy-wheel-popover",
                     dataset: { owner: player.id },
                     style: "display: none;",
-                    role: "menu",
-                    "aria-label": `Pengaturan Strategi Partner & Taktik ${player.id}`,
+                    role: "dialog",
+                    "aria-label": `Roda Strategi & Taktik ${player.id}`,
                 },
-                [partnerModeSection, tacticsListContainer, itemCatRow],
+                [autoStrategyPanel, wheelScrollBody],
             );
-            this.bindIndependentScroll(tacticsPopover, {
-                axis: "y",
-                mirrored: this.isPlayerViewportMirrored(player),
-                fadeHost: tacticsPopover,
-            });
             this.bindFastTap(
                 tacticsBtn,
                 () => {
                     player.strategicPopoverOpen = !player.strategicPopoverOpen;
+                    if (player.strategicPopoverOpen) {
+                        const actor = this.getActiveManualActor(player) || player;
+                        [player, actor].filter(Boolean).forEach(u => {
+                            u.keys.clear();
+                            u.input = { x: 0, y: 0 };
+                            u.touchMovePointerId = null;
+                            u.lastTouchPos = null;
+                        });
+                        const knob = player.dock?.querySelector(".analog-stick-knob");
+                        if (knob) knob.style.transform = "";
+                    }
                     this.syncStrategicTacticUI(player);
                 },
                 { dedupeMs: 200 },
             );
-            const tacticsBarRow = Dom.el("div", { className: "strategic-tactics-bar-row" }, [
-                tacticsBtn,
-                autoItemMasterBtn,
-            ]);
             const tacticsWrap = Dom.el(
                 "div",
                 {
-                    className: "strategic-tactics-wrap",
+                    className: "strategic-tactics-wrap strategy-wheel-wrap",
                     dataset: { owner: player.id },
                     style: "display: none;",
                 },
-                [tacticsPopover, tacticsBarRow],
+                [wheelBackdrop, tacticsPopover, tacticsBtn],
             );
             viewport.appendChild(tacticsWrap);
             player.strategicTacticsWrap = tacticsWrap;
@@ -2877,6 +3045,10 @@ const Game = {
             player.strategicAutoItemBtn = autoItemMasterBtn;
             player.strategicItemPrefBtns = itemCategoryBtns;
             player.strategicTacticsPopover = tacticsPopover;
+            player.strategyWheelBackdrop = wheelBackdrop;
+            player.strategyWheelScrollBody = wheelScrollBody;
+            player.strategicObjectiveSection = objectiveSection;
+            player.strategicObjectiveBtns = objectiveBtns;
             player.strategicTacticOptions = tacticCards;
             player.partnerModeSection = partnerModeSection;
             player.partnerModeBtns = partnerModeBtns;
@@ -3028,58 +3200,7 @@ const Game = {
         player.skill2Button = skill2Button;
         player.skill2CdEl = skill2Button.querySelector("[data-skill2-cd]");
 
-        // Auto Strategy Bar (Endless Mode Only, unlocked via CTRL+ALT+G)
-        const strategyDefs = [
-            { id: "fokus", label: "Fokus", icon: "coin", title: "Otomatis kumpulkan koin stage lalu ke portal" },
-            { id: "sapu_bersih", label: "Sapu Bersih", icon: "sword", title: "Kalahkan semua musuh & retreat saat HP tipis" },
-            { id: "strategic", label: "Strategic", icon: "bolt", title: "Optimalkan skill, kombo & item cerdas" },
-            { id: "manual", label: "Manual", icon: "compass", title: "Kembali ke kontrol manual normal" },
-        ];
-        const autoButtons = {};
-        const strategyNodes = strategyDefs.map(def => {
-            const btn = Dom.el(
-                "button",
-                {
-                    type: "button",
-                    className: `auto-strategy-btn ${(player.autoStrategy || "manual") === def.id ? "active" : ""}`,
-                    dataset: { strategy: def.id, owner: player.id },
-                    title: def.title,
-                    "aria-pressed": String((player.autoStrategy || "manual") === def.id),
-                },
-                [Sprites.icon(def.icon, 14), Dom.el("span", {}, def.label)],
-            );
-            this.bindFastTap(btn, () => this.setPlayerAutoStrategy(player.id, def.id), { dedupeMs: 180 });
-            autoButtons[def.id] = btn;
-            return btn;
-        });
-        const isLootingNow = Boolean(player.autoLooting || (!this.isSplitViewportMode() && this.autoLooting));
-        const lootingBtn = Dom.el(
-            "button",
-            {
-                type: "button",
-                className: `auto-strategy-btn auto-looting-toggle-btn ${isLootingNow ? "active" : ""}`,
-                dataset: { lootingToggle: "1", owner: player.id },
-                title: "Aktifkan/matikan mode Looting agar karakter mengumpulkan seluruh koin, drop item, dan apel di arena",
-                "aria-pressed": String(isLootingNow),
-            },
-            [Sprites.icon("coin", 14), Dom.el("span", {}, isLootingNow ? "Looting ON" : "Looting")],
-        );
-        this.bindFastTap(lootingBtn, () => this.toggleAutoLooting(player.id), { dedupeMs: 180 });
-        const autoStrategyPanel = Dom.el(
-            "div",
-            {
-                className: "auto-strategy-panel",
-                dataset: { owner: player.id },
-                style: "display: none;",
-                role: "group",
-                "aria-label": `Strategi Auto ${player.id}`,
-            },
-            [...strategyNodes, lootingBtn],
-        );
-        player.autoStrategyPanel = autoStrategyPanel;
-        player.autoStrategyButtons = autoButtons;
-        player.autoLootingButton = lootingBtn;
-
+        // Auto Strategy is unified inside the floating Strategy Wheel pop-up in renderPlayer()
         const playerEnemies = this.getEnemies(player);
         const hasEnemiesInStage =
             this.gameMode === "endless" || this.difficultyStars >= 2 || (playerEnemies && playerEnemies.length > 0);
@@ -3115,7 +3236,7 @@ const Game = {
         const actionsGroup = Dom.el("div", { className: "dock-actions-group dock-actions-dpad-cluster" }, [
             dpadPad,
         ]);
-        dock.append(moveCluster, autoStrategyPanel, floatingQuickCluster, actionsGroup);
+        dock.append(moveCluster, floatingQuickCluster, actionsGroup);
         return dock;
     },
 
@@ -3167,7 +3288,7 @@ const Game = {
         if (showNotice && window.App) {
             App.showToast(
                 nextState
-                    ? "Mode Auto Endless diaktifkan (Fokus / Sapu Bersih / Strategic / Looting / Manual)."
+                    ? "Mode Auto Endless diaktifkan (Strategic / Looting / Manual di Roda Strategi)."
                     : "Mode Auto Endless disembunyikan (Kontrol Manual aktif).",
             );
         }
@@ -3345,31 +3466,100 @@ const Game = {
         this.scheduleEndlessSave(600);
     },
 
+    setPlayerStrategicObjective(playerId, objective) {
+        const player = this.Players[playerId] || this.Players.P1;
+        if (!player) return;
+        const validObj = objective === "sapu_bersih" ? "sapu_bersih" : "fokus";
+        const actor = this.getActiveManualActor(player) || player;
+        const isManualMode =
+            !this.endlessAutoUnlocked || !actor.autoStrategy || actor.autoStrategy === "manual";
+        if (isManualMode && this.endlessSoloPartner) {
+            [this.Players.P1, this.Players.P2].filter(Boolean).forEach(unit => {
+                unit.partnerManualStrategy = "strategic";
+                unit.partnerObjective = validObj;
+                if (unit.isCpu) {
+                    unit.cpuDecisionTimer = 1;
+                    unit.cpuCurrentTarget = null;
+                    unit._autoRetreating = false;
+                }
+            });
+            const uiHost = this.Players.P1 || player;
+            this.syncStrategicTacticUI(uiHost);
+            this.showPlayerNotice(
+                uiHost,
+                validObj === "sapu_bersih"
+                    ? "Objektif Partner: Sapu Bersih Musuh!"
+                    : "Objektif Partner: Fokus Koin & Portal!",
+            );
+        } else {
+            player.strategicObjective = validObj;
+            player.autoDecisionTimer = 0.2;
+            player._botTargetTile = null;
+            player._botUnstickStrikes = 0;
+            if (actor && actor !== player) {
+                actor.strategicObjective = validObj;
+                actor.autoDecisionTimer = 0.2;
+                actor._botTargetTile = null;
+            }
+            if (this.endlessSoloPartner) {
+                [this.Players.P1, this.Players.P2].filter(Boolean).forEach(unit => {
+                    unit.strategicObjective = validObj;
+                    if (unit.isCpu) {
+                        unit.cpuDecisionTimer = 1;
+                        unit.cpuCurrentTarget = null;
+                    }
+                });
+            }
+            const uiHost = this.endlessSoloPartner ? this.Players.P1 || player : player;
+            this.syncStrategicTacticUI(uiHost);
+            this.showPlayerNotice(
+                uiHost,
+                validObj === "sapu_bersih"
+                    ? "Objektif Strategi: Sapu Bersih Musuh!"
+                    : "Objektif Strategi: Fokus Koin & Portal!",
+            );
+        }
+        this.scheduleEndlessSave(600);
+    },
+
     setPlayerAutoStrategy(playerId, strategy) {
         if (this.gameMode !== "endless" || !this.endlessAutoUnlocked) return;
         const player = this.Players[playerId];
         if (!player) return;
-        const valid = ["fokus", "sapu_bersih", "strategic", "manual"].includes(strategy) ? strategy : "manual";
+        let valid = "manual";
+        if (strategy === "fokus" || strategy === "sapu_bersih") {
+            valid = "strategic";
+            player.strategicObjective = strategy;
+        } else if (strategy === "strategic") {
+            valid = "strategic";
+        }
         player.autoStrategy = valid;
-        if (valid !== "strategic" && valid !== "manual") {
+        if (valid === "manual") {
             player.strategicPopoverOpen = false;
         }
-        player.autoDecisionTimer = 0.3;
+        player.autoDecisionTimer = 0.25;
         player._autoRetreating = false;
         player._botTargetTile = null;
         player._botUnstickTarget = null;
         player._botStuckTime = 0;
+        player._botUnstickStrikes = 0;
         player._botSteerActive = false;
         const targetActor = this.getActiveManualActor(player);
         if (targetActor && targetActor !== player) {
             targetActor.autoStrategy = valid;
-            targetActor.autoDecisionTimer = 0.3;
+            if (strategy === "fokus" || strategy === "sapu_bersih") {
+                targetActor.strategicObjective = strategy;
+            }
+            targetActor.autoDecisionTimer = 0.25;
             targetActor._botTargetTile = null;
             targetActor._botSteerActive = false;
         }
         if (this.endlessSoloPartner) {
             [this.Players.P1, this.Players.P2].filter(Boolean).forEach(unit => {
                 unit.autoStrategy = valid;
+                if (strategy === "fokus" || strategy === "sapu_bersih") {
+                    unit.strategicObjective = strategy;
+                }
                 if (unit.isCpu) {
                     unit.cpuDecisionTimer = 1;
                     unit.cpuCurrentTarget = null;
@@ -3399,13 +3589,11 @@ const Game = {
             }
         }
         this.syncControlModeUI();
-        const labelMap = {
-            fokus: "Auto: Fokus Koin",
-            sapu_bersih: "Auto: Sapu Bersih",
-            strategic: "Auto: Strategic",
-            manual: "Kontrol Manual Aktif",
-        };
-        this.showPlayerNotice(player, labelMap[valid] || "Kontrol Manual Aktif");
+        const objLabel = (player.strategicObjective || "fokus") === "sapu_bersih" ? "Sapu Bersih" : "Fokus";
+        this.showPlayerNotice(
+            player,
+            valid === "strategic" ? `Auto: Strategic (${objLabel})` : "Kontrol Manual Aktif",
+        );
     },
 
     syncControlModeUI() {
@@ -3414,7 +3602,8 @@ const Game = {
         Object.values(this.Players).forEach(player => {
             if (!player.dock) return;
             const actor = this.getActiveManualActor(player);
-            const activeAutoStrat = (actor && actor.autoStrategy) || player.autoStrategy || "manual";
+            const rawStrat = (actor && actor.autoStrategy) || player.autoStrategy || "manual";
+            const activeAutoStrat = rawStrat === "manual" ? "manual" : "strategic";
             const stick = player.dock.querySelector(".analog-stick");
             const label = player.dock.querySelector(".dock-player-label");
             const bagBtn = player.dock.querySelector(".action-bag-btn");
@@ -3431,6 +3620,9 @@ const Game = {
             player.dock.classList.toggle("auto-bar-visible", showAutoBar);
             player.dock.classList.toggle("auto-mode-active", Boolean(isAutoRunning));
             player.dock.classList.toggle("auto-looting-active", Boolean(showAutoBar && lootingActive));
+            if (player.viewport) {
+                player.viewport.classList.toggle("viewport-gamepad-mode", !isTouch);
+            }
 
             if (player.autoStrategyPanel) {
                 player.autoStrategyPanel.style.display = showAutoBar ? "flex" : "none";
@@ -3493,27 +3685,30 @@ const Game = {
     },
 
     getEffectivePartnerStrategy(cpuPlayer) {
+        return "strategic";
+    },
+
+    getEffectivePartnerObjective(cpuPlayer) {
         const human = this.getHumanPartnerForCpu(cpuPlayer);
-        if (
-            this.endlessAutoUnlocked &&
-            human &&
-            human.autoStrategy &&
-            human.autoStrategy !== "manual"
-        ) {
-            return human.autoStrategy;
+        if (this.endlessAutoUnlocked && human && human.autoStrategy && human.autoStrategy !== "manual") {
+            if (human.autoStrategy === "fokus" || human.autoStrategy === "sapu_bersih") {
+                return human.autoStrategy;
+            }
+            return human.strategicObjective || "fokus";
         }
-        const raw =
-            (cpuPlayer && cpuPlayer.partnerManualStrategy) ||
-            (human && human.partnerManualStrategy) ||
-            "strategic";
-        return ["strategic", "sapu_bersih", "fokus"].includes(raw) ? raw : "strategic";
+        if (cpuPlayer && ["fokus", "sapu_bersih"].includes(cpuPlayer.partnerManualStrategy)) {
+            return cpuPlayer.partnerManualStrategy;
+        }
+        return (
+            (cpuPlayer && cpuPlayer.partnerObjective) ||
+            (human && human.partnerObjective) ||
+            "fokus"
+        );
     },
 
     getEffectivePartnerTactic(cpuPlayer) {
-        const strat = this.getEffectivePartnerStrategy(cpuPlayer);
-        if (strat !== "strategic") return null;
         const human = this.getHumanPartnerForCpu(cpuPlayer);
-        if (this.endlessAutoUnlocked && human && human.autoStrategy === "strategic") {
+        if (this.endlessAutoUnlocked && human && human.autoStrategy && human.autoStrategy !== "manual") {
             return human.strategicTactic || "hit_and_run";
         }
         return (
@@ -3529,7 +3724,7 @@ const Game = {
         }
         const refPlayer = this.getActiveManualActor(player) || player;
         if (!refPlayer) return "hit_and_run";
-        if (!this.endlessAutoUnlocked || !refPlayer.autoStrategy || refPlayer.autoStrategy !== "strategic") {
+        if (!this.endlessAutoUnlocked || !refPlayer.autoStrategy || refPlayer.autoStrategy === "manual") {
             return null;
         }
         return refPlayer.strategicTactic || "hit_and_run";
@@ -3538,25 +3733,25 @@ const Game = {
     setPartnerManualStrategy(playerId, strategy) {
         const player = this.Players[playerId] || this.Players.P1;
         if (!player) return;
-        const valid = ["strategic", "sapu_bersih", "fokus"].includes(strategy) ? strategy : "strategic";
+        const nextObj = strategy === "sapu_bersih" ? "sapu_bersih" : strategy === "fokus" ? "fokus" : null;
         [this.Players.P1, this.Players.P2].filter(Boolean).forEach(unit => {
-            unit.partnerManualStrategy = valid;
+            unit.partnerManualStrategy = "strategic";
+            if (nextObj) unit.partnerObjective = nextObj;
             if (unit.isCpu) {
                 unit.cpuDecisionTimer = 1;
                 unit.cpuCurrentTarget = null;
                 unit._autoRetreating = false;
             }
         });
-        if (valid !== "strategic") {
-            player.strategicPopoverOpen = false;
-        }
         this.syncStrategicTacticUI(this.Players.P1 || player);
-        const labelMap = {
-            strategic: "Partner: Strategic (Taktik Tim)",
-            sapu_bersih: "Partner: Sapu Bersih Arena",
-            fokus: "Partner: Fokus Koin",
-        };
-        this.showPlayerNotice(this.Players.P1 || player, labelMap[valid] || "Strategi Partner diperbarui!");
+        this.showPlayerNotice(
+            this.Players.P1 || player,
+            nextObj === "sapu_bersih"
+                ? "Partner: Sapu Bersih Musuh!"
+                : nextObj === "fokus"
+                  ? "Partner: Fokus Koin & Portal!"
+                  : "Partner: Strategic (Taktik Tim)",
+        );
         this.scheduleEndlessSave(600);
     },
 
@@ -3572,7 +3767,6 @@ const Game = {
         const actor = this.getActiveManualActor(player) || player;
         const isManualMode =
             !this.endlessAutoUnlocked || !actor.autoStrategy || actor.autoStrategy === "manual";
-        player.strategicPopoverOpen = false;
         if (isManualMode && this.endlessSoloPartner) {
             [this.Players.P1, this.Players.P2].filter(Boolean).forEach(unit => {
                 unit.partnerManualStrategy = "strategic";
@@ -3586,8 +3780,13 @@ const Game = {
             this.showPlayerNotice(this.Players.P1 || player, `Strategi Partner: ${match.name}!`);
         } else {
             player.strategicTactic = match.id;
-            player.autoDecisionTimer = 0.3;
+            player.autoDecisionTimer = 0.25;
             player._botTargetTile = null;
+            if (actor && actor !== player) {
+                actor.strategicTactic = match.id;
+                actor.autoDecisionTimer = 0.25;
+                actor._botTargetTile = null;
+            }
             if (this.endlessSoloPartner) {
                 [this.Players.P1, this.Players.P2].filter(Boolean).forEach(unit => {
                     unit.strategicTactic = match.id;
@@ -3610,19 +3809,17 @@ const Game = {
     syncStrategicTacticUI(player) {
         if (!player || !player.strategicTacticsWrap) return;
         const actor = this.getActiveManualActor(player) || player;
-        const isAutoStrategicMode =
-            this.gameMode === "endless" &&
-            Boolean(this.endlessAutoUnlocked) &&
-            actor.autoStrategy === "strategic";
+        const autoUnlocked = this.gameMode === "endless" && Boolean(this.endlessAutoUnlocked);
+        const isAutoRunning = autoUnlocked && Boolean(actor.autoStrategy && actor.autoStrategy !== "manual");
+        const isSoloPartnerEligible = Boolean(this.endlessSoloPartner && player.id === "P1");
         const isSoloManualMode =
             this.gameMode === "endless" &&
-            Boolean(this.endlessSoloPartner) &&
-            player.id === "P1" &&
-            (!this.endlessAutoUnlocked || !actor.autoStrategy || actor.autoStrategy === "manual");
+            isSoloPartnerEligible &&
+            (!autoUnlocked || !actor.autoStrategy || actor.autoStrategy === "manual");
         const showTactics =
             this.gameMode === "endless" &&
-            (!player.isCpu || (this.endlessSoloPartner && player.id === "P1")) &&
-            (isAutoStrategicMode || isSoloManualMode);
+            (!player.isCpu || isSoloPartnerEligible) &&
+            (autoUnlocked || isSoloPartnerEligible);
         player.strategicTacticsWrap.style.display = showTactics ? "flex" : "none";
         if (!showTactics) {
             player.strategicPopoverOpen = false;
@@ -3638,40 +3835,55 @@ const Game = {
                   ? this.Players.P1
                   : player
             : player;
-        const partnerStrat = (cpuPartner && cpuPartner.partnerManualStrategy) || actor.partnerManualStrategy || "strategic";
-        const activeId = isAutoStrategicMode
-            ? actor.strategicTactic || "hit_and_run"
-            : (cpuPartner && cpuPartner.partnerManualTactic) || actor.partnerManualTactic || "guard_escort";
+        const activeObjective = isAutoRunning
+            ? actor.autoStrategy === "sapu_bersih" || actor.autoStrategy === "fokus"
+                ? actor.autoStrategy
+                : actor.strategicObjective || "fokus"
+            : isSoloManualMode
+              ? (cpuPartner && cpuPartner.partnerObjective) || actor.partnerObjective || "fokus"
+              : actor.strategicObjective || "fokus";
+        const activeId = isSoloManualMode
+            ? (cpuPartner && cpuPartner.partnerManualTactic) || actor.partnerManualTactic || "guard_escort"
+            : actor.strategicTactic || "hit_and_run";
         const activeSpec = catalog.find(t => t.id === activeId) || catalog[0];
+        const lootingActive = this.getPlayerAutoLooting(actor);
+        const objShort = activeObjective === "sapu_bersih" ? "Sapu" : "Fokus";
 
         if (player.strategicTacticsBtn) {
             player.strategicTacticsBtn.setAttribute("aria-expanded", String(Boolean(player.strategicPopoverOpen)));
+            player.strategicTacticsBtn.classList.toggle("is-auto-running", Boolean(isAutoRunning));
+            player.strategicTacticsBtn.classList.toggle("is-looting-on", Boolean(autoUnlocked && lootingActive));
             const labelEl = player.strategicTacticsBtn.querySelector(".strategic-tactics-btn-label");
-            let nextLabel = `Taktik: ${activeSpec ? activeSpec.shortName : "Hit & Run"}`;
-            if (isSoloManualMode) {
-                nextLabel =
-                    partnerStrat === "fokus"
-                        ? "Partner: Fokus"
-                        : partnerStrat === "sapu_bersih"
-                          ? "Partner: Sapu Bersih"
-                          : `Partner: ${activeSpec ? activeSpec.shortName : "Guard"}`;
-            }
+            const nextLabel = isAutoRunning
+                ? `${objShort} • ${activeSpec ? activeSpec.shortName : "Hit & Run"}`
+                : isSoloManualMode
+                  ? `Partner: ${activeSpec ? activeSpec.shortName : "Guard"}`
+                  : "Manual";
             if (labelEl && labelEl.textContent !== nextLabel) labelEl.textContent = nextLabel;
         }
 
-        if (player.partnerModeSection) {
-            player.partnerModeSection.style.display = isSoloManualMode ? "flex" : "none";
+        if (player.strategyWheelHubState) {
+            player.strategyWheelHubState.textContent = isAutoRunning
+                ? `Auto (${objShort})`
+                : isSoloManualMode
+                  ? `Partner (${objShort})`
+                  : "Manual";
         }
-        if (player.partnerModeBtns) {
-            Object.entries(player.partnerModeBtns).forEach(([id, btn]) => {
-                const isActive = partnerStrat === id;
+
+        if (player.autoStrategyPanel) {
+            player.autoStrategyPanel.style.display = autoUnlocked ? "flex" : "none";
+        }
+
+        if (player.strategicObjectiveBtns) {
+            Object.entries(player.strategicObjectiveBtns).forEach(([id, btn]) => {
+                const isActive = activeObjective === id;
                 btn.classList.toggle("active", isActive);
                 btn.setAttribute("aria-pressed", String(isActive));
             });
         }
+
         if (player.strategicTacticsList) {
-            const showTacticList = isAutoStrategicMode || (isSoloManualMode && partnerStrat === "strategic");
-            player.strategicTacticsList.style.display = showTacticList ? "flex" : "none";
+            player.strategicTacticsList.style.display = showTactics ? "flex" : "none";
         }
 
         const prefsSource = isSoloManualMode ? cpuPartner : actor;
@@ -3698,8 +3910,14 @@ const Game = {
                 btn.setAttribute("aria-pressed", String(active));
             });
         }
+        if (player.strategyWheelBackdrop) {
+            player.strategyWheelBackdrop.style.display = showTactics && player.strategicPopoverOpen ? "block" : "none";
+        }
         if (player.strategicTacticsPopover) {
             player.strategicTacticsPopover.style.display = showTactics && player.strategicPopoverOpen ? "flex" : "none";
+            if (player.strategicPopoverOpen && player.strategyWheelScrollBody && typeof requestAnimationFrame === "function") {
+                requestAnimationFrame(() => this.syncScrollFadeState(player.strategyWheelScrollBody, player.strategyWheelScrollBody));
+            }
         }
         if (player.strategicTacticOptions) {
             Object.entries(player.strategicTacticOptions).forEach(([id, btn]) => {
@@ -3743,6 +3961,11 @@ const Game = {
             if (
                 event.target.closest(".control-dock") ||
                 event.target.closest(".auto-strategy-panel") ||
+                event.target.closest(".strategy-wheel-wrap") ||
+                event.target.closest(".strategy-wheel-trigger") ||
+                event.target.closest(".strategy-wheel-backdrop") ||
+                event.target.closest(".strategy-wheel-popover") ||
+                event.target.closest(".strategy-wheel-scroll-body") ||
                 event.target.closest(".strategic-tactics-wrap") ||
                 event.target.closest(".strategic-tactics-popover") ||
                 event.target.closest(".pov-switch-floating-btn") ||
@@ -7423,6 +7646,75 @@ const Game = {
         window.setTimeout(finish, 1700);
     },
 
+    resolveWorldItemTile(item, maze) {
+        if (!item) return null;
+        const size = (maze && maze.gridSize) || 30;
+        const rawX = item.tileX !== undefined ? item.tileX : item.x;
+        const rawY = item.tileY !== undefined ? item.tileY : item.y;
+        if (!Number.isFinite(Number(rawX)) || !Number.isFinite(Number(rawY))) return null;
+        const nx = Number(rawX);
+        const ny = Number(rawY);
+        const tx = nx >= size ? Math.floor(nx / 42) : Math.floor(nx);
+        const ty = ny >= size ? Math.floor(ny / 42) : Math.floor(ny);
+        return {
+            x: Math.max(0, Math.min(size - 1, tx)),
+            y: Math.max(0, Math.min(size - 1, ty)),
+        };
+    },
+
+    isLandTileForWorldItem(maze, tx, ty) {
+        if (!maze || !maze.walkable || !maze.gridSize) return true;
+        const size = maze.gridSize;
+        if (tx < 1 || tx >= size - 1 || ty < 1 || ty >= size - 1) return false;
+        const idx = ty * size + tx;
+        if (!maze.walkable[idx]) return false;
+        if (maze.reachableMask && !maze.reachableMask[idx]) return false;
+        if (maze.geology && maze.geology[idx] === 2) return false;
+        const tileSpec = maze.tiles ? maze.tiles[idx] : null;
+        if (
+            tileSpec &&
+            (tileSpec.outside ||
+                tileSpec.walkable === false ||
+                tileSpec.solid ||
+                (tileSpec.object && ["pohon", "batu", "lubang"].includes(tileSpec.object)) ||
+                ["river", "river-branch", "bridge", "ramp", "void", "wall"].includes(tileSpec.type))
+        ) {
+            return false;
+        }
+        return this.isTilePassableForBot(maze, tx, ty);
+    },
+
+    sanitizeWorldItemsOnLand(player) {
+        if (!player) return 0;
+        const maze = (this.coopMode && this.sharedMaze) || player.maze;
+        const worldItems = this.getWorldItems(player);
+        if (!maze || !worldItems) return 0;
+        let relocatedCount = 0;
+        const sanitizeList = list => {
+            if (!Array.isArray(list)) return;
+            for (let i = 0; i < list.length; i += 1) {
+                const item = list[i];
+                if (!item) continue;
+                const tile = this.resolveWorldItemTile(item, maze);
+                if (!tile) continue;
+                if (!this.isLandTileForWorldItem(maze, tile.x, tile.y)) {
+                    const safe = this.findSafeDropTile(maze, (tile.x + 0.5) * 42, (tile.y + 0.5) * 42);
+                    item.x = safe.x;
+                    item.y = safe.y;
+                    delete item.tileX;
+                    delete item.tileY;
+                    item.offsetX = 0;
+                    item.offsetY = 0;
+                    relocatedCount += 1;
+                }
+            }
+        };
+        sanitizeList(worldItems.coins);
+        sanitizeList(worldItems.fruits);
+        sanitizeList(worldItems.drops);
+        return relocatedCount;
+    },
+
     findSafeDropTile(maze, rawX, rawY) {
         const fallback = {
             x: Math.max(1, Math.floor((rawX || 42) / 42)),
@@ -7433,24 +7725,7 @@ const Game = {
         const startX = Math.max(1, Math.min(size - 2, Math.floor(rawX / 42)));
         const startY = Math.max(1, Math.min(size - 2, Math.floor(rawY / 42)));
 
-        const isSafeTile = (tx, ty) => {
-            if (tx < 1 || tx >= size - 1 || ty < 1 || ty >= size - 1) return false;
-            const idx = ty * size + tx;
-            if (!maze.walkable[idx]) return false;
-            if (maze.reachableMask && !maze.reachableMask[idx]) return false;
-            const tileSpec = maze.tiles ? maze.tiles[idx] : null;
-            if (
-                tileSpec &&
-                (tileSpec.solid ||
-                    tileSpec.type === "river" ||
-                    tileSpec.type === "river-branch" ||
-                    tileSpec.type === "bridge" ||
-                    tileSpec.type === "ramp")
-            ) {
-                return false;
-            }
-            return true;
-        };
+        const isSafeTile = (tx, ty) => this.isLandTileForWorldItem(maze, tx, ty);
 
         if (isSafeTile(startX, startY)) {
             return { x: startX, y: startY };
@@ -7478,10 +7753,15 @@ const Game = {
                 const nx = curr.x + d.dx;
                 const ny = curr.y + d.dy;
                 const key = `${nx},${ny}`;
-                if (nx > 0 && nx < size - 1 && ny > 0 && ny < size - 1 && !visited.has(key)) {
+                if (nx >= 1 && nx < size - 1 && ny >= 1 && ny < size - 1 && !visited.has(key)) {
                     visited.add(key);
                     queue.push({ x: nx, y: ny, dist: curr.dist + 1 });
                 }
+            }
+        }
+        for (let y = 1; y < size - 1; y += 1) {
+            for (let x = 1; x < size - 1; x += 1) {
+                if (isSafeTile(x, y)) return { x, y };
             }
         }
         return { x: maze.start ? maze.start.x : startX, y: maze.start ? maze.start.y : startY };
@@ -7521,13 +7801,27 @@ const Game = {
             coinsToDrop = 1;
         }
 
-        const coinScatter = [
-            [0, 0],
-            [-9, -7],
-            [9, 7],
-            [-8, 8],
-            [8, -8],
-        ];
+        const hasAdjacentNonLand = [
+            [dropTile.x + 1, dropTile.y],
+            [dropTile.x - 1, dropTile.y],
+            [dropTile.x, dropTile.y + 1],
+            [dropTile.x, dropTile.y - 1],
+        ].some(([nx, ny]) => !this.isLandTileForWorldItem(player.maze, nx, ny));
+        const coinScatter = hasAdjacentNonLand
+            ? [
+                  [0, 0],
+                  [-3, -2],
+                  [3, 2],
+                  [-2, 3],
+                  [2, -3],
+              ]
+            : [
+                  [0, 0],
+                  [-9, -7],
+                  [9, 7],
+                  [-8, 8],
+                  [8, -8],
+              ];
         for (let i = 0; i < coinsToDrop; i += 1) {
             const [ox, oy] = coinsToDrop > 1 ? coinScatter[i % coinScatter.length] : [0, 0];
             worldItems.coins.push({
@@ -7596,8 +7890,8 @@ const Game = {
             itemId: droppedItem.id,
             x: dropTile.x,
             y: dropTile.y,
-            offsetX: coinsToDrop > 0 ? 8 : 0,
-            offsetY: coinsToDrop > 0 ? -5 : 0,
+            offsetX: coinsToDrop > 0 ? (hasAdjacentNonLand ? 3 : 8) : 0,
+            offsetY: coinsToDrop > 0 ? (hasAdjacentNonLand ? -2 : -5) : 0,
             bornAt: now,
         });
         if (isMiniBoss) {
@@ -8606,19 +8900,27 @@ const Game = {
 
         const now = performance.now();
 
-        if (spec.type === "food") {
-            const energyBefore = player.energy;
-            const hpBefore = player.hp || 100;
-            player.energy = Math.min(player.maxEnergy, player.energy + (spec.healEnergy || 35));
-            player.hp = Math.min(player.maxHp, (player.hp || 100) + (spec.healHp || 15));
-            this.addCombatPopup(player.x, player.y, "energy", player.energy - energyBefore, player.id);
-            this.addCombatPopup(player.x, player.y, "hp", player.hp - hpBefore, player.id);
-            AudioManager.playAppleEat();
-            this.showPlayerNotice(player, `Menikmati ${spec.name}! +${spec.healEnergy} Energi & +${spec.healHp} HP!`);
-            return true;
-        }
-
-        if (spec.type === "heal") {
+        if (spec.type === "heal" || spec.type === "food") {
+            if (spec.healMode === "regen" || spec.buffType === "regen") {
+                player.activeBuffs = player.activeBuffs || {};
+                player.activeBuffs.regenUntil = now + (spec.duration || 10) * 1000;
+                player.regenTimer = 0;
+                this.recordActiveItemTimer(player, spec.id, (spec.duration || 10) * 1000, "heal");
+                AudioManager.playAppleEat();
+                this.showPlayerNotice(player, `Efek ${spec.name} aktif selama ${spec.duration || 10} detik!`);
+                return true;
+            }
+            if (spec.healEnergy) {
+                const energyBefore = player.energy;
+                const hpBefore = player.hp || 100;
+                player.energy = Math.min(player.maxEnergy, player.energy + (spec.healEnergy || 35));
+                player.hp = Math.min(player.maxHp, (player.hp || 100) + (spec.healHp || 15));
+                this.addCombatPopup(player.x, player.y, "energy", player.energy - energyBefore, player.id);
+                this.addCombatPopup(player.x, player.y, "hp", player.hp - hpBefore, player.id);
+                AudioManager.playAppleEat();
+                this.showPlayerNotice(player, `Menikmati ${spec.name}! +${spec.healEnergy} Energi & +${spec.healHp || 0} HP!`);
+                return true;
+            }
             const hpBefore = player.hp || 0;
             if (spec.fullHeal) {
                 player.hp = player.maxHp;
@@ -12413,11 +12715,15 @@ const Game = {
     canAutoEnterPortal(player) {
         if (!player) return false;
         if (!player.isCpu) {
-            return Boolean(this.endlessAutoUnlocked && player.autoStrategy === "fokus");
+            return Boolean(
+                this.endlessAutoUnlocked &&
+                    player.autoStrategy &&
+                    player.autoStrategy !== "manual",
+            );
         }
         const human = this.getHumanPartnerForCpu(player);
         if (!human) return false;
-        if (this.endlessAutoUnlocked && human.autoStrategy === "fokus") {
+        if (this.endlessAutoUnlocked && human.autoStrategy && human.autoStrategy !== "manual") {
             return true;
         }
         if (this.gameMode === "endless" && (human.enteredPortal || this.isPlayerAtPortal(human, 28))) {
@@ -12426,8 +12732,40 @@ const Game = {
         return false;
     },
 
+    isBotTargetBlacklisted(player, tx, ty, now = performance.now()) {
+        if (!player || !player._botUnreachableTargets || !player._botUnreachableTargets.size) return false;
+        const key = `${tx},${ty}`;
+        const until = player._botUnreachableTargets.get(key);
+        if (!until) return false;
+        if (now >= until) {
+            player._botUnreachableTargets.delete(key);
+            return false;
+        }
+        return true;
+    },
+
+    blacklistBotTarget(player, tx, ty, durationMs = 4200, now = performance.now()) {
+        if (!player) return;
+        if (!player._botUnreachableTargets) player._botUnreachableTargets = new Map();
+        player._botUnreachableTargets.set(`${tx},${ty}`, now + durationMs);
+    },
+
+    isBotTileReachableCandidate(player, maze, tx, ty, now = performance.now()) {
+        if (!maze || !maze.gridSize) return true;
+        const size = maze.gridSize;
+        if (tx < 0 || tx >= size || ty < 0 || ty >= size) return false;
+        if (this.isBotTargetBlacklisted(player, tx, ty, now)) return false;
+        if (maze.reachableMask && !maze.reachableMask[ty * size + tx]) return false;
+        return this.isTilePassableForBot(maze, tx, ty);
+    },
+
     updateCpuPlayer(player, delta) {
         if (!player || !player.isCpu || !this.isPlaying || player.depleted || player.isDowned || player.transitioning || player.enteredPortal) return;
+
+        if (player.maze && player._lastSanitizedMazeSeed !== player.maze.seed) {
+            player._lastSanitizedMazeSeed = player.maze.seed;
+            this.sanitizeWorldItemsOnLand(player);
+        }
 
         player.cpuDecisionTimer = (player.cpuDecisionTimer || 0) + delta;
         const cpuEnemies = (this.getEnemies(player) || []).filter(e => e && e.hp > 0);
@@ -12435,6 +12773,7 @@ const Game = {
         const worldItems = this.getWorldItems(player);
         const humanPartner = this.getHumanPartnerForCpu(player);
         const cpuStrat = this.getEffectivePartnerStrategy(player);
+        const cpuObjective = this.getEffectivePartnerObjective(player);
         const teamTactic = this.getEffectivePartnerTactic(player);
         const maxHp = Math.max(1, player.maxHp || 100);
         const maxEnergy = Math.max(1, player.maxEnergy || 100);
@@ -12443,7 +12782,9 @@ const Game = {
         const stageCoinsNow = this.getStageCoinsCollected(player);
         const needCoins = stageCoinsNow < ((player.maze && player.maze.coinsRequired) || 3);
         const bossCleared = this.isBossDefeated(player);
-        const portalReadyNow = Boolean(player.maze && player.maze.goal) && bossCleared && !needCoins;
+        const enemiesCleared = cpuEnemies.length === 0;
+        const objectiveMet = cpuObjective === "sapu_bersih" ? enemiesCleared && !needCoins && bossCleared : !needCoins && bossCleared;
+        const portalReadyNow = Boolean(player.maze && player.maze.goal) && objectiveMet;
         const allowPortal = portalReadyNow && this.canAutoEnterPortal(player);
         const lootingActive = Boolean(
             this.gameMode === "endless" &&
@@ -12452,10 +12793,10 @@ const Game = {
         );
         const lootTargetTile = lootingActive
             ? this.pickLootingTargetTile(player, worldItems, humanPartner, {
-                  includeFruits: !cpuEnemies.length || cpuStrat === "fokus",
+                  includeFruits: !cpuEnemies.length || cpuObjective === "fokus",
               })
             : null;
-        const fokusPortalRush = cpuStrat === "fokus" && allowPortal && !lootTargetTile;
+        const fokusPortalRush = cpuObjective === "fokus" && allowPortal && !lootTargetTile;
 
         // 1. Unified Health & Energy Auto Management (eat apples + schedule fetching apples only while fruit < maxFruit)
         const energyRes = this.manageBotEnergyAndApples(player, worldItems, cpuEnemies, nowCpu, {
@@ -12463,49 +12804,35 @@ const Game = {
             urgentOnly: fokusPortalRush,
         });
 
-        // 1B. Strategy-aligned item consumption (Strategic uses smart items; Sapu Bersih only heals critical; Fokus saves items)
+        // 1B. Smart strategy-aligned item consumption (Strategic integrates all item prefs; respects heal/buff/debuff/permanent)
         if (this.gameMode === "endless") {
-            if (cpuStrat === "strategic") {
-                this.tryAutoStrategicBagItems(player, cpuEnemies, nowCpu);
-            } else if (cpuStrat === "sapu_bersih" && hpRatio <= 0.35) {
-                const bag = this.getAccessibleBagCounts(player);
-                for (const healId of ["ramuan-pulih-kecil", "ramuan-pulih-sedang", "ramuan-pulih-besar", "ramuan-pulih-penuh"]) {
-                    if (bag && bag[healId] > 0 && this.useBagItem(player, healId)) break;
-                }
-            }
+            this.tryAutoStrategicBagItems(player, cpuEnemies, nowCpu);
         }
 
-        // 1C. Retreat & Kiting Hysteresis aligned with effective strategy
-        if (cpuStrat === "sapu_bersih") {
-            if (hpRatio <= 0.35) player._autoRetreating = true;
-            else if (hpRatio >= 0.48) player._autoRetreating = false;
-        } else if (cpuStrat === "strategic") {
-            if (teamTactic === "hit_and_run") {
-                const kiteCooldown = nowCpu < (player.attackUntil || 0) + 180 && !player.isAttacking;
-                const threatClose = cpuEnemies.some(
-                    e => Math.hypot(e.x - player.x, e.y - player.y) <= (player.weaponClass === "archer" ? 130 : 78),
-                );
-                if (hpRatio <= 0.45 || (kiteCooldown && threatClose)) {
-                    player._autoRetreating = true;
-                } else if (hpRatio >= 0.56 && !kiteCooldown) {
-                    player._autoRetreating = false;
-                }
-            } else if (teamTactic === "brute_force") {
-                player._autoRetreating = hpRatio <= 0.2;
-            } else if (teamTactic === "guard_escort") {
-                if (hpRatio <= 0.38) player._autoRetreating = true;
-                else if (hpRatio >= 0.52) player._autoRetreating = false;
-            } else {
-                if (hpRatio <= 0.32) player._autoRetreating = true;
-                else if (hpRatio >= 0.46) player._autoRetreating = false;
+        // 1C. Retreat & Kiting Hysteresis aligned with active team tactic
+        if (teamTactic === "hit_and_run") {
+            const kiteCooldown = nowCpu < (player.attackUntil || 0) + 180 && !player.isAttacking;
+            const threatClose = cpuEnemies.some(
+                e => Math.hypot(e.x - player.x, e.y - player.y) <= (player.weaponClass === "archer" ? 130 : 78),
+            );
+            if (hpRatio <= 0.45 || (kiteCooldown && threatClose)) {
+                player._autoRetreating = true;
+            } else if (hpRatio >= 0.56 && !kiteCooldown) {
+                player._autoRetreating = false;
             }
+        } else if (teamTactic === "brute_force") {
+            player._autoRetreating = hpRatio <= 0.22;
+        } else if (teamTactic === "guard_escort") {
+            if (hpRatio <= 0.38) player._autoRetreating = true;
+            else if (hpRatio >= 0.52) player._autoRetreating = false;
         } else {
-            player._autoRetreating = false;
+            if (hpRatio <= 0.34) player._autoRetreating = true;
+            else if (hpRatio >= 0.48) player._autoRetreating = false;
         }
 
         const isKitingBack = Boolean(player._autoRetreating);
         const allowCpuCombat = !fokusPortalRush && (!isKitingBack || teamTactic === "hit_and_run");
-        const allowCpuSkill = allowCpuCombat && (cpuStrat === "strategic" || cpuStrat === "sapu_bersih");
+        const allowCpuSkill = allowCpuCombat;
 
         // 2. Skill & Attack: Match current weapon class reach & tactical priority
         if (
@@ -12575,7 +12902,7 @@ const Game = {
                         ? distToTarget >= 95 && distToTarget <= 390
                         : player.weaponClass === "mage-staff"
                           ? distToTarget <= strikeSpec.maxForward
-                          : distToTarget <= Math.max(45, strikeSpec.engageRange * 0.85);
+                          : distToTarget <= Math.max(46, strikeSpec.engageRange * 0.85);
                 if (inWindow) {
                     this.orientPlayerToward(player, engageTarget.x, engageTarget.y);
                     this.attackSword(player.id);
@@ -12597,29 +12924,37 @@ const Game = {
             const currentTileX = Math.floor(player.x / 42);
             const currentTileY = Math.floor(player.y / 42);
             const pickNearestEnemyTile = list => {
-                let bestEnemy = null;
-                let minD = Infinity;
-                for (const e of list) {
-                    const ex = Math.floor(e.x / 42);
-                    const ey = Math.floor(e.y / 42);
-                    const d = Math.hypot(ex - currentTileX, ey - currentTileY);
-                    if (d < minD) {
-                        minD = d;
-                        bestEnemy = e;
+                const priEnemy = this.pickPriorityEnemyForTactic(player, list, teamTactic);
+                if (priEnemy) {
+                    const resolvedPri = this.resolveBotEnemyTargetTile(player, player.maze, priEnemy);
+                    if (resolvedPri && !this.isBotTargetBlacklisted(player, resolvedPri.x, resolvedPri.y, nowCpu)) {
+                        return resolvedPri;
                     }
                 }
-                return bestEnemy ? this.resolveBotEnemyTargetTile(player, player.maze, bestEnemy) : null;
+                let bestTile = null;
+                let minD = Infinity;
+                for (const e of list) {
+                    const resolved = this.resolveBotEnemyTargetTile(player, player.maze, e);
+                    if (!resolved || this.isBotTargetBlacklisted(player, resolved.x, resolved.y, nowCpu)) continue;
+                    const d = Math.hypot(resolved.x - currentTileX, resolved.y - currentTileY);
+                    if (d < minD) {
+                        minD = d;
+                        bestTile = resolved;
+                    }
+                }
+                return bestTile;
             };
             const pickNearestItemTile = list => {
                 let best = null;
                 let minD = Infinity;
                 for (const item of list || []) {
-                    const ix = item.tileX !== undefined ? item.tileX : item.x > 30 ? Math.floor(item.x / 42) : item.x;
-                    const iy = item.tileY !== undefined ? item.tileY : item.y > 30 ? Math.floor(item.y / 42) : item.y;
-                    const d = Math.hypot(ix - currentTileX, iy - currentTileY);
+                    const resolved = this.resolveWorldItemTile(item, player.maze);
+                    if (!resolved) continue;
+                    if (!this.isBotTileReachableCandidate(player, player.maze, resolved.x, resolved.y, nowCpu)) continue;
+                    const d = Math.hypot(resolved.x - currentTileX, resolved.y - currentTileY);
                     if (d < minD) {
                         minD = d;
-                        best = { x: ix, y: iy };
+                        best = resolved;
                     }
                 }
                 return best;
@@ -12644,45 +12979,7 @@ const Game = {
                 }
             }
 
-            if (!targetTile && lootTargetTile && (cpuStrat === "fokus" || !cpuEnemies.length || cpuStrat === "strategic")) {
-                if (cpuStrat === "fokus" || cpuEnemies.length === 0) {
-                    targetTile = lootTargetTile;
-                }
-            }
-
-            if (!targetTile && cpuStrat === "fokus") {
-                if (energyRes.appleTile) {
-                    targetTile = energyRes.appleTile;
-                } else if (needCoins) {
-                    const coinDrops = (worldItems.drops || []).filter(d => d && d.itemId === "koin-emas");
-                    if (coinDrops.length) targetTile = pickNearestItemTile(coinDrops);
-                    if (!targetTile && worldItems.coins && worldItems.coins.length) {
-                        targetTile = pickNearestItemTile(worldItems.coins);
-                    }
-                    if (!targetTile && cpuEnemies.length) {
-                        targetTile = pickNearestEnemyTile(cpuEnemies);
-                    }
-                } else if (!bossCleared) {
-                    const boss = cpuEnemies.find(e => e.isBoss) || cpuEnemies[0];
-                    if (boss) targetTile = this.resolveBotEnemyTargetTile(player, player.maze, boss);
-                } else if (lootTargetTile) {
-                    targetTile = lootTargetTile;
-                } else if (allowPortal && player.maze && player.maze.goal) {
-                    targetTile = { x: player.maze.goal.x, y: player.maze.goal.y };
-                }
-            } else if (!targetTile && cpuStrat === "sapu_bersih") {
-                if (energyRes.appleTile && ((player.fruit || 0) === 0 || energyRatio <= 0.45)) {
-                    targetTile = energyRes.appleTile;
-                } else if (cpuEnemies.length) {
-                    targetTile = pickNearestEnemyTile(cpuEnemies);
-                } else if (lootTargetTile) {
-                    targetTile = lootTargetTile;
-                } else if (energyRes.appleTile) {
-                    targetTile = energyRes.appleTile;
-                } else if (needCoins && worldItems.coins && worldItems.coins.length) {
-                    targetTile = pickNearestItemTile(worldItems.coins);
-                }
-            } else if (!targetTile && cpuStrat === "strategic") {
+            if (!targetTile) {
                 const bag = this.getAccessibleBagCounts(player);
                 if (this.coopMode && humanPartner && humanPartner.isDowned && (bag?.["bunga-kebangkitan"] || 0) > 0) {
                     targetTile = { x: Math.floor(humanPartner.x / 42), y: Math.floor(humanPartner.y / 42) };
@@ -12702,38 +12999,61 @@ const Game = {
                         .sort((a, b) => Math.hypot(a.x - humanPartner.x, a.y - humanPartner.y) - Math.hypot(b.x - humanPartner.x, b.y - humanPartner.y))[0];
                     if (threatNearHuman && distToHuman <= 200) {
                         targetTile = this.resolveBotEnemyTargetTile(player, player.maze, threatNearHuman);
-                    } else if (distToHuman > 110) {
+                    } else if (distToHuman > 110 && cpuObjective !== "sapu_bersih") {
                         targetTile = { x: Math.floor(humanPartner.x / 42), y: Math.floor(humanPartner.y / 42) };
                     }
                 }
-                if (
-                    !targetTile &&
-                    cpuEnemies.length &&
-                    (teamTactic === "flank_ambush" || teamTactic === "boss_hunter" || teamTactic === "brute_force" || teamTactic === "hit_and_run")
-                ) {
-                    const priEnemy = this.pickPriorityEnemyForTactic(player, cpuEnemies, teamTactic) || cpuEnemies[0];
-                    if (priEnemy) {
+                if (!targetTile && cpuObjective === "sapu_bersih") {
+                    if (cpuEnemies.length) {
+                        const priEnemy = this.pickPriorityEnemyForTactic(player, cpuEnemies, teamTactic) || cpuEnemies[0];
                         targetTile =
-                            teamTactic === "flank_ambush" && humanPartner
+                            teamTactic === "flank_ambush" && humanPartner && priEnemy
                                 ? this.findFlankApproachTile(player.maze, priEnemy, humanPartner, player) ||
                                   this.resolveBotEnemyTargetTile(player, player.maze, priEnemy)
-                                : this.resolveBotEnemyTargetTile(player, player.maze, priEnemy);
+                                : pickNearestEnemyTile(cpuEnemies);
                     }
-                }
-                if (!targetTile && lootTargetTile) {
-                    targetTile = lootTargetTile;
+                    if (!targetTile && lootTargetTile) {
+                        targetTile = lootTargetTile;
+                    }
+                    if (!targetTile && needCoins) {
+                        const coinDrops = (worldItems.drops || []).filter(d => d && d.itemId === "koin-emas");
+                        if (coinDrops.length) targetTile = pickNearestItemTile(coinDrops);
+                        if (!targetTile && worldItems.coins && worldItems.coins.length) {
+                            targetTile = pickNearestItemTile(worldItems.coins);
+                        }
+                    }
+                } else if (!targetTile) {
+                    // Objective: Fokus (Koin + Boss -> Portal) using active team tactic
+                    if (needCoins) {
+                        const coinDrops = (worldItems.drops || []).filter(d => d && d.itemId === "koin-emas");
+                        if (coinDrops.length) targetTile = pickNearestItemTile(coinDrops);
+                        if (!targetTile && worldItems.coins && worldItems.coins.length) {
+                            targetTile = pickNearestItemTile(worldItems.coins);
+                        }
+                        if (!targetTile && lootTargetTile) {
+                            targetTile = lootTargetTile;
+                        }
+                        if (!targetTile && cpuEnemies.length) {
+                            targetTile = pickNearestEnemyTile(cpuEnemies);
+                        }
+                    } else if (!bossCleared) {
+                        const boss = cpuEnemies.find(e => e.isBoss) || this.pickPriorityEnemyForTactic(player, cpuEnemies, teamTactic) || cpuEnemies[0];
+                        if (boss) {
+                            targetTile =
+                                teamTactic === "flank_ambush" && humanPartner
+                                    ? this.findFlankApproachTile(player.maze, boss, humanPartner, player) ||
+                                      this.resolveBotEnemyTargetTile(player, player.maze, boss)
+                                    : this.resolveBotEnemyTargetTile(player, player.maze, boss);
+                        }
+                    } else if (lootTargetTile) {
+                        targetTile = lootTargetTile;
+                    }
                 }
                 if (!targetTile && this.hasBagSpace(player) && worldItems.drops && worldItems.drops.length) {
                     const nearDrop = pickNearestItemTile(worldItems.drops);
                     if (nearDrop && Math.hypot(nearDrop.x - currentTileX, nearDrop.y - currentTileY) <= 4.5) {
                         targetTile = nearDrop;
                     }
-                }
-                if (!targetTile && needCoins && worldItems.coins && worldItems.coins.length) {
-                    targetTile = pickNearestItemTile(worldItems.coins);
-                }
-                if (!targetTile && cpuEnemies.length) {
-                    targetTile = pickNearestEnemyTile(cpuEnemies);
                 }
             }
 
@@ -12794,7 +13114,7 @@ const Game = {
             const pty = Math.floor(player.y / 42);
             let bestTile = null;
             let bestScore = Infinity;
-            for (let radius = 1; radius <= 6 && !bestTile; radius += 1) {
+            for (let radius = 1; radius <= 12 && !bestTile; radius += 1) {
                 for (let dy = -radius; dy <= radius; dy += 1) {
                     for (let dx = -radius; dx <= radius; dx += 1) {
                         if (Math.abs(dx) !== radius && Math.abs(dy) !== radius) continue;
@@ -12839,7 +13159,20 @@ const Game = {
         const idx = ty * size + tx;
         if (!maze.walkable[idx]) return false;
         const tile = maze.tiles && maze.tiles[idx];
-        if (tile && (tile.solid || tile.blocked || tile.type === "wall" || tile.type === "river")) {
+        if (
+            tile &&
+            (tile.outside ||
+                tile.solid ||
+                tile.blocked ||
+                tile.walkable === false ||
+                tile.type === "void" ||
+                tile.type === "wall" ||
+                tile.type === "river" ||
+                tile.type === "river-branch")
+        ) {
+            return false;
+        }
+        if (maze.geology && maze.geology[idx] === 2 && (!tile || tile.type !== "bridge")) {
             return false;
         }
         return this.canOccupy(maze, (tx + 0.5) * 42, (ty + 0.5) * 42);
@@ -12971,23 +13304,59 @@ const Game = {
             player._botStuckLastX = player.x;
             player._botStuckLastY = player.y;
             player._botStuckTime = 0;
-        } else if (Math.hypot(player.x - player._botStuckLastX, player.y - player._botStuckLastY) < 2.8) {
-            player._botStuckTime = (player._botStuckTime || 0) + (delta || 0);
+            player._botMacroAnchorX = player.x;
+            player._botMacroAnchorY = player.y;
+            player._botMacroStallTime = 0;
+            if (distToGoal <= 12) player._botUnstickStrikes = 0;
         } else {
-            player._botStuckTime = 0;
-            player._botStuckLastX = player.x;
-            player._botStuckLastY = player.y;
+            if (Math.hypot(player.x - player._botStuckLastX, player.y - player._botStuckLastY) < 2.8) {
+                player._botStuckTime = (player._botStuckTime || 0) + (delta || 0);
+            } else {
+                player._botStuckTime = 0;
+                player._botStuckLastX = player.x;
+                player._botStuckLastY = player.y;
+            }
+            if (player._botMacroAnchorX == null || Math.hypot(player.x - player._botMacroAnchorX, player.y - player._botMacroAnchorY) >= 22) {
+                player._botMacroAnchorX = player.x;
+                player._botMacroAnchorY = player.y;
+                player._botMacroStallTime = 0;
+            } else if (distToGoal > 24) {
+                player._botMacroStallTime = (player._botMacroStallTime || 0) + (delta || 0);
+            }
         }
 
         let isUnsticking = false;
-        if (allowUnstick && player._botStuckTime >= 0.38) {
+        const microStuck = player._botStuckTime >= 0.38;
+        const macroOscillating = (player._botMacroStallTime || 0) >= 1.45;
+        if (allowUnstick && (microStuck || macroOscillating)) {
             player._botStuckTime = 0;
+            player._botMacroStallTime = 0;
+            player._botMacroAnchorX = player.x;
+            player._botMacroAnchorY = player.y;
+            player._botUnstickStrikes = (player._botUnstickStrikes || 0) + 1;
             player.autoDecisionTimer = 0.25;
             player.cpuDecisionTimer = 0.25;
+
+            if (player._botUnstickStrikes >= 3) {
+                this.blacklistBotTarget(player, targetTile.x, targetTile.y, 4200, now);
+                player._botTargetTile = null;
+                player.cpuCurrentTarget = null;
+                player._botUnstickTarget = null;
+                player._botUnstickStrikes = 0;
+                player.keys.clear();
+                player.input = { x: 0, y: 0 };
+                player._botSteerActive = false;
+                return false;
+            }
+
             player.cpuCurrentTarget = null;
             const curCenterX = (cx + 0.5) * 42;
             const curCenterY = (cy + 0.5) * 42;
-            if (this.isTilePassableForBot(maze, cx, cy) && Math.hypot(player.x - curCenterX, player.y - curCenterY) > 4.0) {
+            if (
+                player._botUnstickStrikes === 1 &&
+                this.isTilePassableForBot(maze, cx, cy) &&
+                Math.hypot(player.x - curCenterX, player.y - curCenterY) > 4.0
+            ) {
                 player._botUnstickTarget = { x: cx, y: cy, until: now + 300 };
             } else {
                 const dirs = [
@@ -13031,6 +13400,9 @@ const Game = {
             const pathRes = this.findCpuBfsPath(maze, cx, cy, targetTile.x, targetTile.y);
             const waypoints = pathRes.waypoints;
             if (!waypoints || !waypoints.length) {
+                this.blacklistBotTarget(player, targetTile.x, targetTile.y, 4200, now);
+                player._botTargetTile = null;
+                player.cpuCurrentTarget = null;
                 player.keys.clear();
                 player.input = { x: 0, y: 0 };
                 player._botSteerActive = false;
@@ -13216,9 +13588,11 @@ const Game = {
             const preferSafe = Boolean(options.preferSafe);
             let bestScore = Infinity;
             for (const apple of worldItems.fruits) {
-                if (!apple) continue;
-                const ax = apple.tileX !== undefined ? apple.tileX : apple.x > 30 ? Math.floor(apple.x / 42) : apple.x;
-                const ay = apple.tileY !== undefined ? apple.tileY : apple.y > 30 ? Math.floor(apple.y / 42) : apple.y;
+                const resolved = this.resolveWorldItemTile(apple, player.maze);
+                if (!resolved) continue;
+                if (!this.isBotTileReachableCandidate(player, player.maze, resolved.x, resolved.y, now)) continue;
+                const ax = resolved.x;
+                const ay = resolved.y;
                 const dist = Math.hypot(ax - cx, ay - cy);
                 const nearEnemy =
                     preferSafe &&
@@ -13417,6 +13791,12 @@ const Game = {
                     }
                 }
             }
+            if (!isRegenActive && hpRatio <= 0.75 && (bag["embun-regenerasi"] || 0) > 0) {
+                if (this.useBagItem(player, "embun-regenerasi")) {
+                    player.lastAutoItemAt = now;
+                    return true;
+                }
+            }
             if ((energyRatio <= 0.28 || (hpRatio <= 0.42 && energyRatio <= 0.55)) && (bag["madu-emas"] || 0) > 0) {
                 if (this.useBagItem(player, "madu-emas")) {
                     player.lastAutoItemAt = now;
@@ -13511,18 +13891,15 @@ const Game = {
 
     pickLootingTargetTile(player, worldItems, otherPlayer = null, options = {}) {
         if (!player || !worldItems) return null;
-        const mazeSize = (player.maze && player.maze.gridSize) || 30;
+        const maze = player.maze;
+        const now = performance.now();
         const cx = Math.floor(player.x / 42);
         const cy = Math.floor(player.y / 42);
         const toTile = item => {
-            if (!item) return null;
-            const rawX = item.tileX !== undefined ? item.tileX : item.x;
-            const rawY = item.tileY !== undefined ? item.tileY : item.y;
-            if (rawX === undefined || rawY === undefined) return null;
-            return {
-                x: rawX >= mazeSize ? Math.floor(rawX / 42) : rawX,
-                y: rawY >= mazeSize ? Math.floor(rawY / 42) : rawY,
-            };
+            const tile = this.resolveWorldItemTile(item, maze);
+            if (!tile) return null;
+            if (maze && !this.isBotTileReachableCandidate(player, maze, tile.x, tile.y, now)) return null;
+            return tile;
         };
 
         const candidates = [];
@@ -13604,7 +13981,11 @@ const Game = {
             return;
         }
         const strategy = player.autoStrategy;
-        const teamTactic = strategy === "strategic" ? player.strategicTactic || "hit_and_run" : null;
+        const objective =
+            strategy === "fokus" || strategy === "sapu_bersih"
+                ? strategy
+                : player.strategicObjective || "fokus";
+        const teamTactic = player.strategicTactic || "hit_and_run";
         const now = performance.now();
         const maxHp = Math.max(1, player.maxHp || 100);
         const maxEnergy = Math.max(1, player.maxEnergy || 100);
@@ -13613,66 +13994,59 @@ const Game = {
         const maze = player.maze;
         if (!maze) return;
 
+        if (player._lastSanitizedMazeSeed !== maze.seed) {
+            player._lastSanitizedMazeSeed = maze.seed;
+            this.sanitizeWorldItemsOnLand(player);
+        }
+
         const hpRatio = (player.hp || 0) / maxHp;
         const energyRatio = (player.energy || 0) / maxEnergy;
         const coinsCollected = this.getStageCoinsCollected(player);
         const needCoins = coinsCollected < (maze.coinsRequired || 3);
         const bossCleared = this.isBossDefeated(player);
+        const enemiesCleared = enemies.length === 0;
         const otherPlayer = this.coopMode ? this.Players[player.id === "P1" ? "P2" : "P1"] || null : null;
         const lootingActive = this.getPlayerAutoLooting(player);
         const allowPortal = this.canAutoEnterPortal(player);
         const lootTargetTile = lootingActive
             ? this.pickLootingTargetTile(player, worldItems, otherPlayer, {
-                  includeFruits: !enemies.length || strategy === "fokus",
+                  includeFruits: !enemies.length || objective === "fokus",
               })
             : null;
-        const fokusPortalRush = strategy === "fokus" && allowPortal && !needCoins && bossCleared && !lootTargetTile;
+        const fokusPortalRush = objective === "fokus" && allowPortal && !needCoins && bossCleared && !lootTargetTile;
+        const sapuPortalRush = objective === "sapu_bersih" && allowPortal && !needCoins && bossCleared && enemiesCleared && !lootTargetTile;
 
         // 1. Unified energy/HP apple & arena apple-fetch check across all Auto modes
         const energyRes = this.manageBotEnergyAndApples(player, worldItems, enemies, now, {
             preferSafe: player._autoRetreating,
-            urgentOnly: fokusPortalRush,
+            urgentOnly: fokusPortalRush || sapuPortalRush,
         });
 
-        // 2. Strategic smart bag item consumption (with anti-overuse & LOS checks)
-        if (strategy === "strategic") {
-            this.tryAutoStrategicBagItems(player, enemies, now);
-        } else if (strategy === "sapu_bersih" && hpRatio <= 0.35) {
-            const bag = this.getAccessibleBagCounts(player);
-            for (const healId of ["ramuan-pulih-kecil", "ramuan-pulih-sedang", "ramuan-pulih-besar", "ramuan-pulih-penuh"]) {
-                if (bag && bag[healId] > 0 && this.useBagItem(player, healId)) break;
-            }
-        }
+        // 2. Strategic smart bag item consumption (integrated across all tactics & objectives)
+        this.tryAutoStrategicBagItems(player, enemies, now);
 
         // 3. Tactical Retreat & Kiting Hysteresis
-        if (strategy === "sapu_bersih") {
-            if (hpRatio <= 0.35) player._autoRetreating = true;
-            else if (hpRatio >= 0.48) player._autoRetreating = false;
-        } else if (strategy === "strategic") {
-            if (teamTactic === "hit_and_run") {
-                const kiteCooldown = now < (player.attackUntil || 0) + 210 && !player.isAttacking;
-                const threatClose = enemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) <= (player.weaponClass === "archer" ? 132 : 76));
-                if (hpRatio <= 0.45 || (kiteCooldown && threatClose)) {
-                    player._autoRetreating = true;
-                } else if (hpRatio >= 0.56 && !kiteCooldown) {
-                    player._autoRetreating = false;
-                }
-            } else if (teamTactic === "brute_force") {
-                player._autoRetreating = hpRatio <= 0.2;
-            } else if (teamTactic === "guard_escort") {
-                if (hpRatio <= 0.38) player._autoRetreating = true;
-                else if (hpRatio >= 0.52) player._autoRetreating = false;
-            } else {
-                if (hpRatio <= 0.32) player._autoRetreating = true;
-                else if (hpRatio >= 0.46) player._autoRetreating = false;
+        if (teamTactic === "hit_and_run") {
+            const kiteCooldown = now < (player.attackUntil || 0) + 210 && !player.isAttacking;
+            const threatClose = enemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) <= (player.weaponClass === "archer" ? 132 : 76));
+            if (hpRatio <= 0.45 || (kiteCooldown && threatClose)) {
+                player._autoRetreating = true;
+            } else if (hpRatio >= 0.56 && !kiteCooldown) {
+                player._autoRetreating = false;
             }
+        } else if (teamTactic === "brute_force") {
+            player._autoRetreating = hpRatio <= 0.22;
+        } else if (teamTactic === "guard_escort") {
+            if (hpRatio <= 0.38) player._autoRetreating = true;
+            else if (hpRatio >= 0.52) player._autoRetreating = false;
         } else {
-            player._autoRetreating = false;
+            if (hpRatio <= 0.34) player._autoRetreating = true;
+            else if (hpRatio >= 0.48) player._autoRetreating = false;
         }
 
         // 4. Combat Skill + Strike Execution (skipped when Fokus already has coins & is rushing portal)
-        const allowCombat = !fokusPortalRush && (!player._autoRetreating || teamTactic === "hit_and_run");
-        const allowSkill = allowCombat && (strategy === "strategic" || strategy === "sapu_bersih");
+        const allowCombat = !fokusPortalRush && !sapuPortalRush && (!player._autoRetreating || teamTactic === "hit_and_run");
+        const allowSkill = allowCombat;
         if (
             allowSkill &&
             player.evolved &&
@@ -13734,15 +14108,16 @@ const Game = {
                 if (inStrikeWindow) {
                     this.orientPlayerToward(player, engageTarget.x, engageTarget.y);
                     this.attackSword(player.id);
-                    if (strategy !== "fokus") return;
+                    if (objective !== "fokus") return;
                 }
             }
         }
 
-        // 5. Strategy Target Decision (every 0.22s, or immediately on Fokus Portal Rush transition)
+        // 5. Strategy Target Decision (every 0.22s, or immediately on Portal Rush transition)
         player.autoDecisionTimer = (player.autoDecisionTimer || 0) + delta;
+        const portalRushNow = fokusPortalRush || sapuPortalRush;
         const needsInstantPortalUpdate =
-            fokusPortalRush &&
+            portalRushNow &&
             (!player._botTargetTile ||
                 (maze.goal && (player._botTargetTile.x !== maze.goal.x || player._botTargetTile.y !== maze.goal.y) && !energyRes.appleTile));
         if (player.autoDecisionTimer >= 0.22 || !player._botTargetTile || needsInstantPortalUpdate) {
@@ -13758,31 +14133,35 @@ const Game = {
                         ? this.pickPriorityEnemyForTactic(player, list, teamTactic)
                         : null;
                 if (chosen) {
-                    return this.resolveBotEnemyTargetTile(player, maze, chosen);
-                }
-                let bestEnemy = null;
-                let minD = Infinity;
-                for (const e of list) {
-                    const ex = Math.floor(e.x / 42);
-                    const ey = Math.floor(e.y / 42);
-                    const d = Math.hypot(ex - cx, ey - cy);
-                    if (d < minD) {
-                        minD = d;
-                        bestEnemy = e;
+                    const resolvedChosen = this.resolveBotEnemyTargetTile(player, maze, chosen);
+                    if (resolvedChosen && !this.isBotTargetBlacklisted(player, resolvedChosen.x, resolvedChosen.y, now)) {
+                        return resolvedChosen;
                     }
                 }
-                return bestEnemy ? this.resolveBotEnemyTargetTile(player, maze, bestEnemy) : null;
+                let bestTile = null;
+                let minD = Infinity;
+                for (const e of list) {
+                    const resolved = this.resolveBotEnemyTargetTile(player, maze, e);
+                    if (!resolved || this.isBotTargetBlacklisted(player, resolved.x, resolved.y, now)) continue;
+                    const d = Math.hypot(resolved.x - cx, resolved.y - cy);
+                    if (d < minD) {
+                        minD = d;
+                        bestTile = resolved;
+                    }
+                }
+                return bestTile;
             };
             const pickNearestTile = list => {
                 let best = null;
                 let minD = Infinity;
                 for (const item of list || []) {
-                    const ix = item.tileX !== undefined ? item.tileX : item.x > 30 ? Math.floor(item.x / 42) : item.x;
-                    const iy = item.tileY !== undefined ? item.tileY : item.y > 30 ? Math.floor(item.y / 42) : item.y;
-                    const d = Math.hypot(ix - cx, iy - cy);
+                    const resolved = this.resolveWorldItemTile(item, maze);
+                    if (!resolved) continue;
+                    if (!this.isBotTileReachableCandidate(player, maze, resolved.x, resolved.y, now)) continue;
+                    const d = Math.hypot(resolved.x - cx, resolved.y - cy);
                     if (d < minD) {
                         minD = d;
-                        best = { x: ix, y: iy };
+                        best = resolved;
                     }
                 }
                 return best;
@@ -13803,13 +14182,13 @@ const Game = {
                 }
             }
 
-            if (!targetTile && fokusPortalRush) {
+            if (!targetTile && portalRushNow) {
                 if (energyRes.appleTile) {
                     targetTile = energyRes.appleTile;
                 } else if (maze.goal) {
                     targetTile = { x: maze.goal.x, y: maze.goal.y };
                 }
-            } else if (!targetTile && strategy === "fokus") {
+            } else if (!targetTile && objective === "fokus") {
                 if (energyRes.appleTile) {
                     targetTile = energyRes.appleTile;
                 } else if (needCoins) {
@@ -13833,19 +14212,8 @@ const Game = {
                 if (!targetTile && allowPortal && maze.goal) {
                     targetTile = { x: maze.goal.x, y: maze.goal.y };
                 }
-            } else if (!targetTile && strategy === "sapu_bersih") {
-                if (energyRes.appleTile && ((player.fruit || 0) === 0 || energyRatio <= 0.45)) {
-                    targetTile = energyRes.appleTile;
-                } else if (enemies.length) {
-                    targetTile = pickNearestEnemyTile(enemies);
-                } else if (lootTargetTile) {
-                    targetTile = lootTargetTile;
-                } else if (energyRes.appleTile) {
-                    targetTile = energyRes.appleTile;
-                } else if (needCoins && worldItems.coins && worldItems.coins.length) {
-                    targetTile = pickNearestTile(worldItems.coins);
-                }
-            } else if (!targetTile && strategy === "strategic") {
+            } else if (!targetTile) {
+                // Integrated Objective: Sapu Bersih (clear all enemies using active tactic -> coins -> portal)
                 const bag = this.getAccessibleBagCounts(player);
                 if (this.coopMode && (bag?.["bunga-kebangkitan"] || 0) > 0) {
                     const other = this.Players[player.id === "P1" ? "P2" : "P1"];
@@ -13856,16 +14224,14 @@ const Game = {
                 if (!targetTile && energyRes.appleTile && ((player.fruit || 0) === 0 || energyRatio <= 0.45)) {
                     targetTile = energyRes.appleTile;
                 }
-                if (!targetTile && !bossCleared) {
-                    const boss = enemies.find(e => e.isBoss);
-                    if (boss) targetTile = this.resolveBotEnemyTargetTile(player, maze, boss);
-                }
-                if (
-                    !targetTile &&
-                    enemies.length &&
-                    (teamTactic === "brute_force" || teamTactic === "boss_hunter" || teamTactic === "flank_ambush")
-                ) {
-                    targetTile = pickNearestEnemyTile(enemies);
+                if (!targetTile && enemies.length) {
+                    if (teamTactic === "boss_hunter" && !bossCleared) {
+                        const boss = enemies.find(e => e.isBoss);
+                        if (boss) targetTile = this.resolveBotEnemyTargetTile(player, maze, boss);
+                    }
+                    if (!targetTile) {
+                        targetTile = pickNearestEnemyTile(enemies);
+                    }
                 }
                 if (
                     !targetTile &&
@@ -13876,7 +14242,7 @@ const Game = {
                         d => d && (d.itemId === "koin-emas" || this.hasBagSpaceForItem(player, d.itemId)),
                     );
                     const nearDrop = pickNearestTile(reachableDrops);
-                    if (nearDrop && Math.hypot(nearDrop.x - cx, nearDrop.y - cy) <= 4.5) {
+                    if (nearDrop && Math.hypot(nearDrop.x - cx, nearDrop.y - cy) <= 6) {
                         targetTile = nearDrop;
                     }
                 }
@@ -13886,8 +14252,11 @@ const Game = {
                 if (!targetTile && needCoins && worldItems.coins && worldItems.coins.length) {
                     targetTile = pickNearestTile(worldItems.coins);
                 }
-                if (!targetTile && enemies.length && (needCoins || !bossCleared || enemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) < 190))) {
-                    targetTile = pickNearestEnemyTile(enemies);
+                if (!targetTile && energyRes.appleTile) {
+                    targetTile = energyRes.appleTile;
+                }
+                if (!targetTile && allowPortal && !needCoins && bossCleared && enemiesCleared && maze.goal) {
+                    targetTile = { x: maze.goal.x, y: maze.goal.y };
                 }
                 if (!targetTile && otherPlayer && !otherPlayer.depleted && !otherPlayer.enteredPortal && Math.hypot(otherPlayer.x - player.x, otherPlayer.y - player.y) > 120) {
                     targetTile = { x: Math.floor(otherPlayer.x / 42), y: Math.floor(otherPlayer.y / 42) };
@@ -13901,7 +14270,7 @@ const Game = {
         if (player._botTargetTile) {
             this.steerBotTowardTile(player, maze, player._botTargetTile, delta, true, {
                 enemies,
-                combatWeave: !fokusPortalRush && teamTactic !== "brute_force",
+                combatWeave: !portalRushNow && teamTactic !== "brute_force",
             });
         }
     },
@@ -14966,62 +15335,8 @@ const Game = {
                     }
                     // Natural Objects (Category e)
                     if (tileSpec && tileSpec.object) {
-                        const obj = tileSpec.object;
-                        if (obj === "pohon") {
-                            context.fillStyle = "#78350f";
-                            context.fillRect(worldX + 18, worldY + 26, 6, 12);
-                            context.fillStyle = "#14532d";
-                            context.beginPath();
-                            context.arc(worldX + 21, worldY + 17, 14, 0, Math.PI * 2);
-                            context.fill();
-                            context.fillStyle = "#16a34a";
-                            context.beginPath();
-                            context.arc(worldX + 21, worldY + 15, 9, 0, Math.PI * 2);
-                            context.fill();
-                        } else if (obj === "batu") {
-                            context.fillStyle = "#475569";
-                            context.beginPath();
-                            context.ellipse(worldX + 21, worldY + 24, 12, 9, 0, 0, Math.PI * 2);
-                            context.fill();
-                            context.fillStyle = "#86efac";
-                            context.beginPath();
-                            context.ellipse(worldX + 18, worldY + 21, 6, 3, 0.3, 0, Math.PI * 2);
-                            context.fill();
-                        } else if (obj === "lubang") {
-                            context.fillStyle = "#0f172a";
-                            context.beginPath();
-                            context.ellipse(worldX + 21, worldY + 21, 13, 9, 0, 0, Math.PI * 2);
-                            context.fill();
-                            context.fillStyle = "#020617";
-                            context.beginPath();
-                            context.ellipse(worldX + 21, worldY + 21, 9, 6, 0, 0, Math.PI * 2);
-                            context.fill();
-                        } else if (obj === "akar") {
-                            context.strokeStyle = "#78350f";
-                            context.lineWidth = 3.5;
-                            context.beginPath();
-                            context.moveTo(worldX + 6, worldY + 22);
-                            context.quadraticCurveTo(worldX + 18, worldY + 32, worldX + 36, worldY + 20);
-                            context.stroke();
-                        } else if (obj === "tanaman-merambat") {
-                            context.strokeStyle = "#15803d";
-                            context.lineWidth = 3;
-                            context.beginPath();
-                            context.moveTo(worldX + 6, worldY + 10);
-                            context.bezierCurveTo(
-                                worldX + 24,
-                                worldY + 22,
-                                worldX + 14,
-                                worldY + 34,
-                                worldX + 36,
-                                worldY + 36,
-                            );
-                            context.stroke();
-                            context.fillStyle = "#4ade80";
-                            context.beginPath();
-                            context.arc(worldX + 16, worldY + 18, 3, 0, Math.PI * 2);
-                            context.arc(worldX + 26, worldY + 28, 3, 0, Math.PI * 2);
-                            context.fill();
+                        if (typeof GameData !== "undefined" && typeof GameData.drawNaturalObjectTile === "function") {
+                            GameData.drawNaturalObjectTile(context, worldX, worldY, tile, tileSpec, maze.theme, random);
                         }
                     }
                 }
@@ -15060,6 +15375,9 @@ const Game = {
             }
         }
         context.stroke();
+        if (typeof GameData !== "undefined" && typeof GameData.drawArenaOuterBorder === "function") {
+            GameData.drawArenaOuterBorder(context, maze, startX, startY, endX, endY, tile);
+        }
     },
 
     getDropGlowCanvas(category) {
@@ -15069,6 +15387,7 @@ const Game = {
         if (cached) return cached;
         const dropGlowColors = {
             food: "rgba(251, 191, 36, 0.52)",
+            heal: "rgba(74, 222, 128, 0.54)",
             buff: "rgba(249, 115, 22, 0.56)",
             debuff: "rgba(192, 132, 252, 0.56)",
             revive: "rgba(52, 211, 153, 0.6)",
@@ -15151,6 +15470,7 @@ const Game = {
         const maxY = hasBounds ? player.viewOffsetY + player.viewHeight + 48 : Infinity;
         const dropRingColors = {
             food: "#fbbf24",
+            heal: "#4ade80",
             buff: "#fb923c",
             debuff: "#c084fc",
             revive: "#34d399",
@@ -15556,6 +15876,7 @@ const Game = {
         } else {
             player.items = this.createWorldItemsFromMaze(player.maze);
         }
+        this.sanitizeWorldItemsOnLand(player);
         player.energy = retry ? player.maxEnergy : Math.min(player.maxEnergy, Math.max(1, player.energy));
         player.hp = retry
             ? player.maxHp

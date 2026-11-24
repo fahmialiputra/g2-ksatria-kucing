@@ -1469,7 +1469,7 @@ const GameData = {
         "buah-apel": {
             id: "buah-apel",
             name: "Apel Hutan",
-            type: "food",
+            type: "heal",
             desc: "+35 Energi & +15 HP",
             healEnergy: 35,
             healHp: 15,
@@ -1478,7 +1478,7 @@ const GameData = {
         "madu-emas": {
             id: "madu-emas",
             name: "Madu Hutan Emas",
-            type: "food",
+            type: "heal",
             desc: "+60 Energi & +35 HP",
             healEnergy: 60,
             healHp: 35,
@@ -1701,7 +1701,8 @@ const GameData = {
         "embun-regenerasi": {
             id: "embun-regenerasi",
             name: "Embun Regenerasi",
-            type: "buff",
+            type: "heal",
+            healMode: "regen",
             desc: "Pulihkan +10 HP/detik selama 10 detik (Khusus Endless)",
             buffType: "regen",
             regenPerSec: 10,
@@ -2688,7 +2689,7 @@ const GameData = {
         },
     ],
 
-    APP_VERSION: "2.34.1",
+    APP_VERSION: "2.35.0",
     SAVE_SCHEMA_VERSION: 4,
     PLAYER_EXP_BASE: 90,
     PLAYER_EXP_GROWTH: 1.29,
@@ -3905,6 +3906,171 @@ const GameData = {
         context.globalAlpha = 1;
     },
 
+    drawNaturalObjectTile(context, worldX, worldY, tile, tileSpec, theme = {}, random = 0) {
+        if (!tileSpec || !tileSpec.object) return;
+        const obj = tileSpec.object;
+        const isInterior = Boolean(tileSpec.interiorBarrier);
+        const variant = tileSpec.variant !== undefined ? tileSpec.variant : random % 4;
+        const biomeKey = theme.biomeKey || "tropical";
+
+        if (isInterior) {
+            context.fillStyle = theme.wall || "#17412d";
+            context.globalAlpha = 0.45;
+            context.fillRect(worldX, worldY, tile + 1, tile + 1);
+            context.globalAlpha = 1;
+        }
+
+        if (obj === "pohon") {
+            const canopyDark = theme.wall || "#14532d";
+            const canopyMid = biomeKey === "highland" ? "#3f6212" : biomeKey === "swamp" ? "#1e4d3b" : "#15803d";
+            const canopyLight = theme.trim || "#22c55e";
+            const ox = (variant % 2 === 0 ? -1 : 1) * (variant > 1 ? 2 : 1);
+            const oy = variant >= 2 ? -1 : 1;
+            const radius = isInterior ? 16.5 + (variant % 2) * 1.5 : 14;
+            if (isInterior) {
+                context.fillStyle = "rgba(2, 6, 23, 0.28)";
+                context.beginPath();
+                context.ellipse(worldX + 21 + ox, worldY + 25 + oy, radius + 1.5, radius * 0.72, 0, 0, Math.PI * 2);
+                context.fill();
+            }
+            context.fillStyle = biomeKey === "bamboo_grove" ? "#65a30d" : "#78350f";
+            context.fillRect(worldX + 18 + ox * 0.5, worldY + 25, 6, 13);
+            context.fillStyle = canopyDark;
+            context.beginPath();
+            context.arc(worldX + 21 + ox, worldY + 18 + oy, radius, 0, Math.PI * 2);
+            context.fill();
+            context.fillStyle = canopyMid;
+            context.beginPath();
+            context.arc(worldX + 21 + ox, worldY + 16 + oy, radius * 0.78, 0, Math.PI * 2);
+            context.fill();
+            context.fillStyle = canopyLight;
+            context.beginPath();
+            context.arc(worldX + 19 + ox, worldY + 14 + oy, radius * 0.48, 0, Math.PI * 2);
+            context.fill();
+        } else if (obj === "batu") {
+            if (isInterior) {
+                context.fillStyle = "rgba(2, 6, 23, 0.24)";
+                context.beginPath();
+                context.ellipse(worldX + 21, worldY + 26, 15, 10, 0, 0, Math.PI * 2);
+                context.fill();
+            }
+            context.fillStyle = theme.cliffStone || "#475569";
+            context.beginPath();
+            context.ellipse(worldX + 21, worldY + 24, isInterior ? 14 : 12, isInterior ? 10 : 9, 0, 0, Math.PI * 2);
+            context.fill();
+            context.fillStyle = theme.trim || "#86efac";
+            context.beginPath();
+            context.ellipse(worldX + 18, worldY + 20, 7, 3.5, 0.25, 0, Math.PI * 2);
+            context.fill();
+        } else if (obj === "lubang") {
+            context.fillStyle = "rgba(15, 23, 42, 0.35)";
+            context.beginPath();
+            context.ellipse(worldX + 21, worldY + 22, 15, 10.5, 0, 0, Math.PI * 2);
+            context.fill();
+            context.fillStyle = "#0f172a";
+            context.beginPath();
+            context.ellipse(worldX + 21, worldY + 21, 13, 9, 0, 0, Math.PI * 2);
+            context.fill();
+            context.fillStyle = "#020617";
+            context.beginPath();
+            context.ellipse(worldX + 21, worldY + 21, 9, 6, 0, 0, Math.PI * 2);
+            context.fill();
+        } else if (obj === "akar") {
+            context.strokeStyle = "#78350f";
+            context.lineWidth = 3.5;
+            context.beginPath();
+            context.moveTo(worldX + 6, worldY + 22);
+            context.quadraticCurveTo(worldX + 18, worldY + 32, worldX + 36, worldY + 20);
+            context.stroke();
+        } else if (obj === "tanaman-merambat") {
+            context.strokeStyle = "#15803d";
+            context.lineWidth = 3;
+            context.beginPath();
+            context.moveTo(worldX + 6, worldY + 10);
+            context.bezierCurveTo(
+                worldX + 24,
+                worldY + 22,
+                worldX + 14,
+                worldY + 34,
+                worldX + 36,
+                worldY + 36,
+            );
+            context.stroke();
+            context.fillStyle = "#4ade80";
+            context.beginPath();
+            context.arc(worldX + 16, worldY + 18, 3, 0, Math.PI * 2);
+            context.arc(worldX + 26, worldY + 28, 3, 0, Math.PI * 2);
+            context.fill();
+        }
+    },
+
+    drawArenaOuterBorder(context, maze, startX = 0, startY = 0, endX = null, endY = null, tile = 42) {
+        if (!context || !maze || !maze.tiles || !maze.gridSize) return;
+        const size = maze.gridSize;
+        const minX = Math.max(0, startX | 0);
+        const minY = Math.max(0, startY | 0);
+        const maxX = Math.min(size, endX === null ? size : endX | 0);
+        const maxY = Math.min(size, endY === null ? size : endY | 0);
+        const isOutsideAt = (tx, ty) => {
+            if (tx < 0 || tx >= size || ty < 0 || ty >= size) return true;
+            const spec = maze.tiles[ty * size + tx];
+            return Boolean(!spec || spec.outside || spec.type === "void");
+        };
+
+        const outerSegments = [];
+        const innerSegments = [];
+        const inset = 2.2;
+        for (let y = minY; y < maxY; y += 1) {
+            for (let x = minX; x < maxX; x += 1) {
+                if (isOutsideAt(x, y)) continue;
+                const px = x * tile;
+                const py = y * tile;
+                if (isOutsideAt(x, y - 1)) {
+                    outerSegments.push([px, py, px + tile, py]);
+                    innerSegments.push([px + inset, py + inset, px + tile - inset, py + inset]);
+                }
+                if (isOutsideAt(x, y + 1)) {
+                    outerSegments.push([px, py + tile, px + tile, py + tile]);
+                    innerSegments.push([px + inset, py + tile - inset, px + tile - inset, py + tile - inset]);
+                }
+                if (isOutsideAt(x - 1, y)) {
+                    outerSegments.push([px, py, px, py + tile]);
+                    innerSegments.push([px + inset, py + inset, px + inset, py + tile - inset]);
+                }
+                if (isOutsideAt(x + 1, y)) {
+                    outerSegments.push([px + tile, py, px + tile, py + tile]);
+                    innerSegments.push([px + tile - inset, py + inset, px + tile - inset, py + tile - inset]);
+                }
+            }
+        }
+        if (!outerSegments.length) return;
+
+        const theme = maze.theme || {};
+        context.save();
+        context.lineCap = "round";
+        context.lineJoin = "round";
+        context.strokeStyle = theme.wall || "#081911";
+        context.lineWidth = 6;
+        context.beginPath();
+        for (let i = 0; i < outerSegments.length; i += 1) {
+            const s = outerSegments[i];
+            context.moveTo(s[0], s[1]);
+            context.lineTo(s[2], s[3]);
+        }
+        context.stroke();
+
+        context.strokeStyle = theme.trim || theme.accent || "#86efac";
+        context.lineWidth = 2.2;
+        context.beginPath();
+        for (let i = 0; i < innerSegments.length; i += 1) {
+            const s = innerSegments[i];
+            context.moveTo(s[0], s[1]);
+            context.lineTo(s[2], s[3]);
+        }
+        context.stroke();
+        context.restore();
+    },
+
     /**
      * Connect open clearings with narrow trails, leaving forest pockets as natural barriers.
      * Supports custom options: { coopMode: boolean, gameMode: string, difficultyStars: number, biomeKey: string }
@@ -4041,10 +4207,9 @@ const GameData = {
         const hillTargetPercent = [25, 50, 75][Math.floor(geologyRng() * 3)];
         const waterTargetCount =
             waterTargetPercent <= 0 ? 0 : Math.round((geologyInterior.length * waterTargetPercent) / 100);
-        const createTerrainField = () => {
-            const fieldSize = 6;
+        const sampleNoiseLayer = fieldSize => {
             const fieldPoints = Array.from({ length: fieldSize * fieldSize }, () => geologyRng());
-            const field = new Float32Array(total);
+            const layer = new Float32Array(total);
             for (let y = 0; y < size; y += 1) {
                 const gy = (y / Math.max(1, size - 1)) * (fieldSize - 1);
                 const y0 = Math.floor(gy);
@@ -4057,8 +4222,17 @@ const GameData = {
                     const fx = gx - x0;
                     const top = fieldPoints[y0 * fieldSize + x0] * (1 - fx) + fieldPoints[y0 * fieldSize + x1] * fx;
                     const bottom = fieldPoints[y1 * fieldSize + x0] * (1 - fx) + fieldPoints[y1 * fieldSize + x1] * fx;
-                    field[y * size + x] = top * (1 - fy) + bottom * fy;
+                    layer[y * size + x] = top * (1 - fy) + bottom * fy;
                 }
+            }
+            return layer;
+        };
+        const createTerrainField = () => {
+            const macro = sampleNoiseLayer(4);
+            const detail = sampleNoiseLayer(9);
+            const field = new Float32Array(total);
+            for (let idx = 0; idx < total; idx += 1) {
+                field[idx] = macro[idx] * 0.68 + detail[idx] * 0.32;
             }
             return field;
         };
@@ -4272,8 +4446,8 @@ const GameData = {
                 }
                 const northBank = (crossingY - 1) * size + cx;
                 const southBank = (crossingY + riverWidth) * size + cx;
-                if (crossingY - 1 > 0) walkable[northBank] = 1;
-                if (crossingY + riverWidth < size - 1) walkable[southBank] = 1;
+                if (crossingY - 1 > 0 && (!riverCells.has(northBank) || bridgeCells.has(northBank))) walkable[northBank] = 1;
+                if (crossingY + riverWidth < size - 1 && (!riverCells.has(southBank) || bridgeCells.has(southBank))) walkable[southBank] = 1;
             } else {
                 const cy = Math.max(1, Math.min(size - 2, crossingY));
                 for (let rw = 0; rw < riverWidth; rw += 1) {
@@ -4289,8 +4463,8 @@ const GameData = {
                 }
                 const westBank = cy * size + (crossingX - 1);
                 const eastBank = cy * size + (crossingX + riverWidth);
-                if (crossingX - 1 > 0) walkable[westBank] = 1;
-                if (crossingX + riverWidth < size - 1) walkable[eastBank] = 1;
+                if (crossingX - 1 > 0 && (!riverCells.has(westBank) || bridgeCells.has(westBank))) walkable[westBank] = 1;
+                if (crossingX + riverWidth < size - 1 && (!riverCells.has(eastBank) || bridgeCells.has(eastBank))) walkable[eastBank] = 1;
             }
         };
 
@@ -4759,21 +4933,29 @@ const GameData = {
         }
 
         // =========================================================================
-        // HIGHLAND / BAMBOO CLEAN PLATEAUS, VALLEY APRONS & DIRECTIONAL RAMPS
-        // Carve wall-free elevated plateaus surrounded by a 1-tile valley corridor.
+        // EXPANDED ORGANIC PLATEAUS, VALLEY APRONS & DIRECTIONAL RAMPS (Non-Swamp Biomes)
+        // Carve wall-free elevated plateaus (L-shapes, ridges, broad terraces) surrounded by a 1-tile valley corridor.
         // =========================================================================
-        if (biomeKey === "highland" || biomeKey === "bamboo_grove") {
+        if (biomeKey !== "swamp") {
+            const scaleBonus = size >= 40 ? 1 : 0;
             const plateauSeeds =
                 biomeKey === "highland"
                     ? [
-                          [Math.floor(size * 0.24), Math.floor(size * 0.25), 2, 2],
-                          [Math.floor(size * 0.76), Math.floor(size * 0.28), 2, 2],
-                          [Math.floor(size * 0.3), Math.floor(size * 0.76), 2, 2],
+                          [Math.floor(size * 0.24), Math.floor(size * 0.25), 2 + scaleBonus, 2 + scaleBonus, "l_shape"],
+                          [Math.floor(size * 0.75), Math.floor(size * 0.27), 3 + scaleBonus, 2, "ridge"],
+                          [Math.floor(size * 0.28), Math.floor(size * 0.76), 2 + scaleBonus, 2, "terrace"],
+                          [Math.floor(size * 0.74), Math.floor(size * 0.75), 2, 2 + scaleBonus, "l_shape"],
                       ]
-                    : [
-                          [Math.floor(size * 0.5), Math.floor(size * 0.24), 2, 1],
-                          [Math.floor(size * 0.74), Math.floor(size * 0.74), 2, 1],
-                      ];
+                    : biomeKey === "bamboo_grove"
+                      ? [
+                            [Math.floor(size * 0.5), Math.floor(size * 0.23), 3 + scaleBonus, 1, "ridge"],
+                            [Math.floor(size * 0.75), Math.floor(size * 0.72), 2 + scaleBonus, 2, "l_shape"],
+                            [Math.floor(size * 0.24), Math.floor(size * 0.68), 1, 3 + scaleBonus, "ridge"],
+                        ]
+                      : [
+                            [Math.floor(size * 0.25), Math.floor(size * 0.27), 2 + scaleBonus, 2, "l_shape"],
+                            [Math.floor(size * 0.74), Math.floor(size * 0.72), 2 + scaleBonus, 2, "terrace"],
+                        ];
             const touchesWaterOrBridge = (tx, ty) => {
                 for (let dy = -1; dy <= 1; dy += 1) {
                     for (let dx = -1; dx <= 1; dx += 1) {
@@ -4787,21 +4969,32 @@ const GameData = {
                 }
                 return false;
             };
-            const canPlacePlateau = (x0, x1, y0, y1) => {
-                if (x0 < 3 || y0 < 3 || x1 > size - 4 || y1 > size - 4) return false;
-                for (let y = y0 - 1; y <= y1 + 1; y += 1) {
-                    for (let x = x0 - 1; x <= x1 + 1; x += 1) {
-                        const idx = y * size + x;
-                        if (elevation[idx] > 0) return false;
-                        if (Math.abs(x - first.cx) <= 1 && Math.abs(y - first.cy) <= 1) return false;
+            const canPlacePlateauCells = cellKeys => {
+                for (const key of cellKeys) {
+                    const tx = key % size;
+                    const ty = Math.floor(key / size);
+                    if (tx < 3 || ty < 3 || tx > size - 4 || ty > size - 4) return false;
+                    if (touchesWaterOrBridge(tx, ty)) return false;
+                    for (let dy = -1; dy <= 1; dy += 1) {
+                        for (let dx = -1; dx <= 1; dx += 1) {
+                            const nx = tx + dx;
+                            const ny = ty + dy;
+                            const nIdx = ny * size + nx;
+                            if (elevation[nIdx] > 0) return false;
+                            if (Math.abs(nx - first.cx) <= 1 && Math.abs(ny - first.cy) <= 1) return false;
+                        }
                     }
                 }
+                return cellKeys.length > 0;
+            };
+            const buildBoxCells = (x0, x1, y0, y1) => {
+                const out = [];
                 for (let y = y0; y <= y1; y += 1) {
                     for (let x = x0; x <= x1; x += 1) {
-                        if (touchesWaterOrBridge(x, y)) return false;
+                        out.push(y * size + x);
                     }
                 }
-                return true;
+                return out;
             };
             const candidateOffsets = [
                 [0, 0],
@@ -4809,9 +5002,11 @@ const GameData = {
                 [0, 4],
                 [-4, 0],
                 [4, 0],
+                [-3, -3],
+                [3, 3],
             ];
-            plateauSeeds.forEach(([px, py, rx, ry]) => {
-                let placedBox = null;
+            plateauSeeds.forEach(([px, py, rx, ry, shapeKind]) => {
+                let placedShape = null;
                 for (let o = 0; o < candidateOffsets.length; o += 1) {
                     const cx = Math.max(3 + rx, Math.min(size - 4 - rx, px + candidateOffsets[o][0]));
                     const cy = Math.max(3 + ry, Math.min(size - 4 - ry, py + candidateOffsets[o][1]));
@@ -4819,51 +5014,98 @@ const GameData = {
                     const x1 = cx + rx;
                     const y0 = cy - ry;
                     const y1 = cy + ry;
-                    if (canPlacePlateau(x0, x1, y0, y1)) {
-                        placedBox = { x0, x1, y0, y1, cx, cy };
-                        break;
+                    const baseCells = buildBoxCells(x0, x1, y0, y1);
+                    if (!canPlacePlateauCells(baseCells)) continue;
+
+                    // Try expanding into a wider composite L-shape / terrace lobe when space allows
+                    const cellSet = new Set(baseCells);
+                    const wingShiftX = cx < size / 2 ? 2 : -2;
+                    const wingShiftY = cy < size / 2 ? 2 : -2;
+                    const wingCells =
+                        shapeKind === "l_shape"
+                            ? buildBoxCells(
+                                  Math.max(3, cx + wingShiftX - 1),
+                                  Math.min(size - 4, cx + wingShiftX + 2),
+                                  Math.max(3, cy + wingShiftY - 1),
+                                  Math.min(size - 4, cy + wingShiftY + 1),
+                              )
+                            : shapeKind === "terrace"
+                              ? buildBoxCells(
+                                    Math.max(3, x0 + 1),
+                                    Math.min(size - 4, x1 - 1),
+                                    Math.max(3, y0 - 1),
+                                    Math.min(size - 4, y1 + 1),
+                                )
+                              : [];
+                    if (wingCells.length) {
+                        const combined = Array.from(new Set([...baseCells, ...wingCells]));
+                        if (canPlacePlateauCells(combined)) {
+                            wingCells.forEach(c => cellSet.add(c));
+                        }
                     }
+                    placedShape = { cellSet, cx, cy, x0, x1, y0, y1 };
+                    break;
                 }
-                if (!placedBox) return;
-                const { x0, x1, y0, y1, cx, cy } = placedBox;
+                if (!placedShape) return;
+                const { cellSet, cx, cy } = placedShape;
                 // Carve wall-free hill plateau interior (zero labyrinth walls overlapping elevated ground)
-                for (let y = y0; y <= y1; y += 1) {
-                    for (let x = x0; x <= x1; x += 1) {
-                        const idx = y * size + x;
-                        walkable[idx] = 1;
-                        elevation[idx] = 1;
+                cellSet.forEach(idx => {
+                    walkable[idx] = 1;
+                    elevation[idx] = 1;
+                });
+                // Carve 1-tile open valley apron around composite plateau perimeter
+                const apronSet = new Set();
+                cellSet.forEach(idx => {
+                    const px0 = idx % size;
+                    const py0 = Math.floor(idx / size);
+                    for (let dy = -1; dy <= 1; dy += 1) {
+                        for (let dx = -1; dx <= 1; dx += 1) {
+                            const nx = px0 + dx;
+                            const ny = py0 + dy;
+                            if (nx < 2 || nx > size - 3 || ny < 2 || ny > size - 3) continue;
+                            const nIdx = ny * size + nx;
+                            if (cellSet.has(nIdx) || riverCells.has(nIdx) || bridgeCells.has(nIdx)) continue;
+                            walkable[nIdx] = 1;
+                            elevation[nIdx] = 0;
+                            apronSet.add(nIdx);
+                        }
                     }
-                }
-                // Carve 1-tile open valley apron around plateau perimeter so characters never pinch against walls
-                for (let y = y0 - 1; y <= y1 + 1; y += 1) {
-                    for (let x = x0 - 1; x <= x1 + 1; x += 1) {
-                        if (x >= x0 && x <= x1 && y >= y0 && y <= y1) continue;
-                        if (x < 2 || x > size - 3 || y < 2 || y > size - 3) continue;
-                        const idx = y * size + x;
-                        if (riverCells.has(idx) || bridgeCells.has(idx)) continue;
-                        walkable[idx] = 1;
-                        elevation[idx] = 0;
-                    }
-                }
-                // Attach 2 straight-edge directional ramps (never on corners) + connect apron to spawn
-                const rampCandidates = [
-                    { x: cx, y: y1 + 1, exitX: cx, exitY: y1 + 2, dir: "n" },
-                    { x: x1 + 1, y: cy, exitX: x1 + 2, exitY: cy, dir: "w" },
-                    { x: cx, y: y0 - 1, exitX: cx, exitY: y0 - 2, dir: "s" },
-                    { x: x0 - 1, y: cy, exitX: x0 - 2, exitY: cy, dir: "e" },
-                ];
+                });
+                // Attach 2-3 straight-edge directional ramps (never on corners) + connect apron to spawn
+                const rampCandidates = [];
+                cellSet.forEach(idx => {
+                    const tx = idx % size;
+                    const ty = Math.floor(idx / size);
+                    const dirs = [
+                        { x: tx, y: ty + 1, exitX: tx, exitY: ty + 2, dir: "n", perpA: [tx - 1, ty], perpB: [tx + 1, ty] },
+                        { x: tx + 1, y: ty, exitX: tx + 2, exitY: ty, dir: "w", perpA: [tx, ty - 1], perpB: [tx, ty + 1] },
+                        { x: tx, y: ty - 1, exitX: tx, exitY: ty - 2, dir: "s", perpA: [tx - 1, ty], perpB: [tx + 1, ty] },
+                        { x: tx - 1, y: ty, exitX: tx - 2, exitY: ty, dir: "e", perpA: [tx, ty - 1], perpB: [tx, ty + 1] },
+                    ];
+                    dirs.forEach(d => {
+                        if (d.x < 2 || d.x > size - 3 || d.y < 2 || d.y > size - 3) return;
+                        const rIdx = d.y * size + d.x;
+                        if (cellSet.has(rIdx) || riverCells.has(rIdx) || bridgeCells.has(rIdx)) return;
+                        if (d.x === first.cx && d.y === first.cy) return;
+                        const pAIdx = d.perpA[1] * size + d.perpA[0];
+                        const pBIdx = d.perpB[1] * size + d.perpB[0];
+                        if (cellSet.has(pAIdx) && cellSet.has(pBIdx)) {
+                            rampCandidates.push({ ...d, idx: rIdx });
+                        }
+                    });
+                });
                 let placedRamps = 0;
+                const usedSides = new Set();
                 let anchorPt = null;
                 for (let r = 0; r < rampCandidates.length; r += 1) {
                     const slot = rampCandidates[r];
-                    if (slot.x < 2 || slot.x > size - 3 || slot.y < 2 || slot.y > size - 3) continue;
-                    const rIdx = slot.y * size + slot.x;
-                    if (riverCells.has(rIdx) || bridgeCells.has(rIdx) || (slot.x === first.cx && slot.y === first.cy)) continue;
-                    if (!anchorPt) anchorPt = { x: slot.x, y: slot.y, idx: rIdx };
-                    if (placedRamps < 2) {
-                        rampCells.add(rIdx);
-                        rampDirections.set(rIdx, slot.dir);
-                        walkable[rIdx] = 1;
+                    if (!anchorPt) anchorPt = { x: slot.x, y: slot.y, idx: slot.idx };
+                    if (usedSides.has(slot.dir)) continue;
+                    if (placedRamps < 3) {
+                        usedSides.add(slot.dir);
+                        rampCells.add(slot.idx);
+                        rampDirections.set(slot.idx, slot.dir);
+                        walkable[slot.idx] = 1;
                         if (
                             slot.exitX >= 2 &&
                             slot.exitX <= size - 3 &&
@@ -4877,6 +5119,10 @@ const GameData = {
                         }
                         placedRamps += 1;
                     }
+                }
+                if (!anchorPt && apronSet.size > 0) {
+                    const firstApron = apronSet.values().next().value;
+                    anchorPt = { x: firstApron % size, y: Math.floor(firstApron / size), idx: firstApron };
                 }
                 if (anchorPt) {
                     reachInfo = getReachableInfo();
@@ -5189,6 +5435,10 @@ const GameData = {
             connectPointsOverBridges(idx % size, Math.floor(idx / size), first.cx, first.cy);
             finalReach = getReachableInfo();
         }
+        riverCells.forEach((_, rIdx) => {
+            if (!bridgeCells.has(rIdx)) walkable[rIdx] = 0;
+        });
+        finalReach = getReachableInfo();
         const disconnectedWalkableIndex = Array.from({ length: total }, (_, idx) =>
             walkable[idx] && !finalReach.reachableMask[idx] ? idx : -1,
         ).find(idx => idx >= 0);
@@ -5262,12 +5512,14 @@ const GameData = {
                     const pIdx = pocket[p];
                     const px = pIdx % size;
                     const py = Math.floor(pIdx / size);
-                    const objKind = (pocketRoll + ((px >> 1) + (py >> 1))) % 2 === 0 ? "pohon" : "lubang";
+                    const objKind = (pocketRoll + px * 3 + py * 5) % 7 === 0 ? "batu" : "pohon";
                     placedNaturalObjects.set(pIdx, {
                         type: "obstacle-" + objKind,
                         kind: objKind,
                         object: objKind,
                         solid: true,
+                        interiorBarrier: true,
+                        variant: (pocketRoll + px * 7 + py * 13) & 3,
                     });
                 }
             }
@@ -5287,18 +5539,10 @@ const GameData = {
         const smallRegion = new Set();
         const hillFrontier = new Set();
         const hillPriority = new Float32Array(total).fill(Infinity);
-        const hillAnchorLayouts = [
-            [[0.24, 0.26], [0.76, 0.28], [0.5, 0.76]],
-            [[0.74, 0.24], [0.76, 0.76], [0.24, 0.5]],
-            [[0.76, 0.74], [0.24, 0.76], [0.5, 0.24]],
-            [[0.26, 0.76], [0.24, 0.24], [0.76, 0.5]],
-        ];
-        const hillAnchors = hillAnchorLayouts[Math.floor(geologyRng() * hillAnchorLayouts.length)];
+        const hillArchetypes = ["broad_ridge", "sprawling_basin", "crescent_arc", "twin_plateaus", "multi_knolls"];
+        const hillArchetype = hillArchetypes[Math.floor(geologyRng() * hillArchetypes.length)];
         const hillSeeds = [];
-        for (let anchorIndex = 0; anchorIndex < Math.min(3, smallRegionTargetCount, hillCandidates.length); anchorIndex += 1) {
-            const [anchorX, anchorY] = hillAnchors[anchorIndex];
-            const targetX = Math.round(anchorX * (size - 1));
-            const targetY = Math.round(anchorY * (size - 1));
+        const addNearestCandidateSeed = (targetX, targetY) => {
             let seed = -1;
             let bestDistance = Infinity;
             for (const idx of hillCandidates) {
@@ -5311,18 +5555,92 @@ const GameData = {
                     bestDistance = distance;
                 }
             }
-            if (seed < 0) break;
-            hillSeeds.push(seed);
-        }
-        hillCandidates.forEach(idx => {
-            let distance = Infinity;
-            const x = idx % size;
-            const y = Math.floor(idx / size);
-            for (const seed of hillSeeds) {
-                distance = Math.min(distance, Math.abs(x - (seed % size)) + Math.abs(y - Math.floor(seed / size)));
+            if (seed >= 0) hillSeeds.push(seed);
+        };
+        const distToSegment = (px, py, ax, ay, bx, by) => {
+            const vx = bx - ax;
+            const vy = by - ay;
+            const lenSq = vx * vx + vy * vy || 1;
+            const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+            return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+        };
+        if (hillArchetype === "broad_ridge") {
+            const flip = geologyRng() < 0.5;
+            const ax = (flip ? 0.16 : 0.84) * (size - 1);
+            const ay = (0.18 + geologyRng() * 0.14) * (size - 1);
+            const bx = (flip ? 0.84 : 0.16) * (size - 1);
+            const by = (0.68 + geologyRng() * 0.16) * (size - 1);
+            addNearestCandidateSeed(Math.round((ax + bx) * 0.5), Math.round((ay + by) * 0.5));
+            addNearestCandidateSeed(Math.round(ax), Math.round(ay));
+            addNearestCandidateSeed(Math.round(bx), Math.round(by));
+            hillCandidates.forEach(idx => {
+                const x = idx % size;
+                const y = Math.floor(idx / size);
+                hillPriority[idx] = distToSegment(x, y, ax, ay, bx, by) + (0.5 - hillField[idx]) * 5.2;
+            });
+        } else if (hillArchetype === "sprawling_basin") {
+            const c1x = (0.28 + geologyRng() * 0.44) * (size - 1);
+            const c1y = (0.28 + geologyRng() * 0.44) * (size - 1);
+            const angle = geologyRng() * Math.PI;
+            const cosA = Math.cos(angle);
+            const sinA = Math.sin(angle);
+            addNearestCandidateSeed(Math.round(c1x), Math.round(c1y));
+            hillCandidates.forEach(idx => {
+                const dx = (idx % size) - c1x;
+                const dy = Math.floor(idx / size) - c1y;
+                const rx = dx * cosA + dy * sinA;
+                const ry = -dx * sinA + dy * cosA;
+                hillPriority[idx] = Math.hypot(rx * 0.65, ry * 1.15) + (0.5 - hillField[idx]) * 5.8;
+            });
+        } else if (hillArchetype === "crescent_arc") {
+            const cornerIdx = Math.floor(geologyRng() * 4);
+            const corners = [
+                [0.12, 0.12],
+                [0.88, 0.12],
+                [0.88, 0.88],
+                [0.12, 0.88],
+            ];
+            const arcTargetRadius = size * (0.42 + geologyRng() * 0.16);
+            const [cxNorm, cyNorm] = corners[cornerIdx];
+            const acx = cxNorm * (size - 1);
+            const acy = cyNorm * (size - 1);
+            addNearestCandidateSeed(Math.round(size * 0.5), Math.round(size * (cyNorm < 0.5 ? 0.35 : 0.65)));
+            hillCandidates.forEach(idx => {
+                const d = Math.hypot((idx % size) - acx, Math.floor(idx / size) - acy);
+                hillPriority[idx] = Math.abs(d - arcTargetRadius) + (0.5 - hillField[idx]) * 5.0;
+            });
+        } else if (hillArchetype === "twin_plateaus") {
+            const horizontalSplit = geologyRng() < 0.5;
+            const p1 = horizontalSplit ? [0.24, 0.28] : [0.74, 0.24];
+            const p2 = horizontalSplit ? [0.76, 0.72] : [0.26, 0.76];
+            addNearestCandidateSeed(Math.round(p1[0] * (size - 1)), Math.round(p1[1] * (size - 1)));
+            addNearestCandidateSeed(Math.round(p2[0] * (size - 1)), Math.round(p2[1] * (size - 1)));
+            hillCandidates.forEach(idx => {
+                const x = idx % size;
+                const y = Math.floor(idx / size);
+                const d1 = Math.hypot(x - p1[0] * (size - 1), y - p1[1] * (size - 1));
+                const d2 = Math.hypot(x - p2[0] * (size - 1), y - p2[1] * (size - 1));
+                hillPriority[idx] = Math.min(d1, d2) + (0.5 - hillField[idx]) * 5.4;
+            });
+        } else {
+            const knollCount = Math.min(5, Math.max(3, Math.floor(size / 8)));
+            for (let k = 0; k < knollCount && hillSeeds.length < smallRegionTargetCount; k += 1) {
+                addNearestCandidateSeed(
+                    Math.round((0.18 + geologyRng() * 0.64) * (size - 1)),
+                    Math.round((0.18 + geologyRng() * 0.64) * (size - 1)),
+                );
             }
-            hillPriority[idx] = distance + (0.5 - hillField[idx]) * 2;
-        });
+            hillCandidates.forEach(idx => {
+                let distance = Infinity;
+                const x = idx % size;
+                const y = Math.floor(idx / size);
+                for (const seed of hillSeeds) {
+                    distance = Math.min(distance, Math.hypot(x - (seed % size), y - Math.floor(seed / size)));
+                }
+                hillPriority[idx] = distance + (0.5 - hillField[idx]) * 5.5;
+            });
+        }
+        if (hillSeeds.length > smallRegionTargetCount) hillSeeds.length = smallRegionTargetCount;
         const addHillFrontier = idx => {
             const x = idx % size;
             const y = Math.floor(idx / size);
@@ -5472,6 +5790,8 @@ const GameData = {
                             type: spec.type,
                             kind: spec.kind,
                             object: spec.object,
+                            interiorBarrier: Boolean(spec.interiorBarrier),
+                            variant: spec.variant,
                             elevation: tileElev,
                             walkable: false,
                         };
@@ -5520,12 +5840,14 @@ const GameData = {
                 } else if (outsideMask[idx]) {
                     tiles[idx] = { category: "void", type: "void", kind: "outside", elevation: 0, walkable: false, outside: true };
                 } else {
-                    const fallbackBarrier = (x + y) % 2 === 0 ? "pohon" : "lubang";
+                    const fallbackBarrier = (x * 3 + y * 5) % 7 === 0 ? "batu" : "pohon";
                     tiles[idx] = {
                         category: "e",
                         type: "obstacle-" + fallbackBarrier,
                         kind: fallbackBarrier,
                         object: fallbackBarrier,
+                        interiorBarrier: true,
+                        variant: (x * 7 + y * 13) & 3,
                         elevation: 0,
                         walkable: false,
                     };
@@ -5544,11 +5866,20 @@ const GameData = {
         for (let y = 1; y < size - 1; y += 1) {
             for (let x = 1; x < size - 1; x += 1) {
                 const idx = y * size + x;
+                const tSpec = tiles[idx];
                 if (
                     walkable[idx] &&
                     finalReach.reachableMask[idx] &&
+                    !riverCells.has(idx) &&
                     !bridgeCells.has(idx) &&
                     !rampCells.has(idx) &&
+                    !placedNaturalObjects.has(idx) &&
+                    geology[idx] !== 2 &&
+                    tSpec &&
+                    tSpec.walkable &&
+                    tSpec.type !== "river" &&
+                    tSpec.type !== "river-branch" &&
+                    !tSpec.outside &&
                     !occupied.has(idx) &&
                     idx !== startIndex &&
                     idx !== goalIndex
@@ -5910,63 +6241,7 @@ const GameData = {
                     }
                     // Natural Objects (Category e)
                     if (tileSpec && tileSpec.object) {
-                        const obj = tileSpec.object;
-                        if (obj === "pohon") {
-                            context.fillStyle = "#78350f";
-                            context.fillRect(worldX + 18, worldY + 26, 6, 12);
-                            context.fillStyle = "#14532d";
-                            context.beginPath();
-                            context.arc(worldX + 21, worldY + 17, 14, 0, Math.PI * 2);
-                            context.fill();
-                            context.fillStyle = "#16a34a";
-                            context.beginPath();
-                            context.arc(worldX + 21, worldY + 15, 9, 0, Math.PI * 2);
-                            context.fill();
-                        } else if (obj === "batu") {
-                            context.fillStyle = "#475569";
-                            context.beginPath();
-                            context.ellipse(worldX + 21, worldY + 24, 12, 9, 0, 0, Math.PI * 2);
-                            context.fill();
-                            context.fillStyle = "#86efac";
-                            context.beginPath();
-                            context.ellipse(worldX + 18, worldY + 21, 6, 3, 0.3, 0, Math.PI * 2);
-                            context.fill();
-                        } else if (obj === "lubang") {
-                            context.fillStyle = "#0f172a";
-                            context.beginPath();
-                            context.ellipse(worldX + 21, worldY + 21, 13, 9, 0, 0, Math.PI * 2);
-                            context.fill();
-                            context.fillStyle = "#020617";
-                            context.beginPath();
-                            context.ellipse(worldX + 21, worldY + 21, 9, 6, 0, 0, Math.PI * 2);
-                            context.fill();
-                        } else if (obj === "akar") {
-                            context.strokeStyle = "#78350f";
-                            context.lineWidth = 3.5;
-                            context.beginPath();
-                            context.moveTo(worldX + 6, worldY + 22);
-                            context.quadraticCurveTo(worldX + 18, worldY + 32, worldX + 36, worldY + 20);
-                            context.stroke();
-                        } else if (obj === "tanaman-merambat") {
-                            context.strokeStyle = "#15803d";
-                            context.lineWidth = 3;
-                            context.beginPath();
-                            context.moveTo(worldX + 6, worldY + 10);
-                            context.bezierCurveTo(
-                                worldX + 24,
-                                worldY + 22,
-                                worldX + 14,
-                                worldY + 34,
-                                worldX + 36,
-                                worldY + 36,
-                            );
-                            context.stroke();
-                            context.fillStyle = "#4ade80";
-                            context.beginPath();
-                            context.arc(worldX + 16, worldY + 18, 3, 0, Math.PI * 2);
-                            context.arc(worldX + 26, worldY + 28, 3, 0, Math.PI * 2);
-                            context.fill();
-                        }
+                        this.drawNaturalObjectTile(context, worldX, worldY, tile, tileSpec, maze.theme, random);
                     }
                 }
             }
@@ -6037,6 +6312,9 @@ const GameData = {
             }
         }
         context.stroke();
+
+        // Outer double-contour border surrounding the playable arena perimeter
+        this.drawArenaOuterBorder(context, maze, 0, 0, size, size, tile);
 
         return canvas;
     },
