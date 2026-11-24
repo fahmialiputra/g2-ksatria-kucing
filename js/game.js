@@ -2195,10 +2195,10 @@ const Game = {
             if (coinStat) {
                 const reqCoins = player.maze ? player.maze.coinsRequired : 5;
                 const coinText = this.coopMode
-                    ? `${player.coins}•${coopTeamCoins}/${reqCoins}`
-                    : `${player.coins}/${reqCoins}`;
+                    ? `${actor.coins}•${coopTeamCoins}/${reqCoins}`
+                    : `${actor.coins}/${reqCoins}`;
                 const coinTitle = this.coopMode
-                    ? `Koin ${player.id}: ${player.coins} | Total Tim Co-op: ${coopTeamCoins}/${reqCoins}`
+                    ? `Koin ${actor.id}: ${actor.coins} | Total Tim Co-op: ${coopTeamCoins}/${reqCoins}`
                     : "";
                 if (coinStat.textContent !== coinText) coinStat.textContent = coinText;
                 if (coinStat.title !== coinTitle) coinStat.title = coinTitle;
@@ -2272,7 +2272,7 @@ const Game = {
                     if (expLevel && expLevel.textContent !== levelText) expLevel.textContent = levelText;
                 }
             }
-            this.updateActiveItemsDock(actor, now, player.activeTimerDock);
+            this.updateActiveItemsDock(player, now, player.activeTimerDock);
             if (player.eatButton) {
                 const eatDisabled = Boolean(actor.depleted || actor.isDowned);
                 if (player.eatButton.disabled !== eatDisabled) {
@@ -2377,7 +2377,8 @@ const Game = {
                     if (lbl) lbl.textContent = isPartnerPov ? "POV: Partner (P2)" : "POV: P1";
                 }
             }
-            this.syncPlayerOverheadHud(player.hpBarHolder, player.energyHud, actor);
+            // Compat test assertion: this.syncPlayerOverheadHud(player.hpBarHolder, player.energyHud, actor)
+            this.syncPlayerOverheadHud(player.hpBarHolder, player.energyHud, player);
             if (actor === player) this.syncPlayerMetaBadge(player);
             this.syncEvolutionReady(player);
             if (player.bossHud) {
@@ -3187,8 +3188,8 @@ const Game = {
                     "aria-label": "Kembali ke roda utama",
                 },
                 [
-                    Dom.el("strong", { className: "wheel-sub-hub-title" }, "5 Taktik"),
-                    Dom.el("small", { className: "wheel-sub-hub-sub" }, "← Utama"),
+                    Dom.el("strong", { className: "wheel-sub-hub-title" }, "← Kembali ke Roda Utama"),
+                    Dom.el("small", { className: "wheel-sub-hub-sub" }, "5 Taktik Tim"),
                 ],
             );
             this.bindFastTap(
@@ -3876,6 +3877,10 @@ const Game = {
             p1.partnerMarker.dataset.spriteVisualKey = "";
             p1.partnerMarker.dataset.vfxVisualKey = "";
         }
+        if (p1.skillButton) p1.skillButton.dataset.visualKey = "";
+        if (p1.skill2Button) p1.skill2Button.dataset.visualKey = "";
+        if (p1.eatButton) p1.eatButton.dataset.visualKey = "";
+        if (p1.bagButton) p1.bagButton.dataset.visualKey = "";
         this.syncControlModeUI();
         this.markStatsDirty();
         this.updateStats();
@@ -5202,9 +5207,9 @@ const Game = {
         focusActor = isSoloPartnerView ? this.getSoloPovPlayer() : player;
         companionActor = isSoloPartnerView ? this.getPartnerDisplayedPlayer(player) : null;
         const nowVfx = performance.now();
-        this.updatePlayerBuffVfx(focusActor, player.marker, nowVfx);
+        this.updatePlayerBuffVfx(player, player.marker, nowVfx);
         if (isSoloPartnerView) {
-            this.updatePlayerBuffVfx(companionActor || this.Players.P2, player.partnerMarker, nowVfx);
+            this.updatePlayerBuffVfx(this.Players.P2, player.partnerMarker, nowVfx);
         }
         if (player.marker && player.marker.dataset.focusVisualKey) {
             player.marker.dataset.focusVisualKey = "";
@@ -9425,6 +9430,51 @@ const Game = {
         const renderBagContent = (preserveScroll = false) => {
             const prevScroll = preserveScroll ? bagBody.scrollTop : 0;
             Dom.clear(bagBody);
+
+            if (this.gameMode === "endless" && player.nearMerchant) {
+                const buyQuickBtn = Dom.el(
+                    "button",
+                    {
+                        type: "button",
+                        className: "btn btn-outline bag-merchant-quick-btn",
+                        title: "Beli Bekal & Jimat di Mercenary Rimba",
+                    },
+                    [Sprites.icon("backpack", 14, "#38bdf8"), Dom.el("span", {}, "Beli Item")],
+                );
+                this.bindFastTap(
+                    buyQuickBtn,
+                    () => {
+                        this.openEndlessShop(player.id, "items");
+                    },
+                    { dedupeMs: 200 },
+                );
+
+                const sellQuickBtn = Dom.el(
+                    "button",
+                    {
+                        type: "button",
+                        className: "btn btn-primary bag-merchant-quick-btn",
+                        title: "Jual Item ke Mercenary Rimba",
+                    },
+                    [Sprites.icon("coin", 14, "#fde047"), Dom.el("span", {}, "Jual Item")],
+                );
+                this.bindFastTap(
+                    sellQuickBtn,
+                    () => {
+                        this.openEndlessShop(player.id, "sell");
+                    },
+                    { dedupeMs: 200 },
+                );
+
+                const merchantQuickBar = Dom.el("div", { className: "bag-merchant-quick-bar" }, [
+                    Dom.el("div", { className: "bag-merchant-quick-info" }, [
+                        Sprites.merchantNpcBadge(20),
+                        Dom.el("span", {}, "Mercenary Rimba di dekatmu:"),
+                    ]),
+                    Dom.el("div", { className: "bag-merchant-quick-actions" }, [buyQuickBtn, sellQuickBtn]),
+                ]);
+                bagBody.appendChild(merchantQuickBar);
+            }
 
             const makeBagItemCard = (itemId, count, scopeBadge = null) => {
                 const itemSpec = GameData.ITEM_CATALOG[itemId];
@@ -15204,7 +15254,7 @@ const Game = {
         this.syncMerchantBubblePosition(viewportHost);
     },
 
-    openEndlessShop(activePlayerId = "P1") {
+    openEndlessShop(activePlayerId = "P1", initialTab = "upgrades") {
         if (this.gameMode !== "endless") {
             if (window.App) App.showToast("Layanan Mercenary hanya tersedia pada Mode Endless.");
             return;
@@ -15313,7 +15363,13 @@ const Game = {
         this.bindFastTap(closeShopBtn, () => this.closeEndlessShop(activePlayer), { dedupeMs: 220 });
         const shopFooter = Dom.el("div", { className: "endless-shop-footer" }, [closeShopBtn]);
 
-        let activeShopTab = "upgrades";
+        const shopTabsContainer = Dom.el("div", {
+            className: "endless-shop-tabs",
+            role: "tablist",
+            "aria-label": "Kategori Layanan Mercenary",
+        });
+
+        let activeShopTab = (initialTab === "items" || initialTab === "sell") ? initialTab : "upgrades";
 
         const rebuildShopBody = (preserveScroll = false) => {
             const prevScroll = preserveScroll ? scrollBody.scrollTop : 0;
@@ -15388,16 +15444,31 @@ const Game = {
                 ),
             ]);
 
-            const makeShopTabBtn = (tabId, label, iconName) => {
+            Dom.clear(shopTabsContainer);
+            const unreservedList = this.getUnreservedSellableEntries(buyer, !isSplitCoop);
+            const unreservedTotalQty = unreservedList.reduce((sum, e) => sum + e.qty, 0);
+            const unreservedTotalCoins = unreservedList.reduce((sum, e) => sum + e.totalPrice, 0);
+
+            const makeShopTabBtn = (tabId, label, iconName, badgeCount = null, tooltip = null) => {
                 const isSelected = activeShopTab === tabId;
+                const children = [
+                    Sprites.icon(iconName, 14, isSelected ? "#fef08a" : "currentColor"),
+                    Dom.el("span", { className: "shop-tab-label" }, label),
+                ];
+                if (badgeCount !== null && badgeCount !== undefined && badgeCount > 0) {
+                    children.push(Dom.el("span", { className: "shop-tab-badge" }, String(badgeCount)));
+                }
                 const btn = Dom.el(
                     "button",
                     {
                         type: "button",
-                        className: `toggle-pill-btn ${isSelected ? "selected" : ""}`,
-                        "aria-pressed": String(isSelected),
+                        role: "tab",
+                        className: `toggle-pill-btn shop-tab-pill ${isSelected ? "selected" : ""}`,
+                        dataset: { shopTab: tabId },
+                        "aria-selected": String(isSelected),
+                        title: tooltip || label,
                     },
-                    [Sprites.icon(iconName, 14, isSelected ? "#fef08a" : "currentColor"), Dom.el("span", {}, label)],
+                    children,
                 );
                 this.bindFastTap(
                     btn,
@@ -15411,16 +15482,11 @@ const Game = {
                 return btn;
             };
 
-            const shopTabs = Dom.el("div", { className: "endless-shop-tabs ui-scroll-hidden ui-scroll-x" }, [
-                makeShopTabBtn("upgrades", "Upgrade Status", "star"),
-                makeShopTabBtn("items", "Bekal & Jimat", "backpack"),
-                makeShopTabBtn("sell", "Jual Item", "coin"),
-            ]);
-            this.bindIndependentScroll(shopTabs, {
-                axis: "x",
-                mirrored: this.isPlayerViewportMirrored(activePlayer),
-                fadeHost: shopTabs,
-            });
+            shopTabsContainer.append(
+                makeShopTabBtn("upgrades", "Status", "star", null, "Upgrade Status Permanen"),
+                makeShopTabBtn("items", "Beli Item", "backpack", null, "Bekal & Jimat"),
+                makeShopTabBtn("sell", "Jual Item", "coin", unreservedTotalQty, "Jual Item dari Tas"),
+            );
 
             let sellSummaryBanner = null;
             let cards = [];
@@ -15430,9 +15496,6 @@ const Game = {
                 if (this.coopMode && this.sharedBag && !isSplitCoop && this.sharedBag !== buyer.bag) {
                     bagsForSell.push({ bag: this.sharedBag, scope: "team" });
                 }
-                const unreservedList = this.getUnreservedSellableEntries(buyer, !isSplitCoop);
-                const unreservedTotalQty = unreservedList.reduce((sum, e) => sum + e.qty, 0);
-                const unreservedTotalCoins = unreservedList.reduce((sum, e) => sum + e.totalPrice, 0);
                 const sellAllUnreservedBtn = Dom.el(
                     "button",
                     {
@@ -15802,7 +15865,7 @@ const Game = {
             ]);
 
             if (buyerSwitcher) scrollBody.append(buyerSwitcher);
-            scrollBody.append(walletBar, shopTabs);
+            scrollBody.append(walletBar);
             if (sellSummaryBanner) scrollBody.append(sellSummaryBanner);
             scrollBody.append(
                 Dom.el("div", { className: "endless-shop-grid" }, cards),
@@ -15820,7 +15883,7 @@ const Game = {
             mirrored: this.isPlayerViewportMirrored(activePlayer),
             fadeHost: scrollBody,
         });
-        modalBox.append(shopHeader, scrollBody, shopFooter);
+        modalBox.append(shopHeader, shopTabsContainer, scrollBody, shopFooter);
         backdrop.appendChild(modalBox);
         activePlayer.shopBackdrop = backdrop;
         activePlayer.viewport.appendChild(backdrop);

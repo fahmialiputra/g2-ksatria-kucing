@@ -8595,9 +8595,83 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
 }
 
 .endless-shop-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 12px;
+  background: rgba(9, 26, 18, 0.96);
+  border-bottom: 1.5px solid rgba(52, 211, 153, 0.28);
+  flex-shrink: 0;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 0;
+}
+
+.endless-shop-tabs .toggle-pill-btn,
+.endless-shop-tabs .shop-tab-pill {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: clamp(0.68rem, 2vw, 0.76rem);
+  font-weight: 800;
+  border-radius: 10px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.endless-shop-tabs .shop-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #0f172a;
+  font-size: 0.65rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.bag-merchant-quick-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.bag-merchant-quick-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #a7f3d0;
+}
+
+.bag-merchant-quick-actions {
   display: flex;
   gap: 8px;
-  margin-bottom: 0;
+}
+
+.bag-merchant-quick-btn {
+  flex: 1;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 800;
 }
 
 .endless-shop-wallet-bar {
@@ -11947,52 +12021,54 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
   padding: 5px 8px;
 }
 
-/* Sub-Wheel View 2: 5-Petal Circular Tactics Ring */
+/* Sub-Wheel View 2: Redesigned 5 Taktik Responsive Grid */
 .strategy-tactics-list.strategy-tactics-radial-ring {
   position: relative;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  width: min(250px, 72vw);
-  height: min(230px, 66vw);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  min-height: auto;
   margin: 0 auto;
-  border-radius: 999px;
+  border-radius: 18px;
   background: radial-gradient(circle at center, rgba(16, 60, 42, 0.76) 0%, rgba(7, 20, 15, 0.96) 74%);
   border: 1.5px solid rgba(52, 211, 153, 0.38);
+  padding: 10px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6);
   flex-shrink: 0;
 }
 
 .strategy-tactics-ring-track {
-  position: absolute;
-  width: min(160px, 48vw);
-  height: min(160px, 48vw);
-  border-radius: 999px;
-  border: 2px dashed rgba(56, 189, 248, 0.34);
-  pointer-events: none;
+  display: none;
 }
 
 .wheel-sub-hub-back-btn {
+  grid-column: 1 / -1;
   position: relative;
   z-index: 4;
-  width: clamp(56px, 17vw, 68px);
-  height: clamp(56px, 17vw, 68px);
-  border-radius: 999px;
+  width: 100%;
+  min-width: clamp(56px, 17vw, 68px);
+  min-height: 44px;
+  height: auto;
+  padding: 6px 12px;
+  border-radius: 12px;
   border: 2px solid #38bdf8;
   background: radial-gradient(circle at 35% 30%, #1e293b, #0f172a);
   color: #f8fafc;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 8px;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
   touch-action: manipulation;
 }
 
 .wheel-sub-hub-title {
-  font-size: clamp(0.62rem, 2vw, 0.69rem);
+  font-size: clamp(0.70rem, 2.2vw, 0.78rem);
   font-weight: 900;
   color: #fde047;
   line-height: 1.1;
@@ -12000,29 +12076,31 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
 }
 
 .wheel-sub-hub-sub {
-  font-size: clamp(0.58rem, 1.8vw, 0.64rem);
-  font-weight: 800;
+  font-size: clamp(0.60rem, 1.8vw, 0.66rem);
+  font-weight: 700;
   color: #bae6fd;
 }
 
 .strategy-tactics-radial-ring .strategic-tactic-option {
-  position: absolute;
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
   z-index: 5;
-  width: clamp(60px, 18vw, 72px);
-  min-height: 40px;
-  padding: 3px 5px;
-  border-radius: 999px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 10px;
+  border-radius: 12px;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  text-align: center;
+  justify-content: flex-start;
+  gap: 8px;
+  text-align: left;
   background: #0f172a;
   border: 1.5px solid #334155;
   color: #f8fafc;
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
-  transform: translate(-50%, -50%);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -12034,18 +12112,24 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
 }
 
 .petal-short-label {
-  font-size: clamp(0.60rem, 2vw, 0.68rem);
-  font-weight: 900;
-  line-height: 1.05;
-  white-space: nowrap;
+  font-size: clamp(0.66rem, 2vw, 0.74rem);
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: normal;
 }
 
-/* 5 radial angles around center (50%, 50%) with radius ~36% */
-.strategy-tactics-radial-ring .petal-pos-0 { top: 11%; left: 50%; }
-.strategy-tactics-radial-ring .petal-pos-1 { top: 38%; left: 86%; }
-.strategy-tactics-radial-ring .petal-pos-2 { top: 82%; left: 74%; }
-.strategy-tactics-radial-ring .petal-pos-3 { top: 82%; left: 26%; }
-.strategy-tactics-radial-ring .petal-pos-4 { top: 38%; left: 14%; }
+/* 5 tactic positions in 2+2+1 grid */
+.strategy-tactics-radial-ring .petal-pos-0,
+.strategy-tactics-radial-ring .petal-pos-1,
+.strategy-tactics-radial-ring .petal-pos-2,
+.strategy-tactics-radial-ring .petal-pos-3 {
+  grid-column: span 1;
+}
+
+.strategy-tactics-radial-ring .petal-pos-4 {
+  grid-column: 1 / -1;
+  justify-content: center;
+}
 
 .wheel-tactic-preview-line {
   width: 100%;
@@ -12300,12 +12384,13 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
   }
 
   .strategy-tactics-list.strategy-tactics-radial-ring {
-    width: 224px;
-    height: 208px;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
   }
 
   .strategy-tactics-radial-ring .strategic-tactic-option {
-    width: 72px;
-    min-height: 44px;
+    width: 100%;
+    min-height: 46px;
   }
 }

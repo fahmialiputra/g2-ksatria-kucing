@@ -1,4 +1,4 @@
-const CACHE_NAME = "ksatria-kucing-grade2-v2.37.0";
+const CACHE_NAME = "ksatria-kucing-grade2-v2.38.0";
 const ENEMY_EVOLUTION_ASSETS = [
     "slime-rimba",
     "goblin-pencuri",

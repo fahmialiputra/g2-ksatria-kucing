@@ -8,7 +8,7 @@ const App = {
     _teacherToolsUnlocked: false,
     progress: {
         schemaVersion: 4,
-        appVersion: "2.37.0",
+        appVersion: "2.38.0",
         coins: 5,
         unlockedLevels: 1,
         highestQuizScore: 0,
