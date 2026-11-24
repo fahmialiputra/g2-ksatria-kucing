@@ -2745,7 +2745,7 @@ const GameData = {
         },
     ],
 
-    APP_VERSION: "2.36.0",
+    APP_VERSION: "2.37.0",
     SAVE_SCHEMA_VERSION: 4,
     PLAYER_EXP_BASE: 90,
     PLAYER_EXP_GROWTH: 1.29,

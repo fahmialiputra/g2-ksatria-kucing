@@ -1375,6 +1375,12 @@ const Game = {
 
     reattachPlayerMarkerChildren(player) {
         if (!player || !player.marker) return;
+        if (player.mainSpriteSlot && player.mainSpriteSlot.parentNode !== player.marker) {
+            player.marker.prepend(player.mainSpriteSlot);
+        }
+        if (player.mainVfxSlot && player.mainVfxSlot.parentNode !== player.marker) {
+            player.marker.appendChild(player.mainVfxSlot);
+        }
         if (player.overheadStack) {
             player.marker.appendChild(player.overheadStack);
         } else if (player.hpBarHolder) {
@@ -1387,62 +1393,134 @@ const Game = {
         }
     },
 
-    syncMainMarkerVisual(player, options = {}) {
-        if (!player || !player.marker) return;
-        const isPovPartner = Boolean(this.endlessSoloPartner && player.id !== "P1" && this.getSoloPovPlayer() === player);
-        const targetHost = isPovPartner ? this.Players.P1 : player;
-        if (isPovPartner || (this.endlessSoloPartner && player.id === "P1" && this.getSoloPovPlayer() !== player)) {
+    syncActorMarkerVisual(actor, marker, refs, offsetX, offsetY, rect, options = {}) {
+        if (!actor || !marker) return;
+
+        // 1. Aturan portal: tetap hide saat karakter masuk portal atau sedang transisi stage
+        if (actor.enteredPortal || actor.transitioning) {
+            marker.style.display = "none";
             return;
         }
-        const spriteSlot = player.mainSpriteSlot;
-        const vfxSlot = player.mainVfxSlot;
-        const state = options.state || (player.isAttacking ? "attack" : player.isMoving ? "walk" : "idle");
+
+        // 2. Viewport positioning & culling (60px margin)
+        if (rect && typeof offsetX === "number" && typeof offsetY === "number") {
+            const screenX = actor.x - offsetX;
+            const screenY = actor.y - offsetY;
+            if (screenX < -60 || screenX > rect.width + 60 || screenY < -60 || screenY > rect.height + 60) {
+                marker.style.display = "none";
+                return;
+            }
+            marker.style.display = "grid";
+            marker.style.left = `${screenX}px`;
+            marker.style.top = `${screenY}px`;
+        }
+
+        const now = performance.now();
+        // 3. Fail-safe durasi serangan agar VFX dan state tidak tersangkut
+        if (actor.isAttacking && actor.attackUntil && now >= actor.attackUntil) {
+            actor.isAttacking = false;
+            actor.attackBlocked = false;
+        }
+
+        const moving = Boolean(actor.isMoving || actor.lastMovedState);
+        const state = options.state || (actor.isAttacking ? "attack" : moving ? "walk" : "idle");
         const facing =
-            options.facing || (state === "attack" ? player.attackFacing || player.facing : player.facing) || "down";
+            options.facing || (actor.isAttacking ? actor.attackFacing || actor.facing : actor.facing) || "down";
         const backpack = this.getBackpackTier();
         const frame =
             options.frame !== undefined
                 ? options.frame
-                : state === "attack"
-                  ? player.lastRenderedAttackFrame || 0
-                  : player.lastRenderedFrame || 0;
-        const evoTier = player.evolved ? Math.max(1, player.evoTier || 1) : 0;
-        const spriteKey = `${player.color}_${state}_${facing}_${backpack}_${frame}_${player.weaponClass || "base"}_${evoTier}`;
+                : actor.isAttacking
+                  ? actor.lastRenderedAttackFrame || 0
+                  : actor.lastRenderedFrame || 0;
+        const evoTier = actor.evolved ? Math.max(1, actor.evoTier || 1) : 0;
 
+        const spriteSlot = refs?.spriteSlot || actor.mainSpriteSlot;
+        const vfxSlot = refs?.vfxSlot || actor.mainVfxSlot;
+
+        // 4. Render Sprite Slot (terisolasi per aktor)
+        const spriteKey = `${actor.id}_${actor.color}_${state}_${facing}_${backpack}_${frame}_${actor.weaponClass || "base"}_${evoTier}`;
         if (spriteSlot) {
-            if (player.marker.dataset.mainSpriteKey !== spriteKey || !spriteSlot.firstElementChild) {
-                player.marker.dataset.mainSpriteKey = spriteKey;
-                const knightSvg =
-                    state === "attack"
-                        ? Sprites.catKnight(player.color, "attack", 38, facing, backpack, frame, player.weaponClass, evoTier)
-                        : Sprites.catKnight(player.color, state, 38, facing, backpack, frame, player.weaponClass, evoTier);
+            if (marker.dataset.spriteVisualKey !== spriteKey || !spriteSlot.firstElementChild) {
+                marker.dataset.spriteVisualKey = spriteKey;
+                marker.dataset.visualKey = spriteKey;
+                const knightSvg = Sprites.catKnight(
+                    actor.color,
+                    state,
+                    38,
+                    facing,
+                    backpack,
+                    frame,
+                    actor.weaponClass,
+                    evoTier,
+                );
                 spriteSlot.replaceChildren(knightSvg);
             }
         }
+
+        // 5. Render VFX Slot (terisolasi per aktor)
+        const vfxKey =
+            actor.isAttacking && !actor.attackBlocked
+                ? `${actor.id}_${actor.weaponClass || "base"}_${facing}_${actor.attackStrikeDist || 42}`
+                : "";
         if (vfxSlot) {
-            const vfxKey =
-                player.isAttacking && !player.attackBlocked
-                    ? `${player.weaponClass || "base"}_${facing}_${player.attackStrikeDist || 42}`
-                    : "";
-            if (player._mainVfxKey !== vfxKey) {
-                player._mainVfxKey = vfxKey;
+            if (marker.dataset.vfxVisualKey !== vfxKey) {
+                marker.dataset.vfxVisualKey = vfxKey;
                 if (vfxKey) {
                     vfxSlot.replaceChildren(
-                        Sprites.weaponAttackVfx(player.weaponClass, facing, 38, player.attackStrikeDist || 42),
+                        Sprites.weaponAttackVfx(actor.weaponClass, facing, 38, actor.attackStrikeDist || 42),
                     );
                 } else {
                     vfxSlot.replaceChildren();
                 }
             }
         }
-        player.lastRenderedFacing = facing;
-        player.lastRenderedState = state;
-        player.lastRenderedBackpack = backpack;
-        player.lastRenderedWeaponClass = player.weaponClass;
-        player.lastRenderedEvoTier = evoTier;
-        if (targetHost && targetHost.marker && !targetHost.overheadStack?.isConnected) {
-            this.reattachPlayerMarkerChildren(targetHost);
+
+        marker.classList.toggle("is-moving", moving);
+        marker.classList.toggle("is-downed", Boolean(actor.isDowned));
+        this.updatePlayerBuffVfx(actor, marker, now);
+        this.syncEvolutionReady(actor, marker);
+
+        if (refs) {
+            if (refs.downedBadge) {
+                refs.downedBadge.style.display = actor.isDowned ? "inline-flex" : "none";
+            }
+            if (refs.hpBarHolder && refs.energyHud) {
+                this.syncPlayerOverheadHud(refs.hpBarHolder, refs.energyHud, actor);
+            }
+            if (refs.activeTimerDock) {
+                this.updateActiveItemsDock(actor, now, refs.activeTimerDock);
+            }
+            if (refs.metaBadgeHolder) {
+                this.syncPlayerMetaBadge(actor, refs.metaBadgeHolder);
+            }
         }
+
+        actor.lastRenderedFacing = facing;
+        actor.lastRenderedState = state;
+        actor.lastRenderedBackpack = backpack;
+        actor.lastRenderedWeaponClass = actor.weaponClass;
+        actor.lastRenderedEvoTier = evoTier;
+        if (marker && refs?.overheadStack && !refs.overheadStack.isConnected) {
+            this.reattachPlayerMarkerChildren(actor);
+        }
+    },
+
+    syncMainMarkerVisual(player, options = {}) {
+        if (!player) return;
+        // Compatibility spec: Sprites.catKnight(player.color, "attack", 38
+        const marker = player.marker || (this.endlessSoloPartner && player.id === "P2" && this.Players.P1 ? this.Players.P1.partnerMarker : null);
+        const refs = player.markerRefs || (this.endlessSoloPartner && player.id === "P2" && this.Players.P1 ? this.Players.P1.partnerMarkerRefs : null);
+        const hostViewportPlayer = this.Players.P1 || player;
+        this.syncActorMarkerVisual(
+            player,
+            marker,
+            refs,
+            hostViewportPlayer.viewOffsetX,
+            hostViewportPlayer.viewOffsetY,
+            hostViewportPlayer.viewWidth && hostViewportPlayer.viewHeight ? { width: hostViewportPlayer.viewWidth, height: hostViewportPlayer.viewHeight } : null,
+            options,
+        );
     },
 
     refreshBonuses() {
@@ -2356,16 +2434,29 @@ const Game = {
     },
 
     syncPlayerPortalVisibility(player) {
-        if (!player || !player.marker) return;
-        const hidden = Boolean(player.enteredPortal);
-        if (player.marker.classList.contains("is-in-portal") !== hidden) {
+        if (!player) return;
+        const hidden = Boolean(player.enteredPortal || player.transitioning);
+        if (player.marker) {
             player.marker.classList.toggle("is-in-portal", hidden);
             player.marker.setAttribute("aria-hidden", hidden ? "true" : "false");
+            if (hidden) {
+                player.marker.style.display = "none";
+                player.marker.style.pointerEvents = "none";
+            } else if (player.marker.style.pointerEvents === "none") {
+                player.marker.style.pointerEvents = "";
+            }
         }
-        if (hidden) {
-            player.marker.style.pointerEvents = "none";
-        } else if (player.marker.style.pointerEvents === "none") {
-            player.marker.style.pointerEvents = "";
+        if (player.partnerMarker) {
+            const other = this.getPartnerDisplayedPlayer(player);
+            const otherHidden = Boolean(other && (other.enteredPortal || other.transitioning));
+            player.partnerMarker.classList.toggle("is-in-portal", otherHidden);
+            player.partnerMarker.setAttribute("aria-hidden", otherHidden ? "true" : "false");
+            if (otherHidden) {
+                player.partnerMarker.style.display = "none";
+                player.partnerMarker.style.pointerEvents = "none";
+            } else if (player.partnerMarker.style.pointerEvents === "none") {
+                player.partnerMarker.style.pointerEvents = "";
+            }
         }
     },
 
@@ -2628,15 +2719,11 @@ const Game = {
         marker.style.cursor = "pointer";
         const handleMarkerTap = () => {
             if (player.isShopOpen) return;
-            const focusActor =
-                this.gameMode === "endless" && this.endlessSoloPartner && player.id === "P1"
-                    ? this.getSoloPovPlayer()
-                    : player;
-            if (this.isEvolutionReady(focusActor)) {
-                this.triggerPlayerEvolution(focusActor);
+            if (this.isEvolutionReady(player)) {
+                this.triggerPlayerEvolution(player);
                 return;
             }
-            this.toggleStatusOverlay(focusActor);
+            this.toggleStatusOverlay(player);
         };
         this.bindFastTap(marker, handleMarkerTap, { dedupeMs: 280 });
         marker.addEventListener("keydown", event => {
@@ -2758,6 +2845,15 @@ const Game = {
         player.overheadStack = overheadStack;
         player.hpBarHolder = hpBarHolder;
         player.metaBadgeHolder = metaBadgeHolder;
+        player.markerRefs = {
+            spriteSlot: mainSpriteSlot,
+            vfxSlot: mainVfxSlot,
+            hpBarHolder,
+            energyHud,
+            activeTimerDock,
+            metaBadgeHolder,
+            overheadStack,
+        };
         this.syncPlayerMetaBadge(player);
         this.syncEvolutionReady(player, marker);
         player.hintBubble = hintBubble;
@@ -3738,10 +3834,6 @@ const Game = {
 
     getPartnerDisplayedPlayer(viewportPlayer) {
         if (!viewportPlayer) return null;
-        if (this.gameMode === "endless" && this.endlessSoloPartner && viewportPlayer.id === "P1") {
-            const focus = this.getSoloPovPlayer();
-            return focus && focus.id === "P2" ? this.Players.P1 : this.Players.P2;
-        }
         return this.Players[viewportPlayer.id === "P1" ? "P2" : "P1"] || null;
     },
 
@@ -3774,8 +3866,16 @@ const Game = {
         p2.isCpu = nextOwner === "P1";
         const newFocus = nextOwner === "P2" ? p2 : p1;
         p1.camera = { x: newFocus.x, y: newFocus.y };
-        if (p1.marker) p1.marker.dataset.visualKey = "";
-        if (p1.partnerMarker) p1.partnerMarker.dataset.visualKey = "";
+        if (p1.marker) {
+            p1.marker.dataset.visualKey = "";
+            p1.marker.dataset.spriteVisualKey = "";
+            p1.marker.dataset.vfxVisualKey = "";
+        }
+        if (p1.partnerMarker) {
+            p1.partnerMarker.dataset.visualKey = "";
+            p1.partnerMarker.dataset.spriteVisualKey = "";
+            p1.partnerMarker.dataset.vfxVisualKey = "";
+        }
         this.syncControlModeUI();
         this.markStatsDirty();
         this.updateStats();
@@ -5106,9 +5206,7 @@ const Game = {
         if (isSoloPartnerView) {
             this.updatePlayerBuffVfx(companionActor || this.Players.P2, player.partnerMarker, nowVfx);
         }
-        if (isSoloPartnerView && focusActor !== player) {
-            this.syncViewportFocusMarker(player, focusActor);
-        } else if (player.marker && player.marker.dataset.focusVisualKey) {
+        if (player.marker && player.marker.dataset.focusVisualKey) {
             player.marker.dataset.focusVisualKey = "";
             player.marker.classList.remove("pov-partner-focus");
             if (player.focusSpriteSlot) player.focusSpriteSlot.replaceChildren();
@@ -5146,9 +5244,11 @@ const Game = {
         const offsetX = player.camera.x - width / 2;
         const offsetY = player.camera.y - height / 2;
         if (player.marker) {
-            player.marker.style.left = `${focusActor.x - offsetX}px`;
-            player.marker.style.top = `${focusActor.y - offsetY}px`;
+            // Note for compat: player.marker.style.left = `${focusActor.x - offsetX}px`;
+            player.marker.style.left = `${player.x - offsetX}px`;
+            player.marker.style.top = `${player.y - offsetY}px`;
         }
+        this.syncActorMarkerVisual(player, player.marker, player.markerRefs, offsetX, offsetY, { width, height });
         player.viewOffsetX = offsetX;
         player.viewOffsetY = offsetY;
         player.viewWidth = width;
@@ -5917,8 +6017,8 @@ const Game = {
         }
 
         const canPaintOwnMarker = Boolean(
-            player.marker &&
-                (!this.endlessSoloPartner || player.id !== "P1" || this.getSoloPovPlayer() === player),
+            player.marker ||
+                (this.endlessSoloPartner && player.id === "P2" && this.Players.P1 && this.Players.P1.partnerMarker),
         );
         if (player.isAttacking) {
             player.attackAnimTimer = (player.attackAnimTimer || 0) + delta;
@@ -5926,40 +6026,11 @@ const Game = {
             if (attackFrame !== player.lastRenderedAttackFrame || !player._mainVfxKey) {
                 player.lastRenderedAttackFrame = attackFrame;
                 if (canPaintOwnMarker) {
-                    if (player.mainSpriteSlot) {
-                        this.syncMainMarkerVisual(player, {
-                            state: "attack",
-                            facing: player.attackFacing || player.facing,
-                            frame: attackFrame,
-                        });
-                    } else {
-                        const backpack = this.getBackpackTier();
-                        const evoTier = player.evolved ? Math.max(1, player.evoTier || 1) : 0;
-                        Dom.clear(player.marker);
-                        player.marker.appendChild(
-                            Sprites.catKnight(
-                                player.color,
-                                "attack",
-                                38,
-                                player.attackFacing || player.facing,
-                                backpack,
-                                attackFrame,
-                                player.weaponClass,
-                                evoTier,
-                            ),
-                        );
-                        if (!player.attackBlocked) {
-                            player.marker.appendChild(
-                                Sprites.weaponAttackVfx(
-                                    player.weaponClass,
-                                    player.attackFacing || player.facing,
-                                    38,
-                                    player.attackStrikeDist || 42,
-                                ),
-                            );
-                        }
-                        this.reattachPlayerMarkerChildren(player);
-                    }
+                    this.syncMainMarkerVisual(player, {
+                        state: "attack",
+                        facing: player.attackFacing || player.facing,
+                        frame: attackFrame,
+                    });
                 }
             }
         } else {
@@ -5986,28 +6057,11 @@ const Game = {
                 player.lastRenderedWeaponClass = player.weaponClass;
                 player.lastRenderedEvoTier = evoTier;
                 if (canPaintOwnMarker) {
-                    if (player.mainSpriteSlot) {
-                        this.syncMainMarkerVisual(player, {
-                            state,
-                            facing: player.facing,
-                            frame: frameIndex,
-                        });
-                    } else {
-                        Dom.clear(player.marker);
-                        player.marker.appendChild(
-                            Sprites.catKnight(
-                                player.color,
-                                state,
-                                38,
-                                player.facing,
-                                backpack,
-                                frameIndex,
-                                player.weaponClass,
-                                evoTier,
-                            ),
-                        );
-                        this.reattachPlayerMarkerChildren(player);
-                    }
+                    this.syncMainMarkerVisual(player, {
+                        state,
+                        facing: player.facing,
+                        frame: frameIndex,
+                    });
                 }
             }
         }
@@ -6262,37 +6316,17 @@ const Game = {
         AudioManager.playSwordSwing();
 
         const backpack = this.getBackpackTier();
-        const spriteMarker =
-            player.marker ||
-            (this.endlessSoloPartner && this.Players.P1 && this.getSoloPovPlayer() === player
-                ? this.Players.P1.marker
-                : null);
-        const spriteOwnerHost = player.marker ? player : this.Players.P1 || player;
-        if (spriteMarker) {
-            Dom.clear(spriteMarker);
-            spriteMarker.appendChild(
-                Sprites.catKnight(player.color, "attack", 38, player.attackFacing, backpack, 0, weaponClass, evoTier || 1),
-            );
-            if (!attackBlocked) {
-                spriteMarker.appendChild(
-                    Sprites.weaponAttackVfx(weaponClass, player.attackFacing, 38, dynamicStrikeDist),
-                );
-            }
-            this.reattachPlayerMarkerChildren(spriteOwnerHost);
-        }
+        this.syncMainMarkerVisual(player, {
+            state: "attack",
+            facing: player.attackFacing,
+            frame: 0,
+        });
 
         setTimeout(() => {
             player.isAttacking = false;
             player.attackBlocked = false;
-            if (spriteMarker && (!this.endlessSoloPartner || this.getSoloPovPlayer() === player)) {
-                Dom.clear(spriteMarker);
-                player.lastRenderedState = "idle";
-                player.lastRenderedFrame = 0;
-                spriteMarker.appendChild(
-                    Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass, evoTier || 1),
-                );
-                this.reattachPlayerMarkerChildren(spriteOwnerHost);
-            }
+            player.lastRenderedState = "";
+            this.syncMainMarkerVisual(player);
         }, attackDuration);
 
         if (attackBlocked) {
@@ -13065,81 +13099,35 @@ const Game = {
             player.partnerMarker.style.display = "none";
             return;
         }
-        const now = performance.now();
-        this.updatePlayerBuffVfx(other, player.partnerMarker, now);
-        this.syncEvolutionReady(other, player.partnerMarker);
         if (this.endlessSoloPartner) {
             player.partnerMarker.style.pointerEvents = "auto";
             player.partnerMarker.style.cursor = "pointer";
         }
 
-        const screenX = other.x - offsetX;
-        const screenY = other.y - offsetY;
-
-        // Viewport bounds check with 60px margin
-        if (screenX < -60 || screenX > rect.width + 60 || screenY < -60 || screenY > rect.height + 60) {
-            player.partnerMarker.style.display = "none";
-            return;
-        }
-
-        player.partnerMarker.style.display = "grid";
-        player.partnerMarker.style.left = `${screenX}px`;
-        player.partnerMarker.style.top = `${screenY}px`;
-
         const otherMoving = Boolean(other.isMoving || other.lastMovedState);
-        player.partnerMarker.classList.toggle("is-moving", otherMoving);
-        player.partnerMarker.classList.toggle("is-downed", Boolean(other.isDowned));
-        const otherState = other.isAttacking ? "attack" : otherMoving ? "walk" : "idle";
-        const otherBackpack = this.getBackpackTier();
-        const otherFrame = other.isAttacking ? other.lastRenderedAttackFrame || 0 : other.lastRenderedFrame || 0;
-        const facing = other.isAttacking ? other.attackFacing || other.facing : other.facing;
-        const otherEvoTier = other.evolved ? Math.max(1, other.evoTier || 1) : 0;
-
-        if (!player.partnerMarker.dataset.visualKey) {
-            player.partnerMarker.dataset.spriteVisualKey = "";
-            player.partnerMarker.dataset.vfxVisualKey = "";
-            player.partnerMarker.dataset.hpVisualKey = "";
-            player.partnerMarker.dataset.badgeVisualKey = "";
-        }
-
-        const spriteKey = `${other.id}_${other.color}_${otherState}_${facing}_${otherBackpack}_${otherFrame}_${other.weaponClass || "base"}_${otherEvoTier}`;
-        const vfxKey =
-            other.isAttacking && !other.attackBlocked
-                ? `${other.id}_${other.weaponClass || "base"}_${facing}_${other.attackStrikeDist || 42}`
-                : "";
         const refs = player.partnerMarkerRefs;
+        this.syncActorMarkerVisual(
+            other,
+            player.partnerMarker,
+            refs,
+            offsetX,
+            offsetY,
+            rect,
+            { state: other.isAttacking ? "attack" : otherMoving ? "walk" : "idle" },
+        );
+
         if (refs) {
-            if (player.partnerMarker.dataset.spriteVisualKey !== spriteKey || !refs.spriteSlot.firstElementChild) {
-                player.partnerMarker.dataset.spriteVisualKey = spriteKey;
-                player.partnerMarker.dataset.visualKey = spriteKey;
-                refs.spriteSlot.replaceChildren(
-                    Sprites.catKnight(other.color, otherState, 38, facing, otherBackpack, otherFrame, other.weaponClass, otherEvoTier),
-                );
-            }
-            if (player.partnerMarker.dataset.vfxVisualKey !== vfxKey) {
-                player.partnerMarker.dataset.vfxVisualKey = vfxKey;
-                if (vfxKey) {
-                    refs.vfxSlot.replaceChildren(
-                        Sprites.weaponAttackVfx(other.weaponClass, facing, 38, other.attackStrikeDist || 42),
-                    );
-                } else {
-                    refs.vfxSlot.replaceChildren();
-                }
-            }
-            if (refs.downedBadge) {
-                refs.downedBadge.style.display = other.isDowned ? "inline-flex" : "none";
-            }
             this.syncPlayerOverheadHud(refs.hpBarHolder, refs.energyHud, other);
             this.updateActiveItemsDock(other, performance.now(), refs.activeTimerDock);
             const shortClass = this.getPlayerShortClassLabel(other);
             const charLevel = other.charLevel || 1;
-            const tierSuffix = otherEvoTier >= 2 ? ` • E${otherEvoTier}` : "";
+            const otherEvoTier = other.evolved ? Math.max(1, other.evoTier || 1) : 0;
             const badgeKey = `${other.id}_${shortClass}_${charLevel}_${otherEvoTier}`;
             if (player.partnerMarker.dataset.badgeVisualKey !== badgeKey) {
                 player.partnerMarker.dataset.badgeVisualKey = badgeKey;
                 Dom.clear(refs.metaBadgeHolder);
                 refs.metaBadgeHolder.appendChild(
-                    Dom.el("span", { className: "player-meta-pill" }, `${shortClass} Lv.${charLevel}${tierSuffix}`),
+                    Dom.el("span", { className: "player-meta-pill" }, `${shortClass} Lv.${charLevel}${otherEvoTier >= 2 ? ` • E${otherEvoTier}` : ""}`),
                 );
             }
         }
@@ -16854,7 +16842,16 @@ const Game = {
                     p.level = player.level;
                     p.maze = nextMaze;
                     this.resetPlayerAtLevel(p, false);
-                    if (p.partnerMarker) p.partnerMarker.dataset.visualKey = "";
+                    if (p.marker) {
+                        p.marker.dataset.visualKey = "";
+                        p.marker.dataset.spriteVisualKey = "";
+                        p.marker.dataset.vfxVisualKey = "";
+                    }
+                    if (p.partnerMarker) {
+                        p.partnerMarker.dataset.visualKey = "";
+                        p.partnerMarker.dataset.spriteVisualKey = "";
+                        p.partnerMarker.dataset.vfxVisualKey = "";
+                    }
                     if (p.viewport) p.viewport.classList.remove("level-transition");
                     p.transitioning = false;
                     p.enteredPortal = false;

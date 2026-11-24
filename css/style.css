@@ -2697,15 +2697,17 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
 
 .app-header {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  min-height: 64px;
-  padding: 8px 16px;
-  border-bottom: 2px solid rgba(52, 211, 153, 0.25);
-  background: rgba(9, 26, 18, 0.96);
+  gap: 8px;
+  min-height: 42px;
+  max-height: 46px;
+  padding: 4px 10px;
+  border-bottom: 1px solid rgba(52, 211, 153, 0.22);
+  background: rgba(9, 26, 18, 0.88);
   backdrop-filter: blur(12px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
   z-index: 10;
 }
 
@@ -2717,19 +2719,19 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
 
 .header-section-general {
   flex: 0 0 auto;
-  gap: 10px;
+  gap: 8px;
 }
 
 .btn-header-back {
-  min-height: 38px;
-  padding: 6px 14px;
-  border-radius: var(--radius-md);
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
   background: rgba(22, 60, 42, 0.88);
   border: 1.5px solid rgba(52, 211, 153, 0.35);
   color: #f8fafc;
   font-weight: 700;
-  font-size: 0.88rem;
-  gap: 6px;
+  font-size: 0.78rem;
+  gap: 5px;
 }
 
 .btn-header-back:hover {
@@ -2740,10 +2742,10 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
 .header-chip-timer {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 38px;
-  padding: 5px 12px;
-  border-radius: var(--radius-md);
+  gap: 5px;
+  min-height: 30px;
+  padding: 3px 9px;
+  border-radius: 999px;
   background: rgba(14, 38, 27, 0.9);
   border: 1.5px solid rgba(52, 211, 153, 0.35);
 }
@@ -2751,7 +2753,7 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
 .header-chip-timer #game-timer {
   color: #34d399;
   font-family: var(--font-mono);
-  font-size: 0.94rem;
+  font-size: 0.86rem;
   font-weight: 800;
 }
 
@@ -2761,8 +2763,8 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
   align-items: center;
   flex: 1 1 auto;
   justify-content: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
 
 .stat-chip-level {
@@ -2778,15 +2780,15 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
 .player-stats {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
 
 .player-stat-set {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
+  gap: 5px;
+  padding: 2px 6px;
   border-radius: var(--radius-md);
   background: rgba(8, 20, 14, 0.65);
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -2795,11 +2797,11 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
 .player-badge-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
+  gap: 4px;
+  padding: 2px 6px;
   border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.06);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   color: #fef08a;
   font-weight: 800;
 }
@@ -2807,13 +2809,13 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
 .stat-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 34px;
-  padding: 4px 9px;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 8px;
   border: 1px solid rgba(52, 211, 153, 0.28);
-  border-radius: 10px;
+  border-radius: 999px;
   background: var(--bg-panel);
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -2823,7 +2825,7 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
 }
 
 .stat-label {
-  color: var(--text-muted);
+  display: none;
 }
 
 /* =========================================================================
@@ -3778,7 +3780,7 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
 }
 
 .maze-player.pov-partner-focus > .cat-knight-sprite {
-  display: none;
+  display: grid;
 }
 
 .maze-player.pov-partner-focus > .maze-player-focus-sprite-slot {
@@ -3786,7 +3788,8 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
 }
 
 .maze-player > .sword-slash-svg,
-.maze-player > .marker-vfx-slot > .sword-slash-svg {
+.maze-player > .marker-vfx-slot > .sword-slash-svg,
+.maze-player > .partner-vfx-slot > .sword-slash-svg {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -4078,11 +4081,12 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
   }
   .app-header:not(.header-layout-stacked-mirror) {
     gap: 6px;
-    padding: 6px;
+    padding: 4px 8px;
   }
   .app-header:not(.header-layout-stacked-mirror):not(.header-layout-side-by-side) .game-header-stats {
     gap: 4px;
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: nowrap;
   }
   .general-stats {
     gap: 4px;
@@ -4523,22 +4527,30 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
   }
 
   .app-header:not(.header-layout-stacked-mirror) {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    padding: 8px 10px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 40px;
+    max-height: 44px;
+    padding: 3px 6px;
   }
 
   .app-header:not(.header-layout-stacked-mirror):not(.header-layout-side-by-side) .header-section-general {
-    justify-content: space-between;
-    width: 100%;
+    flex: 0 0 auto;
+    gap: 6px;
   }
 
   .app-header:not(.header-layout-stacked-mirror):not(.header-layout-side-by-side) .header-section-individual,
   .app-header:not(.header-layout-stacked-mirror):not(.header-layout-side-by-side) .game-header-stats {
-    justify-content: space-between;
-    width: 100%;
-    align-items: flex-start;
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    align-items: center;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 4px;
   }
 
   .control-dock {
@@ -10330,31 +10342,41 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
   transition: opacity 0.18s ease;
 }
 
-.maze-player > .sword-slash-svg.slash-wide {
+.maze-player > .sword-slash-svg.slash-wide,
+.maze-player > .marker-vfx-slot > .sword-slash-svg.slash-wide,
+.maze-player > .partner-vfx-slot > .sword-slash-svg.slash-wide {
   width: 128px;
   height: 62px;
   filter: drop-shadow(0 0 8px rgba(249, 115, 22, 0.72));
 }
 
-.maze-player > .sword-slash-svg.slash-long {
+.maze-player > .sword-slash-svg.slash-long,
+.maze-player > .marker-vfx-slot > .sword-slash-svg.slash-long,
+.maze-player > .partner-vfx-slot > .sword-slash-svg.slash-long {
   width: 126px;
   height: 34px;
   filter: drop-shadow(0 0 7px rgba(52, 211, 153, 0.78));
 }
 
-.maze-player > .sword-slash-svg.slash-dual-sword {
+.maze-player > .sword-slash-svg.slash-dual-sword,
+.maze-player > .marker-vfx-slot > .sword-slash-svg.slash-dual-sword,
+.maze-player > .partner-vfx-slot > .sword-slash-svg.slash-dual-sword {
   width: 56px;
   height: 56px;
   filter: drop-shadow(0 0 6px rgba(45, 212, 191, 0.75));
 }
 
-.maze-player > .sword-slash-svg.slash-shield-sword {
+.maze-player > .sword-slash-svg.slash-shield-sword,
+.maze-player > .marker-vfx-slot > .sword-slash-svg.slash-shield-sword,
+.maze-player > .partner-vfx-slot > .sword-slash-svg.slash-shield-sword {
   width: 56px;
   height: 56px;
   filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.78));
 }
 
-.maze-player > .sword-slash-svg.slash-archer {
+.maze-player > .sword-slash-svg.slash-archer,
+.maze-player > .marker-vfx-slot > .sword-slash-svg.slash-archer,
+.maze-player > .partner-vfx-slot > .sword-slash-svg.slash-archer {
   width: 50px;
   height: 50px;
   filter: drop-shadow(0 0 6px rgba(74, 222, 128, 0.75));
@@ -11839,6 +11861,10 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
 .strategic-tactics-popover.strategy-wheel-popover {
   border-radius: 24px;
   gap: 6px;
+  max-height: min(85dvh, 500px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 
 .wheel-view-pane,
@@ -11928,8 +11954,8 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  width: 244px;
-  height: 224px;
+  width: min(250px, 72vw);
+  height: min(230px, 66vw);
   margin: 0 auto;
   border-radius: 999px;
   background: radial-gradient(circle at center, rgba(16, 60, 42, 0.76) 0%, rgba(7, 20, 15, 0.96) 74%);
@@ -11939,8 +11965,8 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
 
 .strategy-tactics-ring-track {
   position: absolute;
-  width: 158px;
-  height: 158px;
+  width: min(160px, 48vw);
+  height: min(160px, 48vw);
   border-radius: 999px;
   border: 2px dashed rgba(56, 189, 248, 0.34);
   pointer-events: none;
@@ -11949,8 +11975,8 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
 .wheel-sub-hub-back-btn {
   position: relative;
   z-index: 4;
-  width: 84px;
-  height: 84px;
+  width: clamp(56px, 17vw, 68px);
+  height: clamp(56px, 17vw, 68px);
   border-radius: 999px;
   border: 2px solid #38bdf8;
   background: radial-gradient(circle at 35% 30%, #1e293b, #0f172a);
@@ -11966,7 +11992,7 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
 }
 
 .wheel-sub-hub-title {
-  font-size: 0.69rem;
+  font-size: clamp(0.62rem, 2vw, 0.69rem);
   font-weight: 900;
   color: #fde047;
   line-height: 1.1;
@@ -11974,7 +12000,7 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
 }
 
 .wheel-sub-hub-sub {
-  font-size: 0.64rem;
+  font-size: clamp(0.58rem, 1.8vw, 0.64rem);
   font-weight: 800;
   color: #bae6fd;
 }
@@ -11982,10 +12008,11 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
 .strategy-tactics-radial-ring .strategic-tactic-option {
   position: absolute;
   z-index: 5;
-  width: 78px;
-  min-height: 44px;
-  padding: 4px 6px;
+  width: clamp(60px, 18vw, 72px);
+  min-height: 40px;
+  padding: 3px 5px;
   border-radius: 999px;
+  display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -11996,6 +12023,8 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
   color: #f8fafc;
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
   transform: translate(-50%, -50%);
+  cursor: pointer;
+  touch-action: manipulation;
 }
 
 .strategy-tactics-radial-ring .strategic-tactic-option.selected {
@@ -12005,18 +12034,18 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
 }
 
 .petal-short-label {
-  font-size: 0.66rem;
+  font-size: clamp(0.60rem, 2vw, 0.68rem);
   font-weight: 900;
   line-height: 1.05;
   white-space: nowrap;
 }
 
-/* 5 radial angles around center (50%, 50%) with radius ~35% */
-.strategy-tactics-radial-ring .petal-pos-0 { top: 13%; left: 50%; }
-.strategy-tactics-radial-ring .petal-pos-1 { top: 38%; left: 84%; }
-.strategy-tactics-radial-ring .petal-pos-2 { top: 80%; left: 73%; }
-.strategy-tactics-radial-ring .petal-pos-3 { top: 80%; left: 27%; }
-.strategy-tactics-radial-ring .petal-pos-4 { top: 38%; left: 16%; }
+/* 5 radial angles around center (50%, 50%) with radius ~36% */
+.strategy-tactics-radial-ring .petal-pos-0 { top: 11%; left: 50%; }
+.strategy-tactics-radial-ring .petal-pos-1 { top: 38%; left: 86%; }
+.strategy-tactics-radial-ring .petal-pos-2 { top: 82%; left: 74%; }
+.strategy-tactics-radial-ring .petal-pos-3 { top: 82%; left: 26%; }
+.strategy-tactics-radial-ring .petal-pos-4 { top: 38%; left: 14%; }
 
 .wheel-tactic-preview-line {
   width: 100%;
