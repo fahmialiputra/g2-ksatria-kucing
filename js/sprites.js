@@ -6725,6 +6725,48 @@ const Sprites = {
         );
     },
 
+    lockedSkillSilhouette(size = 26) {
+        return Dom.svgEl(
+            "svg",
+            {
+                viewBox: "0 0 32 32",
+                width: size,
+                height: size,
+                className: "locked-skill-silhouette-svg",
+                "aria-hidden": "true",
+            },
+            [
+                Dom.svgEl("circle", {
+                    cx: 16,
+                    cy: 16,
+                    r: 14,
+                    fill: "#090d16",
+                    stroke: "#1e293b",
+                    "stroke-width": 1.6,
+                }),
+                Dom.svgEl("path", {
+                    d: "M16 5 L24 9.5 V17.5 C24 22.4 20.4 25.8 16 27.5 C11.6 25.8 8 22.4 8 17.5 V9.5 Z",
+                    fill: "#020617",
+                    stroke: "#0f172a",
+                    "stroke-width": 1.2,
+                }),
+                Dom.svgEl("path", {
+                    d: "M13.2 12.6 C13.2 10.7 14.5 9.6 16.2 9.6 C18 9.6 19.3 10.7 19.3 12.3 C19.3 13.7 18.4 14.5 17.2 15.2 C16.3 15.7 16 16.2 16 17.4",
+                    fill: "none",
+                    stroke: "#94a3b8",
+                    "stroke-width": 2.3,
+                    "stroke-linecap": "round",
+                }),
+                Dom.svgEl("circle", {
+                    cx: 16,
+                    cy: 21.3,
+                    r: 1.45,
+                    fill: "#94a3b8",
+                }),
+            ],
+        );
+    },
+
     /**
      * In-world Entity HP Progress Bar
      * @param {number} currentHp

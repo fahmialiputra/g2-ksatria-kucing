@@ -3744,12 +3744,16 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
   height: 100%;
 }
 
-.maze-player > .cat-knight-sprite {
+.maze-player > .cat-knight-sprite,
+.maze-player > .marker-sprite-slot {
   grid-area: 1 / 1;
   width: 100%;
   height: 100%;
   position: relative;
   z-index: 1;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
 }
 
 .maze-player-focus-sprite-slot {
@@ -3762,6 +3766,17 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
   z-index: 1;
 }
 
+.maze-player > .marker-vfx-slot {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 4;
+}
+
 .maze-player.pov-partner-focus > .cat-knight-sprite {
   display: none;
 }
@@ -3770,12 +3785,39 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
   display: grid;
 }
 
-.maze-player > .sword-slash-svg {
+.maze-player > .sword-slash-svg,
+.maze-player > .marker-vfx-slot > .sword-slash-svg {
   position: absolute;
+  left: 50%;
+  top: 50%;
   pointer-events: none;
   z-index: 4;
   width: 115%;
   height: 115%;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+}
+
+@keyframes playerDodgeDashFlash {
+  0% {
+    filter: drop-shadow(-8px 0 0 rgba(103, 232, 249, 0.72)) drop-shadow(0 0 10px rgba(34, 211, 238, 0.9));
+    opacity: 0.78;
+  }
+  50% {
+    filter: drop-shadow(8px 0 0 rgba(103, 232, 249, 0.65)) drop-shadow(0 0 12px rgba(56, 189, 248, 0.85));
+    opacity: 0.92;
+  }
+  100% {
+    filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.45));
+    opacity: 1;
+  }
+}
+
+.maze-player.is-dodging > .marker-sprite-slot,
+.maze-player.is-dodging > .maze-player-focus-sprite-slot,
+.maze-player.is-dodging > .partner-sprite-slot {
+  animation: playerDodgeDashFlash 260ms ease-out;
 }
 
 .maze-goal,
@@ -8980,14 +9022,24 @@ body:not(.teacher-tools-unlocked) #btn-menu-game {
   grid-area: 1 / 1;
   width: 100%;
   height: 100%;
+  position: relative;
   display: grid;
   place-items: center;
   pointer-events: none;
 }
 
+.maze-player-partner > .partner-vfx-slot {
+  z-index: 4;
+}
+
 .maze-player-partner > .partner-vfx-slot > .sword-slash-svg {
+  position: absolute;
   left: 50%;
   top: 50%;
+  width: 115%;
+  height: 115%;
+  z-index: 4;
+  pointer-events: none;
   max-width: none;
   max-height: none;
   overflow: visible;
@@ -11775,6 +11827,456 @@ body.is-touch-input [data-independent-scroll][data-mirrored-scroll="1"] {
 
 .layout-2p-side-by-side .strategic-tactics-popover.strategy-wheel-popover,
 .layout-2p-stacked-mirror .strategic-tactics-popover.strategy-wheel-popover {
-  width: min(290px, 94%);
-  max-height: min(76%, 320px);
+  width: min(296px, 95%);
+  max-height: min(82%, 345px);
+}
+
+/* =========================================================
+ * v2.36.0 Multi-Ring Drill-Down Radial Wheel, Mercenary Sell,
+ * Projectile Dodge VFX & Minimalist Status Card
+ * ========================================================= */
+
+.strategic-tactics-popover.strategy-wheel-popover {
+  border-radius: 24px;
+  gap: 6px;
+}
+
+.wheel-view-pane,
+.wheel-view-tactics {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+}
+
+.wheel-view-main .strategy-wheel-dial.auto-strategy-panel {
+  min-height: 204px;
+  border-radius: 22px;
+}
+
+.wheel-view-main .strategy-wheel-ring {
+  width: 152px;
+  height: 152px;
+}
+
+.wheel-view-main .strategy-wheel-node.wheel-slot-nw {
+  top: 10px;
+  left: 8px;
+}
+
+.wheel-view-main .strategy-wheel-node.wheel-slot-ne {
+  top: 10px;
+  right: 8px;
+}
+
+.wheel-view-main .strategy-wheel-node.wheel-slot-s {
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.wheel-gear-branch-btn {
+  position: absolute;
+  z-index: 4;
+  min-width: 72px;
+  min-height: 44px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(148, 163, 184, 0.55);
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.45);
+  touch-action: manipulation;
+}
+
+.wheel-branch-tactics {
+  left: 8px;
+  bottom: 12px;
+  border-color: rgba(253, 224, 71, 0.55);
+}
+
+.wheel-branch-items {
+  right: 8px;
+  bottom: 12px;
+  border-color: rgba(134, 239, 172, 0.55);
+}
+
+.wheel-main-caption {
+  width: 100%;
+  text-align: center;
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(52, 211, 153, 0.25);
+  border-radius: 10px;
+  padding: 5px 8px;
+}
+
+/* Sub-Wheel View 2: 5-Petal Circular Tactics Ring */
+.strategy-tactics-list.strategy-tactics-radial-ring {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 244px;
+  height: 224px;
+  margin: 0 auto;
+  border-radius: 999px;
+  background: radial-gradient(circle at center, rgba(16, 60, 42, 0.76) 0%, rgba(7, 20, 15, 0.96) 74%);
+  border: 1.5px solid rgba(52, 211, 153, 0.38);
+  flex-shrink: 0;
+}
+
+.strategy-tactics-ring-track {
+  position: absolute;
+  width: 158px;
+  height: 158px;
+  border-radius: 999px;
+  border: 2px dashed rgba(56, 189, 248, 0.34);
+  pointer-events: none;
+}
+
+.wheel-sub-hub-back-btn {
+  position: relative;
+  z-index: 4;
+  width: 84px;
+  height: 84px;
+  border-radius: 999px;
+  border: 2px solid #38bdf8;
+  background: radial-gradient(circle at 35% 30%, #1e293b, #0f172a);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  touch-action: manipulation;
+}
+
+.wheel-sub-hub-title {
+  font-size: 0.69rem;
+  font-weight: 900;
+  color: #fde047;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.wheel-sub-hub-sub {
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: #bae6fd;
+}
+
+.strategy-tactics-radial-ring .strategic-tactic-option {
+  position: absolute;
+  z-index: 5;
+  width: 78px;
+  min-height: 44px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  background: #0f172a;
+  border: 1.5px solid #334155;
+  color: #f8fafc;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+}
+
+.strategy-tactics-radial-ring .strategic-tactic-option.selected {
+  background: linear-gradient(145deg, #065f46, #047857);
+  border-color: #fde047;
+  box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.4), 0 6px 14px rgba(0, 0, 0, 0.5);
+}
+
+.petal-short-label {
+  font-size: 0.66rem;
+  font-weight: 900;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+/* 5 radial angles around center (50%, 50%) with radius ~35% */
+.strategy-tactics-radial-ring .petal-pos-0 { top: 13%; left: 50%; }
+.strategy-tactics-radial-ring .petal-pos-1 { top: 38%; left: 84%; }
+.strategy-tactics-radial-ring .petal-pos-2 { top: 80%; left: 73%; }
+.strategy-tactics-radial-ring .petal-pos-3 { top: 80%; left: 27%; }
+.strategy-tactics-radial-ring .petal-pos-4 { top: 38%; left: 16%; }
+
+.wheel-tactic-preview-line {
+  width: 100%;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  text-align: center;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 10px;
+  padding: 5px 8px;
+}
+
+.wheel-cross-switch-btn,
+.wheel-items-back-btn {
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px solid #34d399;
+  background: rgba(6, 78, 59, 0.85);
+  color: #ecfdf5;
+  font-size: 0.74rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* Sub-Wheel View 3: Compact 1-Screen Priority & Reservation Matrix */
+.wheel-view-items {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+}
+
+.strategy-item-priority-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.strategy-item-matrix-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.item-prio-up-btn,
+.item-reserve-chip {
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
+  border: 1.5px solid #475569;
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+.item-prio-up-btn {
+  color: #fde047;
+  border-color: rgba(253, 224, 71, 0.45);
+}
+
+.item-matrix-cat-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.item-reserve-chip.is-reserved {
+  background: rgba(6, 95, 70, 0.9);
+  border-color: #34d399;
+  color: #ecfdf5;
+}
+
+.item-reserve-chip.is-auto-sell {
+  background: rgba(146, 64, 14, 0.92);
+  border-color: #fbbf24;
+  color: #fef3c7;
+}
+
+.wheel-items-reserve-hint {
+  font-size: 0.67rem;
+  color: #cbd5e1;
+  text-align: center;
+  line-height: 1.25;
+}
+
+/* Mercenary Sell Tab & Badges */
+.shop-sell-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.9));
+  border: 1.5px solid rgba(250, 204, 21, 0.45);
+}
+
+.shop-sell-summary-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: #f8fafc;
+}
+
+.shop-sell-summary-text small {
+  color: #cbd5e1;
+  font-size: 0.72rem;
+}
+
+.shop-sell-actions-row {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+
+.reserve-state-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.67rem;
+  font-weight: 800;
+  border: 1px solid transparent;
+}
+
+.reserve-state-pill.is-reserved {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.reserve-state-pill.is-auto-sell {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+
+/* Minimalist 1-View Compact Status Card & Black Silhouette Locked Skill Cards */
+.status-compact-layout {
+  gap: 8px;
+}
+
+.status-compact-stats-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.status-compact-stats-grid .status-attr-card {
+  padding: 5px 7px;
+}
+
+.status-compact-stats-grid .status-attr-card small {
+  font-size: 0.64rem;
+}
+
+.status-compact-stats-grid .status-attr-card strong {
+  font-size: 0.8rem;
+}
+
+.status-skill-locked-mystery {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.06);
+  border: 1.5px dashed rgba(30, 41, 59, 0.35);
+}
+
+.locked-skill-silhouette-wrap {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #020617;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.status-skill-locked-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.status-skill-locked-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.status-skill-locked-title-row strong {
+  font-size: 0.78rem;
+  color: #0f172a;
+}
+
+.locked-skill-level-tag {
+  font-size: 0.65rem;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.status-skill-locked-desc {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #475569;
+}
+
+.status-compact-supplies-strip {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.status-compact-supplies-strip .status-attr-card {
+  padding: 5px 6px;
+}
+
+@media (max-width: 600px) {
+  .status-compact-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .status-compact-supplies-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .strategy-tactics-list.strategy-tactics-radial-ring {
+    width: 224px;
+    height: 208px;
+  }
+
+  .strategy-tactics-radial-ring .strategic-tactic-option {
+    width: 72px;
+    min-height: 44px;
+  }
 }

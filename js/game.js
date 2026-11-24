@@ -174,6 +174,7 @@ class PlayerState {
             statDef: 0,
             statAtkSpeed: 0,
             statSkillHaste: 0,
+            statAccuracy: 0,
         };
         this.itemUpgrades = {
             speed: 0,
@@ -185,6 +186,9 @@ class PlayerState {
             atkSpeed: 0,
             skillHaste: 0,
         };
+        this.dodgeChance = 0.12;
+        this.accuracy = null;
+        this.dodgeFlashUntil = 0;
         this.upgradeHistory = [];
         this.nearMerchant = false;
         this.lastSavePortalTrigger = 0;
@@ -198,11 +202,22 @@ class PlayerState {
         this.partnerManualStrategy = "strategic";
         this.partnerManualTactic = "guard_escort";
         this.strategicPopoverOpen = false;
+        this.strategicWheelView = "main";
+        this.strategicItemPriority = ["heal", "permanent", "debuff", "buff"];
+        this.strategicItemReserve = {
+            heal: true,
+            buff: true,
+            debuff: true,
+            permanent: true,
+        };
         this._botUnreachableTargets = new Map();
         this._botUnstickStrikes = 0;
         this._botMacroAnchorX = null;
         this._botMacroAnchorY = null;
         this._botMacroStallTime = 0;
+        this._botPosHistory = [];
+        this._botTargetLockedUntil = 0;
+        this._botBfsCache = null;
         this._refreshBagOverlay = null;
         this.strategicItemPrefs = {
             enabled: true,
@@ -1012,7 +1027,9 @@ const Game = {
             statDef: 0,
             statAtkSpeed: 0,
             statSkillHaste: 0,
+            statAccuracy: 0,
         });
+        if (shop.statAccuracy === undefined) shop.statAccuracy = 0;
         const items = player.itemUpgrades || (player.itemUpgrades = {
             speed: 0,
             bagCapacity: 0,
@@ -1092,6 +1109,31 @@ const Game = {
             skillHaste: Math.min(0.45, Number((items.skillHaste || 0).toFixed(4))),
         };
         this.recalculatePlayerStats(player);
+        const baseEvoSpecForCombat =
+            player.evolved && player.weaponClass && typeof GameData !== "undefined" && GameData.PLAYER_EVOLUTIONS
+                ? GameData.PLAYER_EVOLUTIONS[player.weaponClass]
+                : null;
+        const roleBaseDodge =
+            baseEvoSpecForCombat && baseEvoSpecForCombat.baseDodge !== undefined
+                ? baseEvoSpecForCombat.baseDodge
+                : 0.12;
+        const speedDodgeBonus = ((player.evoSpeedBonus || 0) + ((player.bonusStats && player.bonusStats.speed) || 0)) * 0.45;
+        player.baseDodge = Math.min(0.45, Math.max(0.05, Number((roleBaseDodge + speedDodgeBonus).toFixed(4))));
+        player.dodgeChance = player.baseDodge;
+        if (
+            player.evolved &&
+            typeof GameData !== "undefined" &&
+            typeof GameData.isProjectileClass === "function" &&
+            GameData.isProjectileClass(player.weaponClass)
+        ) {
+            const tierSteps = Math.max(0, (player.evoTier || 1) - 1);
+            const baseAcc = (baseEvoSpecForCombat && baseEvoSpecForCombat.baseAccuracy) || 0.88;
+            const accPerTier = (baseEvoSpecForCombat && baseEvoSpecForCombat.accuracyPerTier) || 0.03;
+            const shopAccBonus = (shop.statAccuracy || 0) * 0.03;
+            player.accuracy = Math.min(1.15, Number((baseAcc + tierSteps * accPerTier + shopAccBonus).toFixed(4)));
+        } else {
+            player.accuracy = null;
+        }
         player.maxFruit = meta.maxFruit + (shop.appleBasket || 0) * 2;
         player.bagCapacityBonus = (shop.bagCapacity || 0) * 2 + (items.bagCapacity || 0);
         player.hp = Math.min(player.hp ?? player.maxHp, player.maxHp);
@@ -1110,29 +1152,39 @@ const Game = {
     formatPlayerStat(player, stat) {
         const baseFields = { hp: "baseHp", energy: "baseEnergy", atk: "baseAtk", def: "baseDef" };
         const defaults = { hp: 100, energy: 100, atk: 14, def: 4 };
-        const base = player[baseFields[stat]] || defaults[stat] || 0;
-        const bonus = player.bonusStats && player.bonusStats[stat] ? player.bonusStats[stat] : 0;
-        const multiplier = this.getActiveBuffMultiplier(player, stat);
-        const activeBonus = multiplier > 1 ? ` (+${Math.round((multiplier - 1) * 100)}% aktif)` : "";
+        const now = performance.now();
+        if (stat === "dodge") {
+            const spdMult = this.getActiveBuffMultiplier(player, "speed", now);
+            const effDodge = Math.min(0.55, Math.max(0.05, (player.dodgeChance ?? 0.12) + Math.max(0, spdMult - 1) * 0.25));
+            return `${Math.round(effDodge * 100)}%`;
+        }
+        if (stat === "accuracy") {
+            if (player.accuracy == null) return "-";
+            return `${Math.round(player.accuracy * 100)}%`;
+        }
         if (stat === "speed") {
-            const baseSpeedPct = Math.round((player.evoSpeedBonus || 0) * 100);
-            const permanent = Math.round(((player.bonusStats && player.bonusStats.speed) || 0) * 100);
-            const timed = this.getActiveBuffMultiplier(player, "speed");
-            return `${baseSpeedPct}% + ${permanent}%${timed > 1 ? ` (+${Math.round((timed - 1) * 100)}% aktif)` : ""}`;
+            const totalPct = Math.round(100 + ((player.evoSpeedBonus || 0) + ((player.bonusStats && player.bonusStats.speed) || 0)) * 100);
+            const timed = this.getActiveBuffMultiplier(player, "speed", now);
+            return timed > 1 ? `${totalPct}% (+${Math.round((timed - 1) * 100)}%)` : `${totalPct}%`;
         }
         if (stat === "atkSpeed") {
-            const basePct = Math.round((player.baseAtkSpeed || 1) * 100);
-            const permanent = Math.round(((player.bonusStats && player.bonusStats.atkSpeed) || 0) * 100);
-            const timed = this.getActiveBuffMultiplier(player, "atkSpeed");
-            return `${basePct}% + ${permanent}%${timed > 1 ? ` (+${Math.round((timed - 1) * 100)}% aktif)` : ""}`;
+            const totalPct = Math.round(((player.baseAtkSpeed || 1) + ((player.bonusStats && player.bonusStats.atkSpeed) || 0)) * 100);
+            const timed = this.getActiveBuffMultiplier(player, "atkSpeed", now);
+            return timed > 1 ? `${totalPct}% (+${Math.round((timed - 1) * 100)}%)` : `${totalPct}%`;
         }
         if (stat === "skillHaste") {
-            const basePct = Math.round((player.baseSkillHaste || 0) * 100);
-            const permanent = Math.round(((player.bonusStats && player.bonusStats.skillHaste) || 0) * 100);
-            const timed = this.getActiveBuffMultiplier(player, "skillCooldown");
-            return `${basePct}% + ${permanent}%${timed < 1 ? ` (+${Math.round((1 - timed) * 100)}% aktif)` : ""}`;
+            const totalPct = Math.round(((player.baseSkillHaste || 0) + ((player.bonusStats && player.bonusStats.skillHaste) || 0)) * 100);
+            const timed = this.getActiveBuffMultiplier(player, "skillCooldown", now);
+            return timed < 1 ? `${totalPct}% (+${Math.round((1 - timed) * 100)}%)` : `${totalPct}%`;
         }
-        return `${base} + ${bonus}${activeBonus}`;
+        const base = player[baseFields[stat]] || defaults[stat] || 0;
+        const bonus = player.bonusStats && player.bonusStats[stat] ? player.bonusStats[stat] : 0;
+        const multiplier = this.getActiveBuffMultiplier(player, stat, now);
+        const total = base + bonus;
+        const parts = [];
+        if (bonus > 0) parts.push(`+${bonus}`);
+        if (multiplier > 1) parts.push(`+${Math.round((multiplier - 1) * 100)}%`);
+        return parts.length ? `${total} (${parts.join(" ")})` : `${total}`;
     },
 
     restorePlayerSessionStats(player, saved) {
@@ -1158,6 +1210,7 @@ const Game = {
             statDef: 0,
             statAtkSpeed: 0,
             statSkillHaste: 0,
+            statAccuracy: 0,
             ...(saved.shopUpgrades || player.shopUpgrades),
         };
         const savedEvo = player.weaponClass && GameData.PLAYER_EVOLUTIONS ? GameData.PLAYER_EVOLUTIONS[player.weaponClass] : null;
@@ -1280,6 +1333,25 @@ const Game = {
             permanent: true,
             ...(saved.strategicItemPrefs || {}),
         };
+        const validCategories = ["heal", "permanent", "debuff", "buff"];
+        if (Array.isArray(saved.strategicItemPriority)) {
+            const deduped = saved.strategicItemPriority.filter(c => validCategories.includes(c));
+            validCategories.forEach(c => {
+                if (!deduped.includes(c)) deduped.push(c);
+            });
+            player.strategicItemPriority = deduped.slice(0, 4);
+        } else {
+            player.strategicItemPriority = ["heal", "permanent", "debuff", "buff"];
+        }
+        player.strategicItemReserve = {
+            heal: true,
+            buff: true,
+            debuff: true,
+            permanent: true,
+            ...(saved.strategicItemReserve && typeof saved.strategicItemReserve === "object"
+                ? saved.strategicItemReserve
+                : {}),
+        };
         player.reflectUntil = 0;
         player.barrierHp = 0;
         player.barrierUntil = 0;
@@ -1315,24 +1387,90 @@ const Game = {
         }
     },
 
+    syncMainMarkerVisual(player, options = {}) {
+        if (!player || !player.marker) return;
+        const isPovPartner = Boolean(this.endlessSoloPartner && player.id !== "P1" && this.getSoloPovPlayer() === player);
+        const targetHost = isPovPartner ? this.Players.P1 : player;
+        if (isPovPartner || (this.endlessSoloPartner && player.id === "P1" && this.getSoloPovPlayer() !== player)) {
+            return;
+        }
+        const spriteSlot = player.mainSpriteSlot;
+        const vfxSlot = player.mainVfxSlot;
+        const state = options.state || (player.isAttacking ? "attack" : player.isMoving ? "walk" : "idle");
+        const facing =
+            options.facing || (state === "attack" ? player.attackFacing || player.facing : player.facing) || "down";
+        const backpack = this.getBackpackTier();
+        const frame =
+            options.frame !== undefined
+                ? options.frame
+                : state === "attack"
+                  ? player.lastRenderedAttackFrame || 0
+                  : player.lastRenderedFrame || 0;
+        const evoTier = player.evolved ? Math.max(1, player.evoTier || 1) : 0;
+        const spriteKey = `${player.color}_${state}_${facing}_${backpack}_${frame}_${player.weaponClass || "base"}_${evoTier}`;
+
+        if (spriteSlot) {
+            if (player.marker.dataset.mainSpriteKey !== spriteKey || !spriteSlot.firstElementChild) {
+                player.marker.dataset.mainSpriteKey = spriteKey;
+                const knightSvg =
+                    state === "attack"
+                        ? Sprites.catKnight(player.color, "attack", 38, facing, backpack, frame, player.weaponClass, evoTier)
+                        : Sprites.catKnight(player.color, state, 38, facing, backpack, frame, player.weaponClass, evoTier);
+                spriteSlot.replaceChildren(knightSvg);
+            }
+        }
+        if (vfxSlot) {
+            const vfxKey =
+                player.isAttacking && !player.attackBlocked
+                    ? `${player.weaponClass || "base"}_${facing}_${player.attackStrikeDist || 42}`
+                    : "";
+            if (player._mainVfxKey !== vfxKey) {
+                player._mainVfxKey = vfxKey;
+                if (vfxKey) {
+                    vfxSlot.replaceChildren(
+                        Sprites.weaponAttackVfx(player.weaponClass, facing, 38, player.attackStrikeDist || 42),
+                    );
+                } else {
+                    vfxSlot.replaceChildren();
+                }
+            }
+        }
+        player.lastRenderedFacing = facing;
+        player.lastRenderedState = state;
+        player.lastRenderedBackpack = backpack;
+        player.lastRenderedWeaponClass = player.weaponClass;
+        player.lastRenderedEvoTier = evoTier;
+        if (targetHost && targetHost.marker && !targetHost.overheadStack?.isConnected) {
+            this.reattachPlayerMarkerChildren(targetHost);
+        }
+    },
+
     refreshBonuses() {
         const backpackTier = this.getBackpackTier();
         Object.values(this.Players).forEach(player => {
             this.recalculateAllUpgradesAndStats(player);
             if (player.marker) {
-                Dom.clear(player.marker);
-                player.marker.appendChild(
-                    Sprites.catKnight(
-                        player.color,
-                        player.lastRenderedState || "idle",
-                        38,
-                        player.facing,
-                        backpackTier,
-                        player.lastRenderedFrame || 0,
-                        player.weaponClass,
-                    ),
-                );
-                this.reattachPlayerMarkerChildren(player);
+                if (player.mainSpriteSlot) {
+                    player.marker.dataset.mainSpriteKey = "";
+                    this.syncMainMarkerVisual(player, {
+                        state: player.lastRenderedState || "idle",
+                        frame: player.lastRenderedFrame || 0,
+                    });
+                } else {
+                    Dom.clear(player.marker);
+                    player.marker.appendChild(
+                        Sprites.catKnight(
+                            player.color,
+                            player.lastRenderedState || "idle",
+                            38,
+                            player.facing,
+                            backpackTier,
+                            player.lastRenderedFrame || 0,
+                            player.weaponClass,
+                        ),
+                    );
+                    this.reattachPlayerMarkerChildren(player);
+                }
                 player.lastRenderedBackpack = backpackTier;
             }
         });
@@ -1513,6 +1651,12 @@ const Game = {
                 partnerManualTactic: p.partnerManualTactic || "guard_escort",
                 strategicItemPrefs: structuredClone(
                     p.strategicItemPrefs || { enabled: true, heal: true, buff: true, debuff: true, permanent: true },
+                ),
+                strategicItemPriority: Array.isArray(p.strategicItemPriority)
+                    ? [...p.strategicItemPriority]
+                    : ["heal", "permanent", "debuff", "buff"],
+                strategicItemReserve: structuredClone(
+                    p.strategicItemReserve || { heal: true, buff: true, debuff: true, permanent: true },
                 ),
                 bag: structuredClone(p.bag || {}),
             };
@@ -1993,10 +2137,11 @@ const Game = {
                 const statusTarget = (player._statusTargetId && this.Players[player._statusTargetId]) || player;
                 const attributes = player.statusBackdrop.querySelector(".status-attributes-grid");
                 if (attributes) {
-                    ["hp", "energy", "atk", "def", "atkSpeed", "skillHaste"].forEach(stat => {
+                    ["hp", "energy", "atk", "def", "atkSpeed", "skillHaste", "dodge", "accuracy"].forEach(stat => {
                         const value = attributes.querySelector(`[data-stat="${stat}"] strong`);
+                        if (!value) return;
                         const formatted = this.formatPlayerStat(statusTarget, stat);
-                        if (value && value.textContent !== formatted) value.textContent = formatted;
+                        if (value.textContent !== formatted) value.textContent = formatted;
                     });
                     const speed = attributes.querySelector('[data-stat="spd"] strong');
                     const speedFormatted = this.formatPlayerStat(statusTarget, "speed");
@@ -2448,11 +2593,24 @@ const Game = {
             "aria-label": `${player.maze.theme.name}, Level ${player.level}; kamera mengikuti ${player.id}`,
         });
         const backpackTier = this.getBackpackTier();
+        const initialEvoTier = player.evolved ? Math.max(1, player.evoTier || 1) : 0;
         player.lastRenderedFacing = player.facing;
         player.lastRenderedState = "idle";
         player.lastRenderedBackpack = backpackTier;
+        const mainSpriteSlot = Dom.el(
+            "div",
+            {
+                className: "marker-sprite-slot cat-knight-sprite",
+                "aria-hidden": "true",
+            },
+            [Sprites.catKnight(player.color, "idle", 38, player.facing, backpackTier, 0, player.weaponClass, initialEvoTier)],
+        );
         const focusSpriteSlot = Dom.el("div", {
             className: "maze-player-focus-sprite-slot",
+            "aria-hidden": "true",
+        });
+        const mainVfxSlot = Dom.el("div", {
+            className: "marker-vfx-slot",
             "aria-hidden": "true",
         });
         const marker = Dom.el(
@@ -2463,8 +2621,10 @@ const Game = {
                 tabIndex: 0,
                 "aria-label": `Ksatria ${player.id}. Sentuh untuk melihat Status Ksatria.`,
             },
-            [Sprites.catKnight(player.color, "idle", 38, player.facing, backpackTier), focusSpriteSlot],
+            [mainSpriteSlot, focusSpriteSlot, mainVfxSlot],
         );
+        player.mainSpriteSlot = mainSpriteSlot;
+        player.mainVfxSlot = mainVfxSlot;
         marker.style.cursor = "pointer";
         const handleMarkerTap = () => {
             if (player.isShopOpen) return;
@@ -2735,6 +2895,7 @@ const Game = {
             const closeWheel = () => {
                 if (!player.strategicPopoverOpen) return;
                 player.strategicPopoverOpen = false;
+                player.strategicWheelView = "main";
                 this.syncStrategicTacticUI(player);
             };
 
@@ -2746,7 +2907,8 @@ const Game = {
             });
             this.bindFastTap(wheelBackdrop, closeWheel, { dedupeMs: 180 });
 
-            // Radial 3-Button Wheel Dial: strictly 3 primary controls (Strategic, Manual, Looting) + center close hub
+            // Multi-Ring / Drill-Down Radial Wheel
+            // View 1 (main): strictly 3 primary controls (Strategic, Manual, Looting) + branch gears -> sub-wheels (tactics / items)
             const autoStrategyDefs = [
                 { id: "strategic", label: "Strategic", icon: "bolt", posClass: "wheel-slot-nw", title: "Aktifkan Auto Strategi Cerdas" },
                 { id: "manual", label: "Manual", icon: "compass", posClass: "wheel-slot-ne", title: "Kembali ke kontrol manual" },
@@ -2768,10 +2930,14 @@ const Game = {
                 this.bindFastTap(
                     btn,
                     () => {
+                        const wasStrategic = (this.getActiveManualActor(player) || player).autoStrategy === "strategic";
                         this.setPlayerAutoStrategy(player.id, def.id);
                         if (def.id === "manual") {
                             player.strategicPopoverOpen = false;
+                            player.strategicWheelView = "main";
                             this.syncStrategicTacticUI(player);
+                        } else if (def.id === "strategic" && wasStrategic) {
+                            this.setStrategyWheelView(player, "tactics");
                         }
                     },
                     { dedupeMs: 180 },
@@ -2780,6 +2946,23 @@ const Game = {
                 return btn;
             });
 
+            const openTacticsSubWheelBtn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: "wheel-gear-branch-btn wheel-branch-tactics",
+                    dataset: { owner: player.id },
+                    title: "Atur Objektif & Sub-Roda 5 Taktik",
+                    "aria-label": "Buka Sub-Roda Taktik & Objektif",
+                },
+                [Sprites.icon("sword", 14, "#fde047"), Dom.el("span", {}, "Taktik")],
+            );
+            this.bindFastTap(
+                openTacticsSubWheelBtn,
+                () => this.setStrategyWheelView(player, "tactics"),
+                { dedupeMs: 160 },
+            );
+
             const isLootingNow = Boolean(player.autoLooting || (!this.isSplitViewportMode() && this.autoLooting));
             const lootingBtn = Dom.el(
                 "button",
@@ -2787,12 +2970,29 @@ const Game = {
                     type: "button",
                     className: `auto-strategy-btn auto-looting-toggle-btn strategy-wheel-node wheel-slot-s ${isLootingNow ? "active" : ""}`,
                     dataset: { lootingToggle: "1", owner: player.id },
-                    title: "Aktifkan/matikan mode Looting agar ksatria menyapu semua koin, drop item, dan apel arena",
+                    title: "Aktifkan/matikan mode Looting agar ksatria mengambil koin & drop (item non-reservasi dijual ke Mercenary)",
                     "aria-pressed": String(isLootingNow),
                 },
                 [Sprites.icon("coin", 16), Dom.el("span", {}, isLootingNow ? "Looting ON" : "Looting")],
             );
             this.bindFastTap(lootingBtn, () => this.toggleAutoLooting(player.id), { dedupeMs: 180 });
+
+            const openItemsSubWheelBtn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: "wheel-gear-branch-btn wheel-branch-items",
+                    dataset: { owner: player.id },
+                    title: "Atur Prioritas #1–#4 & Reservasi Item",
+                    "aria-label": "Buka Konfigurasi Prioritas & Reservasi Item",
+                },
+                [Sprites.icon("backpack", 14, "#86efac"), Dom.el("span", {}, "Item")],
+            );
+            this.bindFastTap(
+                openItemsSubWheelBtn,
+                () => this.setStrategyWheelView(player, "items"),
+                { dedupeMs: 160 },
+            );
 
             const wheelHubBtn = Dom.el(
                 "button",
@@ -2820,22 +3020,33 @@ const Game = {
                     Dom.el("div", { className: "strategy-wheel-ring", "aria-hidden": "true" }),
                     ...wheelModeNodes,
                     lootingBtn,
+                    openTacticsSubWheelBtn,
+                    openItemsSubWheelBtn,
                     wheelHubBtn,
                 ],
             );
+            const wheelSummaryCaption = Dom.el(
+                "div",
+                { className: "wheel-main-caption" },
+                "Ketuk Taktik atau Item untuk memutar ke sub-roda detail.",
+            );
+            const wheelViewMain = Dom.el("div", { className: "wheel-view-pane wheel-view-main" }, [
+                autoStrategyPanel,
+                wheelSummaryCaption,
+            ]);
             player.autoStrategyPanel = autoStrategyPanel;
             player.autoStrategyButtons = autoButtons;
             player.autoLootingButton = lootingBtn;
             player.strategyWheelHubState = wheelHubBtn.querySelector(".strategy-wheel-hub-state");
+            player.wheelSummaryCaption = wheelSummaryCaption;
 
-            // Objective Priority Chips (Integrated across all strategies: Fokus vs Sapu Bersih)
+            // View 2 (tactics): Radial Sub-Wheel with Objective pills + 5 circular tactic petals + 1-line preview + back hub
             const objectiveDefs = [
                 { id: "fokus", label: "Fokus", sub: "Koin & Boss → Portal", icon: "coin" },
                 { id: "sapu_bersih", label: "Sapu Bersih", sub: "Habisi Musuh → Portal", icon: "sword" },
             ];
             const objectiveBtns = {};
             const objectiveSection = Dom.el("div", { className: "strategic-objective-section" }, [
-                Dom.el("div", { className: "strategic-item-prefs-heading" }, "Objektif Semua Strategi:"),
                 Dom.el(
                     "div",
                     {
@@ -2864,7 +3075,7 @@ const Game = {
                         this.bindFastTap(
                             objBtn,
                             () => this.setPlayerStrategicObjective(player.id, def.id),
-                            { allowScroll: true, dedupeMs: 180 },
+                            { dedupeMs: 180 },
                         );
                         objectiveBtns[def.id] = objBtn;
                         return objBtn;
@@ -2872,6 +3083,93 @@ const Game = {
                 ),
             ]);
 
+            const tacticsBackHubBtn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: "wheel-sub-hub-back-btn",
+                    "aria-label": "Kembali ke roda utama",
+                },
+                [
+                    Dom.el("strong", { className: "wheel-sub-hub-title" }, "5 Taktik"),
+                    Dom.el("small", { className: "wheel-sub-hub-sub" }, "← Utama"),
+                ],
+            );
+            this.bindFastTap(
+                tacticsBackHubBtn,
+                () => {
+                    if (this.endlessAutoUnlocked) {
+                        this.setStrategyWheelView(player, "main");
+                    } else {
+                        closeWheel();
+                    }
+                },
+                { dedupeMs: 160 },
+            );
+
+            const tacticCards = {};
+            const tacticsListContainer = Dom.el(
+                "div",
+                { className: "strategic-tactics-list strategy-tactics-radial-ring" },
+                [
+                    Dom.el("div", { className: "strategy-tactics-ring-track", "aria-hidden": "true" }),
+                    tacticsBackHubBtn,
+                    ...tacticsCatalog.map((tSpec, tIdx) => {
+                        const isSelected = (player.strategicTactic || "hit_and_run") === tSpec.id;
+                        const optBtn = Dom.el(
+                            "button",
+                            {
+                                type: "button",
+                                role: "menuitemradio",
+                                className: `strategic-tactic-option petal-pos-${tIdx} ${isSelected ? "selected" : ""}`,
+                                dataset: { tactic: tSpec.id, owner: player.id },
+                                "aria-checked": String(isSelected),
+                                title: tSpec.desc,
+                            },
+                            [
+                                Sprites.icon(tSpec.icon, 16, isSelected ? "#fde047" : "#38bdf8"),
+                                Dom.el("span", { className: "petal-short-label" }, tSpec.shortName || tSpec.name),
+                            ],
+                        );
+                        this.bindFastTap(
+                            optBtn,
+                            () => {
+                                this.setPlayerStrategicTactic(player.id, tSpec.id);
+                            },
+                            { dedupeMs: 180 },
+                        );
+                        tacticCards[tSpec.id] = optBtn;
+                        return optBtn;
+                    }),
+                ],
+            );
+            const tacticPreviewBar = Dom.el(
+                "div",
+                { className: "wheel-tactic-preview-line" },
+                activeTacticSpec ? `${activeTacticSpec.name}: ${activeTacticSpec.desc}` : "",
+            );
+            const tacticsItemSwitchBtn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: "wheel-cross-switch-btn",
+                    "aria-label": "Pindah ke konfigurasi Item",
+                },
+                [Sprites.icon("backpack", 13, "#86efac"), Dom.el("span", {}, "Prioritas & Reservasi Item →")],
+            );
+            this.bindFastTap(
+                tacticsItemSwitchBtn,
+                () => this.setStrategyWheelView(player, "items"),
+                { dedupeMs: 160 },
+            );
+            const wheelViewTactics = Dom.el("div", { className: "wheel-view-pane wheel-view-tactics" }, [
+                objectiveSection,
+                tacticsListContainer,
+                tacticPreviewBar,
+                tacticsItemSwitchBtn,
+            ]);
+
+            // View 3 (items): Compact 1-Screen Matrix for Auto-Item + Priority #1–#4 + Reservation (Simpan vs Jual)
             const itemPrefs = player.strategicItemPrefs || {
                 enabled: true,
                 heal: true,
@@ -2887,7 +3185,7 @@ const Game = {
                     dataset: { owner: player.id },
                     "aria-pressed": String(itemPrefs.enabled !== false),
                     "aria-label": `Pengaturan Auto Item Strategic ${player.id}`,
-                    title: "Nyalakan atau matikan penggunaan item otomatis untuk Partner / mode Strategic",
+                    title: "Nyalakan atau matikan penggunaan item otomatis",
                 },
                 [
                     Sprites.icon("backpack", 14, itemPrefs.enabled !== false ? "#86efac" : "#fca5a5"),
@@ -2908,91 +3206,143 @@ const Game = {
                 { allowScroll: true, dedupeMs: 180 },
             );
 
+            const itemsBackBtn = Dom.el(
+                "button",
+                {
+                    type: "button",
+                    className: "wheel-items-back-btn",
+                    "aria-label": "Kembali dari pengaturan item",
+                },
+                "← Kembali",
+            );
+            this.bindFastTap(
+                itemsBackBtn,
+                () => this.setStrategyWheelView(player, this.endlessAutoUnlocked ? "main" : "tactics"),
+                { dedupeMs: 160 },
+            );
+
             // Legacy partnerModeSection ref kept hidden (Fokus & Sapu Bersih now unified via objectiveSection)
             const partnerModeBtns = {};
             const partnerModeSection = Dom.el("div", { className: "partner-manual-strategy-section", style: "display: none;" });
 
-            const tacticCards = {};
             const itemCategoryBtns = {};
-            const itemCatDefs = [
-                { key: "heal", label: "Pulih" },
-                { key: "buff", label: "Buff" },
-                { key: "debuff", label: "Debuff" },
-                { key: "permanent", label: "Permanen" },
-            ];
-            const itemCatRow = Dom.el("div", { className: "strategic-item-prefs-section" }, [
-                Dom.el("div", { className: "strategic-item-prefs-header-row" }, [
-                    Dom.el("div", { className: "strategic-item-prefs-heading" }, "Otomatis Pakai Item:"),
-                    autoItemMasterBtn,
-                ]),
-                Dom.el(
-                    "div",
-                    { className: "strategic-item-prefs-chips", role: "group", "aria-label": "Kategori Auto Item Strategic" },
-                    itemCatDefs.map(def => {
-                        const checked = itemPrefs[def.key] !== false;
-                        const chipBtn = Dom.el(
-                            "button",
-                            {
-                                type: "button",
-                                className: `strategic-item-pref-chip ${checked ? "active" : ""}`,
-                                dataset: { prefKey: def.key, owner: player.id },
-                                "aria-pressed": String(checked),
-                            },
-                            def.label,
-                        );
-                        this.bindFastTap(
-                            chipBtn,
-                            () => {
-                                const actor = this.getActiveManualActor(player) || player;
-                                const liveVal = !(actor.strategicItemPrefs && actor.strategicItemPrefs[def.key] === false);
-                                this.setPlayerStrategicItemPref(actor.id, def.key, !liveVal);
-                            },
-                            { allowScroll: true, dedupeMs: 160 },
-                        );
-                        itemCategoryBtns[def.key] = chipBtn;
-                        return chipBtn;
-                    }),
-                ),
-            ]);
+            const itemPriorityMatrix = Dom.el("div", {
+                className: "strategy-item-priority-matrix",
+                role: "group",
+                "aria-label": "Prioritas & Reservasi Kategori Item",
+            });
+            const rebuildItemPriorityMatrix = () => {
+                const actorNow = this.getActiveManualActor(player) || player;
+                const liveOrder = this.getPlayerItemPriority(actorNow);
+                const liveReserve = this.getPlayerItemReserve(actorNow);
+                const livePrefs = (actorNow && actorNow.strategicItemPrefs) || {
+                    enabled: true,
+                    heal: true,
+                    buff: true,
+                    debuff: true,
+                    permanent: true,
+                };
+                const masterOnNow = livePrefs.enabled !== false;
+                const catMeta = {
+                    heal: { label: "Pulih", icon: "heart", color: "#4ade80" },
+                    permanent: { label: "Permanen", icon: "star", color: "#facc15" },
+                    debuff: { label: "Debuff", icon: "bolt", color: "#fb7185" },
+                    buff: { label: "Buff", icon: "shield", color: "#38bdf8" },
+                };
+                Dom.clear(itemPriorityMatrix);
+                liveOrder.forEach((catKey, rankIdx) => {
+                    const meta = catMeta[catKey] || { label: catKey, icon: "backpack", color: "#cbd5e1" };
+                    const isUseOn = livePrefs[catKey] !== false;
+                    const isReserved = liveReserve[catKey] !== false;
 
-            const tacticsListContainer = Dom.el(
-                "div",
-                { className: "strategic-tactics-list" },
-                tacticsCatalog.map(tSpec => {
-                    const isSelected = (player.strategicTactic || "hit_and_run") === tSpec.id;
-                    const optBtn = Dom.el(
+                    const prioUpBtn = Dom.el(
                         "button",
                         {
                             type: "button",
-                            role: "menuitemradio",
-                            className: `strategic-tactic-option ${isSelected ? "selected" : ""}`,
-                            dataset: { tactic: tSpec.id, owner: player.id },
-                            "aria-checked": String(isSelected),
+                            className: "item-prio-up-btn",
+                            dataset: { prioCat: catKey, owner: player.id },
+                            "aria-label": `Naikkan prioritas ${meta.label}`,
+                            title: "Naikkan urutan prioritas pemakaian",
                         },
-                        [
-                            Sprites.icon(tSpec.icon, 16, isSelected ? "#fde047" : "#38bdf8"),
-                            Dom.el("div", { className: "strategic-tactic-text" }, [
-                                Dom.el("strong", {}, tSpec.name),
-                                Dom.el("small", {}, tSpec.desc),
-                            ]),
-                        ],
+                        `▲ #${rankIdx + 1}`,
                     );
                     this.bindFastTap(
-                        optBtn,
-                        () => {
-                            this.setPlayerStrategicTactic(player.id, tSpec.id);
-                        },
-                        { allowScroll: true, dedupeMs: 200 },
+                        prioUpBtn,
+                        () => this.movePlayerItemPriorityUp(player.id, catKey),
+                        { allowScroll: true, dedupeMs: 160 },
                     );
-                    tacticCards[tSpec.id] = optBtn;
-                    return optBtn;
-                }),
-            );
+
+                    const useToggleBtn = Dom.el(
+                        "button",
+                        {
+                            type: "button",
+                            className: `strategic-item-pref-chip ${isUseOn ? "active" : ""} ${!masterOnNow ? "master-muted" : ""}`,
+                            dataset: { prefKey: catKey, owner: player.id },
+                            "aria-pressed": String(isUseOn),
+                        },
+                        isUseOn ? "Pakai" : "Lewati",
+                    );
+                    this.bindFastTap(
+                        useToggleBtn,
+                        () => {
+                            const actor = this.getActiveManualActor(player) || player;
+                            const liveVal = !(actor.strategicItemPrefs && actor.strategicItemPrefs[catKey] === false);
+                            this.setPlayerStrategicItemPref(actor.id, catKey, !liveVal);
+                        },
+                        { allowScroll: true, dedupeMs: 160 },
+                    );
+                    itemCategoryBtns[catKey] = useToggleBtn;
+
+                    const reserveBtn = Dom.el(
+                        "button",
+                        {
+                            type: "button",
+                            className: `item-reserve-chip ${isReserved ? "is-reserved" : "is-auto-sell"}`,
+                            dataset: { reserveCat: catKey, owner: player.id },
+                            "aria-pressed": String(isReserved),
+                            title: isReserved
+                                ? "Disimpan & dipakai untuk strategi"
+                                : "Tidak direservasi: diambil saat Looting & dijual otomatis ke Mercenary",
+                        },
+                        isReserved ? "Simpan" : "Jual",
+                    );
+                    this.bindFastTap(
+                        reserveBtn,
+                        () => this.togglePlayerItemReserve(player.id, catKey),
+                        { allowScroll: true, dedupeMs: 160 },
+                    );
+
+                    const row = Dom.el("div", { className: "strategy-item-matrix-row" }, [
+                        prioUpBtn,
+                        Dom.el("div", { className: "item-matrix-cat-label" }, [
+                            Sprites.icon(meta.icon, 14, meta.color),
+                            Dom.el("span", {}, meta.label),
+                        ]),
+                        useToggleBtn,
+                        reserveBtn,
+                    ]);
+                    itemPriorityMatrix.appendChild(row);
+                });
+            };
+            rebuildItemPriorityMatrix();
+
+            const itemCatRow = Dom.el("div", { className: "strategic-item-prefs-section wheel-view-items" }, [
+                Dom.el("div", { className: "strategic-item-prefs-header-row" }, [
+                    itemsBackBtn,
+                    autoItemMasterBtn,
+                ]),
+                itemPriorityMatrix,
+                Dom.el(
+                    "small",
+                    { className: "wheel-items-reserve-hint" },
+                    "Item 'Jual' diambil saat Looting & dijual otomatis ke Mercenary.",
+                ),
+            ]);
 
             const wheelScrollBody = Dom.el(
                 "div",
                 { className: "strategy-wheel-scroll-body ui-scroll-hidden" },
-                [objectiveSection, partnerModeSection, tacticsListContainer, itemCatRow],
+                [partnerModeSection, itemCatRow],
             );
             this.bindIndependentScroll(wheelScrollBody, {
                 axis: "y",
@@ -3004,18 +3354,19 @@ const Game = {
                 "div",
                 {
                     className: "strategic-tactics-popover strategy-wheel-popover",
-                    dataset: { owner: player.id },
+                    dataset: { owner: player.id, wheelView: player.strategicWheelView || "main" },
                     style: "display: none;",
                     role: "dialog",
                     "aria-label": `Roda Strategi & Taktik ${player.id}`,
                 },
-                [autoStrategyPanel, wheelScrollBody],
+                [wheelViewMain, wheelViewTactics, wheelScrollBody],
             );
             this.bindFastTap(
                 tacticsBtn,
                 () => {
                     player.strategicPopoverOpen = !player.strategicPopoverOpen;
                     if (player.strategicPopoverOpen) {
+                        player.strategicWheelView = this.endlessAutoUnlocked ? "main" : "tactics";
                         const actor = this.getActiveManualActor(player) || player;
                         [player, actor].filter(Boolean).forEach(u => {
                             u.keys.clear();
@@ -3044,9 +3395,14 @@ const Game = {
             player.strategicTacticsBtn = tacticsBtn;
             player.strategicAutoItemBtn = autoItemMasterBtn;
             player.strategicItemPrefBtns = itemCategoryBtns;
+            player.rebuildItemPriorityMatrix = rebuildItemPriorityMatrix;
+            player.tacticPreviewBar = tacticPreviewBar;
+            player.tacticsBackHubBtn = tacticsBackHubBtn;
             player.strategicTacticsPopover = tacticsPopover;
             player.strategyWheelBackdrop = wheelBackdrop;
             player.strategyWheelScrollBody = wheelScrollBody;
+            player.wheelViewMain = wheelViewMain;
+            player.wheelViewTactics = wheelViewTactics;
             player.strategicObjectiveSection = objectiveSection;
             player.strategicObjectiveBtns = objectiveBtns;
             player.strategicTacticOptions = tacticCards;
@@ -3466,6 +3822,199 @@ const Game = {
         this.scheduleEndlessSave(600);
     },
 
+    getPlayerItemPriority(player) {
+        const anchor = this.endlessSoloPartner
+            ? this.getHumanPartnerForCpu(player) || (this.Players && this.Players.P1) || player
+            : player;
+        const valid = ["heal", "permanent", "debuff", "buff"];
+        const raw = anchor && Array.isArray(anchor.strategicItemPriority) ? anchor.strategicItemPriority : valid;
+        const out = raw.filter(c => valid.includes(c));
+        valid.forEach(c => {
+            if (!out.includes(c)) out.push(c);
+        });
+        return out;
+    },
+
+    getPlayerItemReserve(player) {
+        const anchor = this.endlessSoloPartner
+            ? this.getHumanPartnerForCpu(player) || (this.Players && this.Players.P1) || player
+            : player;
+        const res = (anchor && anchor.strategicItemReserve) || {};
+        return {
+            heal: res.heal !== false,
+            buff: res.buff !== false,
+            debuff: res.debuff !== false,
+            permanent: res.permanent !== false,
+        };
+    },
+
+    movePlayerItemPriorityUp(playerId, catKey) {
+        const player = this.Players[playerId] || this.Players.P1;
+        if (!player || !["heal", "permanent", "debuff", "buff"].includes(catKey)) return false;
+        const order = [...this.getPlayerItemPriority(player)];
+        const idx = order.indexOf(catKey);
+        const nextOrder = [...order];
+        if (idx > 0) {
+            const tmp = nextOrder[idx - 1];
+            nextOrder[idx - 1] = nextOrder[idx];
+            nextOrder[idx] = tmp;
+        } else {
+            // Wrap from #1 to bottom #4 when tapped at top rank
+            nextOrder.shift();
+            nextOrder.push(catKey);
+        }
+        const targets = this.endlessSoloPartner ? [this.Players.P1, this.Players.P2].filter(Boolean) : [player];
+        targets.forEach(u => {
+            u.strategicItemPriority = [...nextOrder];
+        });
+        const uiTarget = this.endlessSoloPartner ? this.Players.P1 || player : player;
+        this.syncStrategicTacticUI(uiTarget);
+        const catNames = { heal: "Pulih", permanent: "Permanen", debuff: "Debuff", buff: "Buff" };
+        this.showPlayerNotice(uiTarget, `Prioritas ${catNames[catKey]}: #${nextOrder.indexOf(catKey) + 1}`);
+        this.scheduleEndlessSave(600);
+        return nextOrder;
+    },
+
+    togglePlayerItemReserve(playerId, catKey) {
+        const player = this.Players[playerId] || this.Players.P1;
+        if (!player || !["heal", "permanent", "debuff", "buff"].includes(catKey)) return false;
+        const cur = this.getPlayerItemReserve(player);
+        const nextVal = !(cur[catKey] !== false);
+        const nextRes = { ...cur, [catKey]: nextVal };
+        const targets = this.endlessSoloPartner ? [this.Players.P1, this.Players.P2].filter(Boolean) : [player];
+        targets.forEach(u => {
+            u.strategicItemReserve = { ...nextRes };
+        });
+        const uiTarget = this.endlessSoloPartner ? this.Players.P1 || player : player;
+        this.syncStrategicTacticUI(uiTarget);
+        const catNames = { heal: "Pulih", permanent: "Permanen", debuff: "Debuff", buff: "Buff" };
+        this.showPlayerNotice(
+            uiTarget,
+            nextVal
+                ? `${catNames[catKey]}: Direservasi (Disimpan & Dipakai)`
+                : `${catNames[catKey]}: Non-Reservasi (Auto-Jual saat Looting)`,
+        );
+        this.scheduleEndlessSave(600);
+        return nextVal;
+    },
+
+    isItemReservedForPlayer(player, itemId) {
+        if (!itemId || typeof GameData === "undefined" || !GameData.ITEM_CATALOG) return true;
+        const spec = GameData.ITEM_CATALOG[itemId];
+        if (!spec || spec.type === "revive" || itemId === "bunga-kebangkitan") return true;
+        const res = this.getPlayerItemReserve(player);
+        return res[spec.type] !== false;
+    },
+
+    getUnreservedSellableEntries(player, includeSharedInCoop = false) {
+        if (!player || typeof GameData === "undefined" || !GameData.ITEM_CATALOG) return [];
+        const isSplitCoop = this.isSplitCoopEndless();
+        const bagsToScan = [];
+        if (player.bag) bagsToScan.push({ bag: player.bag, scope: "personal" });
+        if (this.coopMode && this.sharedBag && (!isSplitCoop || includeSharedInCoop)) {
+            if (!bagsToScan.some(b => b.bag === this.sharedBag)) {
+                bagsToScan.push({ bag: this.sharedBag, scope: "team" });
+            }
+        }
+        const entries = [];
+        for (const { bag, scope } of bagsToScan) {
+            Object.entries(bag).forEach(([itemId, qty]) => {
+                const count = Math.max(0, Number(qty) || 0);
+                if (count <= 0) return;
+                if (this.isItemReservedForPlayer(player, itemId)) return;
+                const spec = GameData.ITEM_CATALOG[itemId];
+                if (!spec) return;
+                const unitPrice = typeof GameData.getItemSellPrice === "function" ? GameData.getItemSellPrice(itemId) : 2;
+                entries.push({
+                    itemId,
+                    spec,
+                    qty: count,
+                    unitPrice,
+                    totalPrice: unitPrice * count,
+                    bagRef: bag,
+                    scope,
+                });
+            });
+        }
+        return entries;
+    },
+
+    sellBagItemToMerchant(buyer, itemId, qtyToSell = 1, options = {}) {
+        if (!buyer || !itemId || typeof GameData === "undefined" || !GameData.ITEM_CATALOG) {
+            return { soldQty: 0, earnedCoins: 0 };
+        }
+        const spec = GameData.ITEM_CATALOG[itemId];
+        if (!spec) return { soldQty: 0, earnedCoins: 0 };
+        const bag = options.bagRef || this.getTargetBagForItem(buyer, itemId);
+        const owned = (bag && bag[itemId]) || 0;
+        const actualQty = Math.min(owned, Math.max(1, Math.floor(Number(qtyToSell) || 1)));
+        if (!bag || actualQty <= 0) return { soldQty: 0, earnedCoins: 0 };
+
+        const unitPrice = typeof GameData.getItemSellPrice === "function" ? GameData.getItemSellPrice(itemId) : 2;
+        const earnedCoins = unitPrice * actualQty;
+        bag[itemId] = Math.max(0, owned - actualQty);
+        buyer.sessionCoins = (buyer.sessionCoins || 0) + earnedCoins;
+        buyer.totalCoinsEarned = (buyer.totalCoinsEarned || 0) + earnedCoins;
+        if (buyer.upgradeHistory) {
+            buyer.upgradeHistory.unshift({
+                id: `sell_${itemId}`,
+                name: `Jual ${spec.name} (x${actualQty})`,
+                icon: "coin",
+                level: "Jual",
+                cost: -earnedCoins,
+                stage: buyer.level || 1,
+                atLabel: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            });
+            if (buyer.upgradeHistory.length > 30) buyer.upgradeHistory.length = 30;
+        }
+        if (!options.batch) {
+            if (typeof AudioManager !== "undefined" && typeof AudioManager.playSuccess === "function") {
+                AudioManager.playSuccess();
+            }
+            this.saveCurrentEndlessSession();
+            this.updateStats();
+            this.refreshOpenBagOverlays();
+            if (!options.silent && window.App) {
+                App.showToast(`Terjual x${actualQty} ${spec.name} → +${earnedCoins} Koin!`);
+            }
+        }
+        return { soldQty: actualQty, earnedCoins };
+    },
+
+    sellAllUnreservedItemsToMerchant(buyer, options = {}) {
+        if (!buyer) return { totalSoldQty: 0, totalEarnedCoins: 0 };
+        const entries = this.getUnreservedSellableEntries(buyer, !this.isSplitCoopEndless());
+        if (!entries.length) return { totalSoldQty: 0, totalEarnedCoins: 0 };
+        let totalSoldQty = 0;
+        let totalEarnedCoins = 0;
+        for (const e of entries) {
+            const res = this.sellBagItemToMerchant(buyer, e.itemId, e.qty, {
+                bagRef: e.bagRef,
+                batch: true,
+                silent: true,
+            });
+            totalSoldQty += res.soldQty;
+            totalEarnedCoins += res.earnedCoins;
+        }
+        if (totalSoldQty > 0) {
+            if (typeof AudioManager !== "undefined" && typeof AudioManager.playSuccess === "function") {
+                AudioManager.playSuccess();
+            }
+            this.addCombatPopup(buyer.x, buyer.y - 12, "hp", totalEarnedCoins, buyer.id);
+            this.saveCurrentEndlessSession();
+            this.updateStats();
+            this.refreshOpenBagOverlays();
+            if (!options.silent) {
+                const msg = options.autoSold
+                    ? `Auto-Jual ke Mercenary: ${totalSoldQty} item → +${totalEarnedCoins} Koin!`
+                    : `Menjual ${totalSoldQty} item Non-Reservasi → +${totalEarnedCoins} Koin!`;
+                if (window.App && typeof App.showToast === "function") App.showToast(msg);
+                this.showPlayerNotice(buyer, msg);
+            }
+        }
+        return { totalSoldQty, totalEarnedCoins };
+    },
+
     setPlayerStrategicObjective(playerId, objective) {
         const player = this.Players[playerId] || this.Players.P1;
         if (!player) return;
@@ -3806,6 +4355,13 @@ const Game = {
         this.scheduleEndlessSave(600);
     },
 
+    setStrategyWheelView(player, viewName = "main") {
+        if (!player) return;
+        const validView = ["main", "tactics", "items"].includes(viewName) ? viewName : "main";
+        player.strategicWheelView = !this.endlessAutoUnlocked && validView === "main" ? "tactics" : validView;
+        this.syncStrategicTacticUI(player);
+    },
+
     syncStrategicTacticUI(player) {
         if (!player || !player.strategicTacticsWrap) return;
         const actor = this.getActiveManualActor(player) || player;
@@ -3870,6 +4426,32 @@ const Game = {
                   : "Manual";
         }
 
+        if (player.wheelSummaryCaption) {
+            player.wheelSummaryCaption.textContent = `${objShort} • ${activeSpec ? activeSpec.name : "Hit & Run"} | Looting: ${lootingActive ? "ON" : "OFF"}`;
+        }
+        if (player.tacticPreviewBar && activeSpec) {
+            player.tacticPreviewBar.textContent = `${activeSpec.name}: ${activeSpec.desc}`;
+        }
+        if (player.tacticsBackHubBtn) {
+            const subTxt = player.tacticsBackHubBtn.querySelector(".wheel-sub-hub-sub");
+            const titleTxt = player.tacticsBackHubBtn.querySelector(".wheel-sub-hub-title");
+            if (titleTxt) titleTxt.textContent = activeSpec ? activeSpec.shortName : "Taktik";
+            if (subTxt) subTxt.textContent = autoUnlocked ? "← Utama" : "Tutup ×";
+        }
+
+        const resolvedView =
+            !autoUnlocked && (!player.strategicWheelView || player.strategicWheelView === "main")
+                ? "tactics"
+                : player.strategicWheelView || "main";
+        if (player.wheelViewMain) {
+            player.wheelViewMain.style.display = resolvedView === "main" ? "flex" : "none";
+        }
+        if (player.wheelViewTactics) {
+            player.wheelViewTactics.style.display = resolvedView === "tactics" ? "flex" : "none";
+        }
+        if (player.strategyWheelScrollBody) {
+            player.strategyWheelScrollBody.style.display = resolvedView === "items" ? "flex" : "none";
+        }
         if (player.autoStrategyPanel) {
             player.autoStrategyPanel.style.display = autoUnlocked ? "flex" : "none";
         }
@@ -3902,7 +4484,9 @@ const Game = {
             const itemLbl = player.strategicAutoItemBtn.querySelector(".strategic-auto-item-label");
             if (itemLbl) itemLbl.textContent = masterOn ? "Auto Item: ON" : "Auto Item: OFF";
         }
-        if (player.strategicItemPrefBtns) {
+        if (typeof player.rebuildItemPriorityMatrix === "function") {
+            player.rebuildItemPriorityMatrix();
+        } else if (player.strategicItemPrefBtns) {
             Object.entries(player.strategicItemPrefBtns).forEach(([k, btn]) => {
                 const active = itemPrefs[k] !== false;
                 btn.classList.toggle("active", active);
@@ -3914,8 +4498,9 @@ const Game = {
             player.strategyWheelBackdrop.style.display = showTactics && player.strategicPopoverOpen ? "block" : "none";
         }
         if (player.strategicTacticsPopover) {
+            player.strategicTacticsPopover.dataset.wheelView = resolvedView;
             player.strategicTacticsPopover.style.display = showTactics && player.strategicPopoverOpen ? "flex" : "none";
-            if (player.strategicPopoverOpen && player.strategyWheelScrollBody && typeof requestAnimationFrame === "function") {
+            if (player.strategicPopoverOpen && player.strategyWheelScrollBody && resolvedView === "items" && typeof requestAnimationFrame === "function") {
                 requestAnimationFrame(() => this.syncScrollFadeState(player.strategyWheelScrollBody, player.strategyWheelScrollBody));
             }
         }
@@ -4410,8 +4995,8 @@ const Game = {
         const frame = focusActor.isAttacking
             ? focusActor.lastRenderedAttackFrame || 0
             : focusActor.lastRenderedFrame || 0;
-        const evoTier = focusActor.evoTier || (focusActor.evolved ? 1 : 0);
-        const focusKey = `${focusActor.id}_${focusActor.color}_${state}_${facing}_${backpack}_${frame}_${focusActor.weaponClass}_${evoTier}_${Boolean(focusActor.attackBlocked)}_${focusActor.attackStrikeDist || 42}`;
+        const evoTier = focusActor.evolved ? Math.max(1, focusActor.evoTier || 1) : 0;
+        const focusKey = `${focusActor.id}_${focusActor.color}_${state}_${facing}_${backpack}_${frame}_${focusActor.weaponClass || "base"}_${evoTier}`;
         if (hostPlayer.marker.dataset.focusVisualKey !== focusKey || !spriteSlot.firstElementChild) {
             hostPlayer.marker.dataset.focusVisualKey = focusKey;
             spriteSlot.replaceChildren(
@@ -4423,14 +5008,29 @@ const Game = {
                     backpack,
                     frame,
                     focusActor.weaponClass,
-                    evoTier || 1,
+                    evoTier,
                 ),
             );
         }
         hostPlayer.marker.classList.add("pov-partner-focus");
-        if (focusActor.isAttacking && !focusActor.attackBlocked) {
+        const focusVfxKey =
+            focusActor.isAttacking && !focusActor.attackBlocked
+                ? `${focusActor.id}_${focusActor.weaponClass || "base"}_${facing}_${focusActor.attackStrikeDist || 42}`
+                : "";
+        if (hostPlayer.mainVfxSlot) {
+            if (hostPlayer.focusVfxKey !== focusVfxKey) {
+                hostPlayer.focusVfxKey = focusVfxKey;
+                if (focusVfxKey) {
+                    hostPlayer.mainVfxSlot.replaceChildren(
+                        Sprites.weaponAttackVfx(focusActor.weaponClass, facing, 38, focusActor.attackStrikeDist || 42),
+                    );
+                } else {
+                    hostPlayer.mainVfxSlot.replaceChildren();
+                }
+            }
+        } else if (focusVfxKey) {
             const needsVfxUpdate =
-                hostPlayer.focusVfxKey !== focusKey ||
+                hostPlayer.focusVfxKey !== focusVfxKey ||
                 !hostPlayer.focusVfx ||
                 hostPlayer.focusVfx.parentNode !== hostPlayer.marker;
             if (needsVfxUpdate) {
@@ -4441,7 +5041,7 @@ const Game = {
                     hostPlayer.marker.insertBefore(vfx, markerAnchor);
                 }
                 hostPlayer.focusVfx = vfx;
-                hostPlayer.focusVfxKey = focusKey;
+                hostPlayer.focusVfxKey = focusVfxKey;
             }
         } else if (hostPlayer.focusVfx) {
             hostPlayer.focusVfx.remove();
@@ -4489,17 +5089,22 @@ const Game = {
             Boolean(this.endlessSoloPartner) &&
             Boolean(this.Players.P2) &&
             (!this.Players.P2.canvas || !this.Players.P2.canvas.isConnected);
-        const focusActor = isSoloPartnerView ? this.getSoloPovPlayer() : player;
-        const companionActor = isSoloPartnerView ? this.getPartnerDisplayedPlayer(player) : null;
+        let focusActor = isSoloPartnerView ? this.getSoloPovPlayer() : player;
+        let companionActor = isSoloPartnerView ? this.getPartnerDisplayedPlayer(player) : null;
         if (!this.isCinematicPaused) {
-            this.updatePlayerBuffVfx(focusActor, player.marker);
             this.updatePlayer(player, delta);
             if (isSoloPartnerView) {
-                this.updatePlayerBuffVfx(companionActor || this.Players.P2, player.partnerMarker);
                 this.updatePlayer(this.Players.P2, delta);
             }
             this.updateHints(focusActor, delta);
             if (player.id === "P1") this.updateEnemies(delta);
+        }
+        focusActor = isSoloPartnerView ? this.getSoloPovPlayer() : player;
+        companionActor = isSoloPartnerView ? this.getPartnerDisplayedPlayer(player) : null;
+        const nowVfx = performance.now();
+        this.updatePlayerBuffVfx(focusActor, player.marker, nowVfx);
+        if (isSoloPartnerView) {
+            this.updatePlayerBuffVfx(companionActor || this.Players.P2, player.partnerMarker, nowVfx);
         }
         if (isSoloPartnerView && focusActor !== player) {
             this.syncViewportFocusMarker(player, focusActor);
@@ -4507,12 +5112,15 @@ const Game = {
             player.marker.dataset.focusVisualKey = "";
             player.marker.classList.remove("pov-partner-focus");
             if (player.focusSpriteSlot) player.focusSpriteSlot.replaceChildren();
+            if (player.mainVfxSlot) player.mainVfxSlot.replaceChildren();
+            player._mainVfxKey = "";
             if (player.focusVfx && player.focusVfx.parentNode === player.marker) {
                 player.focusVfx.remove();
             }
             player.focusVfx = null;
             player.focusVfxKey = "";
             player.lastRenderedState = "";
+            this.syncMainMarkerVisual(player);
             this.syncPlayerMetaBadge(player);
         }
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -4530,10 +5138,6 @@ const Game = {
             player.cameraManuallyPositioned = false;
             player.cameraPanMaze = null;
             player.cameraPanPointer = null;
-            if (player.marker) {
-                player.marker.style.left = "50%";
-                player.marker.style.top = "50%";
-            }
         }
         if (!player.cameraManuallyPositioned) {
             player.camera.x += (focusActor.x - player.camera.x) * cameraEase;
@@ -4541,7 +5145,7 @@ const Game = {
         }
         const offsetX = player.camera.x - width / 2;
         const offsetY = player.camera.y - height / 2;
-        if (player.cameraManuallyPositioned && player.marker) {
+        if (player.marker) {
             player.marker.style.left = `${focusActor.x - offsetX}px`;
             player.marker.style.top = `${focusActor.y - offsetY}px`;
         }
@@ -4595,6 +5199,7 @@ const Game = {
         marker.classList.toggle("buff-glow-neutral", Boolean(player.activeBuffs && player.activeBuffs.neutralizeCounterUntil > now));
         marker.classList.toggle("skill-reflect-active", Boolean(player.reflectUntil && player.reflectUntil > now));
         marker.classList.toggle("skill-barrier-active", Boolean((player.barrierHp || 0) > 0 && (player.barrierUntil || 0) > now));
+        marker.classList.toggle("is-dodging", Boolean(player.dodgeFlashUntil && player.dodgeFlashUntil > now));
     },
 
     computeCombatDamage(rawAtk, rawDef, multiplier = 1, minRatio = 0.24, floorMin = 1) {
@@ -5061,9 +5666,15 @@ const Game = {
     },
 
     addCombatPopup(x, y, type, amount, playerId = null, effectiveness = "neutral") {
-        if (!amount) return;
-        const colors = { hp: "#22c55e", energy: "#38bdf8", playerDamage: "#ef4444", enemyDamage: "#facc15" };
-        let color = colors[type];
+        if (!amount && type !== "dodge") return;
+        const colors = {
+            hp: "#22c55e",
+            energy: "#38bdf8",
+            playerDamage: "#ef4444",
+            enemyDamage: "#facc15",
+            dodge: "#67e8f9",
+        };
+        let color = colors[type] || "#f8fafc";
         if (type === "enemyDamage") {
             if (effectiveness === "strong") color = "#fde047";
             else if (effectiveness === "weak") color = "#cbd5e1";
@@ -5071,10 +5682,14 @@ const Game = {
             if (effectiveness === "strong") color = "#f97316";
             else if (effectiveness === "weak") color = "#fda4af";
         }
+        const text =
+            type === "dodge"
+                ? "ELAK!"
+                : `${type === "hp" || type === "energy" ? "+" : "-"}${Math.round(amount)}`;
         this.combatPopups.push({
             x,
-            y: y - (type === "energy" ? 14 : 0),
-            text: `${type === "hp" || type === "energy" ? "+" : "-"}${Math.round(amount)}`,
+            y: y - (type === "energy" || type === "dodge" ? 14 : 0),
+            text,
             color,
             effectiveness,
             playerId,
@@ -5308,41 +5923,49 @@ const Game = {
         if (player.isAttacking) {
             player.attackAnimTimer = (player.attackAnimTimer || 0) + delta;
             const attackFrame = Math.min(3, Math.floor((player.attackAnimTimer / 0.32) * 4));
-            if (attackFrame !== player.lastRenderedAttackFrame) {
+            if (attackFrame !== player.lastRenderedAttackFrame || !player._mainVfxKey) {
                 player.lastRenderedAttackFrame = attackFrame;
                 if (canPaintOwnMarker) {
-                    const backpack = this.getBackpackTier();
-                    const evoTier = player.evoTier || (player.evolved ? 1 : 0);
-                    Dom.clear(player.marker);
-                    player.marker.appendChild(
-                        Sprites.catKnight(
-                            player.color,
-                            "attack",
-                            38,
-                            player.attackFacing || player.facing,
-                            backpack,
-                            attackFrame,
-                            player.weaponClass,
-                            evoTier || 1,
-                        ),
-                    );
-                    if (!player.attackBlocked) {
+                    if (player.mainSpriteSlot) {
+                        this.syncMainMarkerVisual(player, {
+                            state: "attack",
+                            facing: player.attackFacing || player.facing,
+                            frame: attackFrame,
+                        });
+                    } else {
+                        const backpack = this.getBackpackTier();
+                        const evoTier = player.evolved ? Math.max(1, player.evoTier || 1) : 0;
+                        Dom.clear(player.marker);
                         player.marker.appendChild(
-                            Sprites.weaponAttackVfx(
-                                player.weaponClass,
-                                player.attackFacing || player.facing,
+                            Sprites.catKnight(
+                                player.color,
+                                "attack",
                                 38,
-                                player.attackStrikeDist || 42,
+                                player.attackFacing || player.facing,
+                                backpack,
+                                attackFrame,
+                                player.weaponClass,
+                                evoTier,
                             ),
                         );
+                        if (!player.attackBlocked) {
+                            player.marker.appendChild(
+                                Sprites.weaponAttackVfx(
+                                    player.weaponClass,
+                                    player.attackFacing || player.facing,
+                                    38,
+                                    player.attackStrikeDist || 42,
+                                ),
+                            );
+                        }
+                        this.reattachPlayerMarkerChildren(player);
                     }
-                    this.reattachPlayerMarkerChildren(player);
                 }
             }
         } else {
             const state = moved ? "walk" : "idle";
             const backpack = this.getBackpackTier();
-            const evoTier = player.evoTier || (player.evolved ? 1 : 0);
+            const evoTier = player.evolved ? Math.max(1, player.evoTier || 1) : 0;
             player.animTimer = (player.animTimer || 0) + delta;
             const fps = moved ? 8 : 2.5;
             const frameIndex = Math.floor(player.animTimer * fps) % 4;
@@ -5353,7 +5976,8 @@ const Game = {
                 backpack !== player.lastRenderedBackpack ||
                 frameIndex !== player.lastRenderedFrame ||
                 player.weaponClass !== player.lastRenderedWeaponClass ||
-                evoTier !== player.lastRenderedEvoTier
+                evoTier !== player.lastRenderedEvoTier ||
+                Boolean(player._mainVfxKey)
             ) {
                 player.lastRenderedFacing = player.facing;
                 player.lastRenderedState = state;
@@ -5362,20 +5986,28 @@ const Game = {
                 player.lastRenderedWeaponClass = player.weaponClass;
                 player.lastRenderedEvoTier = evoTier;
                 if (canPaintOwnMarker) {
-                    Dom.clear(player.marker);
-                    player.marker.appendChild(
-                        Sprites.catKnight(
-                            player.color,
+                    if (player.mainSpriteSlot) {
+                        this.syncMainMarkerVisual(player, {
                             state,
-                            38,
-                            player.facing,
-                            backpack,
-                            frameIndex,
-                            player.weaponClass,
-                            evoTier || 1,
-                        ),
-                    );
-                    this.reattachPlayerMarkerChildren(player);
+                            facing: player.facing,
+                            frame: frameIndex,
+                        });
+                    } else {
+                        Dom.clear(player.marker);
+                        player.marker.appendChild(
+                            Sprites.catKnight(
+                                player.color,
+                                state,
+                                38,
+                                player.facing,
+                                backpack,
+                                frameIndex,
+                                player.weaponClass,
+                                evoTier,
+                            ),
+                        );
+                        this.reattachPlayerMarkerChildren(player);
+                    }
                 }
             }
         }
@@ -7056,13 +7688,18 @@ const Game = {
         this.addCombatPopup(player.x, player.y, "hp", Math.max(0, player.hp - hpBefore), player.id);
 
         player.lastRenderedEvoTier = resolvedTier;
-        const backpack = this.getBackpackTier();
         if (player.marker && (!this.endlessSoloPartner || this.getSoloPovPlayer() === player)) {
-            Dom.clear(player.marker);
-            player.marker.appendChild(
-                Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass, resolvedTier),
-            );
-            this.reattachPlayerMarkerChildren(player);
+            if (player.mainSpriteSlot) {
+                player.marker.dataset.mainSpriteKey = "";
+                this.syncMainMarkerVisual(player, { state: "idle", frame: 0 });
+            } else {
+                const backpack = this.getBackpackTier();
+                Dom.clear(player.marker);
+                player.marker.appendChild(
+                    Sprites.catKnight(player.color, "idle", 38, player.facing, backpack, 0, player.weaponClass, resolvedTier),
+                );
+                this.reattachPlayerMarkerChildren(player);
+            }
         }
         if (this.Players.P1 && this.Players.P1.partnerMarker) {
             this.Players.P1.partnerMarker.dataset.visualKey = "";
@@ -7181,21 +7818,26 @@ const Game = {
         player.lastRenderedWeaponClass = player.weaponClass;
         player.lastRenderedEvoTier = player.evoTier || 0;
         if (player.marker && (!this.endlessSoloPartner || this.getSoloPovPlayer() === player)) {
-            Dom.clear(player.marker);
-            const backpack = this.getBackpackTier();
-            player.marker.appendChild(
-                Sprites.catKnight(
-                    player.color,
-                    "idle",
-                    38,
-                    player.facing,
-                    backpack,
-                    0,
-                    player.weaponClass,
-                    player.evoTier || 1,
-                ),
-            );
-            this.reattachPlayerMarkerChildren(player);
+            if (player.mainSpriteSlot) {
+                player.marker.dataset.mainSpriteKey = "";
+                this.syncMainMarkerVisual(player, { state: "idle", frame: 0 });
+            } else {
+                Dom.clear(player.marker);
+                const backpack = this.getBackpackTier();
+                player.marker.appendChild(
+                    Sprites.catKnight(
+                        player.color,
+                        "idle",
+                        38,
+                        player.facing,
+                        backpack,
+                        0,
+                        player.weaponClass,
+                        player.evoTier || 0,
+                    ),
+                );
+                this.reattachPlayerMarkerChildren(player);
+            }
         }
         this.syncPlayerMetaBadge(player);
         this.syncEvolutionReady(player);
@@ -7402,21 +8044,26 @@ const Game = {
         player.lastRenderedWeaponClass = player.weaponClass;
         player.lastRenderedEvoTier = player.evoTier;
         if (player.marker && (!this.endlessSoloPartner || this.getSoloPovPlayer() === player)) {
-            Dom.clear(player.marker);
-            const backpack = this.getBackpackTier();
-            player.marker.appendChild(
-                Sprites.catKnight(
-                    player.color,
-                    "idle",
-                    38,
-                    player.facing,
-                    backpack,
-                    0,
-                    player.weaponClass,
-                    player.evoTier || 1,
-                ),
-            );
-            this.reattachPlayerMarkerChildren(player);
+            if (player.mainSpriteSlot) {
+                player.marker.dataset.mainSpriteKey = "";
+                this.syncMainMarkerVisual(player, { state: "idle", frame: 0 });
+            } else {
+                Dom.clear(player.marker);
+                const backpack = this.getBackpackTier();
+                player.marker.appendChild(
+                    Sprites.catKnight(
+                        player.color,
+                        "idle",
+                        38,
+                        player.facing,
+                        backpack,
+                        0,
+                        player.weaponClass,
+                        player.evoTier || 1,
+                    ),
+                );
+                this.reattachPlayerMarkerChildren(player);
+            }
         }
         this.saveCurrentEndlessSession();
 
@@ -8343,253 +8990,282 @@ const Game = {
         if (strikeSpec && strikeSpec.pierceCount > 0) {
             passiveBadges.push(`Tembus +${strikeSpec.pierceCount}`);
         }
-        if (!passiveBadges.length) {
-            passiveBadges.push(player.evolved ? "Spesialis Senjata" : "Ksatria Dasar (Evolusi Lv.15)");
-        }
 
+        const isProjectileUser = Boolean(
+            player.evolved &&
+            typeof GameData !== "undefined" &&
+            typeof GameData.isProjectileClass === "function" &&
+            GameData.isProjectileClass(player.weaponClass),
+        );
         const totalBagItems = this.getTotalBagItems(player);
         const bagCap = this.getBagCapacity(player);
         const appleBag = this.getTargetBagForItem(player, "buah-apel");
         const bagAppleCount = (appleBag && appleBag["buah-apel"]) || 0;
         const classCrestEl =
             typeof Sprites.classCrest === "function"
-                ? Sprites.classCrest(player.evolved ? player.weaponClass : null, roleTag, 32)
-                : Sprites.icon((evoSpec && evoSpec.icon) || "sword", 24, "#fde047");
+                ? Sprites.classCrest(player.evolved ? player.weaponClass : null, roleTag, 28)
+                : Sprites.icon((evoSpec && evoSpec.icon) || "sword", 22, "#fde047");
 
-        const renderSkillStatusText = (spec, readyAt, locked = false) => {
-            if (locked) return `Terbuka di Evolusi Tier 2 (Lv.30)`;
-            if (!spec) return "Belum terbuka";
+        const renderSkillStatusText = (spec, readyAt) => {
+            if (!spec) return "?";
             const remSec = Math.max(0, Math.ceil(((readyAt || 0) - now) / 1000));
-            return `${spec.energyCost} EN • ${remSec > 0 ? `Cooldown ${remSec}d` : `Siap (${spec.cooldown}d jeda)`}`;
+            return `${spec.energyCost} EN • ${remSec > 0 ? `CD ${remSec}d` : `Siap (${spec.cooldown}d)`}`;
         };
 
+        const renderLockedSkillMysteryCard = (slotNum, unlockLvl) =>
+            Dom.el("div", { className: "status-skill-locked-mystery" }, [
+                Dom.el(
+                    "div",
+                    { className: "locked-skill-silhouette-wrap" },
+                    [
+                        typeof Sprites.lockedSkillSilhouette === "function"
+                            ? Sprites.lockedSkillSilhouette(26)
+                            : Sprites.icon("lock", 20, "#020617"),
+                    ],
+                ),
+                Dom.el("div", { className: "status-skill-locked-info" }, [
+                    Dom.el("div", { className: "status-skill-locked-title-row" }, [
+                        Dom.el("strong", {}, `Skill ${slotNum} • ?`),
+                        Dom.el("span", { className: "locked-skill-level-tag" }, `Lv.${unlockLvl}`),
+                    ]),
+                    Dom.el("span", { className: "status-skill-locked-desc" }, "?"),
+                ]),
+            ]);
+
+        const statCards = [
+            Dom.el("div", { className: "status-attr-card", dataset: { stat: "hp" } }, [
+                Sprites.icon("heart", 15, "#e11d48"),
+                Dom.el("div", { className: "status-attr-info" }, [
+                    Dom.el("small", {}, "HP Maks"),
+                    Dom.el("strong", {}, this.formatPlayerStat(player, "hp")),
+                ]),
+            ]),
+            Dom.el("div", { className: "status-attr-card", dataset: { stat: "energy" } }, [
+                Sprites.icon("energy", 15, "#2563eb"),
+                Dom.el("div", { className: "status-attr-info" }, [
+                    Dom.el("small", {}, "Energi"),
+                    Dom.el("strong", {}, this.formatPlayerStat(player, "energy")),
+                ]),
+            ]),
+            Dom.el("div", { className: "status-attr-card", dataset: { stat: "atk" } }, [
+                Sprites.icon("sword", 15, "#e11d48"),
+                Dom.el("div", { className: "status-attr-info" }, [
+                    Dom.el("small", {}, "ATK"),
+                    Dom.el("strong", {}, this.formatPlayerStat(player, "atk")),
+                ]),
+            ]),
+            Dom.el("div", { className: "status-attr-card", dataset: { stat: "def" } }, [
+                Sprites.icon("shield", 15, "#2563eb"),
+                Dom.el("div", { className: "status-attr-info" }, [
+                    Dom.el("small", {}, "DEF"),
+                    Dom.el("strong", {}, this.formatPlayerStat(player, "def")),
+                ]),
+            ]),
+            Dom.el("div", { className: "status-attr-card", dataset: { stat: "spd" } }, [
+                Sprites.icon("compass", 15, "#0d9488"),
+                Dom.el("div", { className: "status-attr-info" }, [
+                    Dom.el("small", {}, "Speed"),
+                    Dom.el("strong", {}, this.formatPlayerStat(player, "speed")),
+                ]),
+            ]),
+            Dom.el("div", { className: "status-attr-card", dataset: { stat: "atkSpeed" } }, [
+                Sprites.icon("bolt", 15, "#d97706"),
+                Dom.el("div", { className: "status-attr-info" }, [
+                    Dom.el("small", {}, "AtkSpd"),
+                    Dom.el("strong", {}, this.formatPlayerStat(player, "atkSpeed")),
+                ]),
+            ]),
+            Dom.el("div", { className: "status-attr-card", dataset: { stat: "skillHaste" } }, [
+                Sprites.icon("sparkle", 15, "#7c3aed"),
+                Dom.el("div", { className: "status-attr-info" }, [
+                    Dom.el("small", {}, "Haste"),
+                    Dom.el("strong", {}, this.formatPlayerStat(player, "skillHaste")),
+                ]),
+            ]),
+            Dom.el("div", { className: "status-attr-card", dataset: { stat: "dodge" } }, [
+                Sprites.icon("shield", 15, "#0891b2"),
+                Dom.el("div", { className: "status-attr-info" }, [
+                    Dom.el("small", {}, "Dodge"),
+                    Dom.el("strong", {}, this.formatPlayerStat(player, "dodge")),
+                ]),
+            ]),
+        ];
+        if (isProjectileUser) {
+            statCards.push(
+                Dom.el("div", { className: "status-attr-card", dataset: { stat: "accuracy" } }, [
+                    Sprites.icon("compass", 15, "#c026d3"),
+                    Dom.el("div", { className: "status-attr-info" }, [
+                        Dom.el("small", {}, "Akurasi"),
+                        Dom.el("strong", {}, this.formatPlayerStat(player, "accuracy")),
+                    ]),
+                ]),
+            );
+        }
+
         const statusBodyEl = Dom.el("div", { className: "player-status-body status-rpg-body ui-scroll-hidden" }, [
-            Dom.el("div", { className: "status-bento-layout" }, [
+            Dom.el("div", { className: "status-bento-layout status-compact-layout" }, [
                 Dom.el("div", { className: "status-bento-col-main" }, [
-                            Dom.el("div", { className: "status-bars-group" }, [
-                                Dom.el("div", { className: "status-meter-block meter-hp", dataset: { statusBar: "hp" } }, [
-                                    Dom.el("div", { className: "meter-label-row" }, [
-                                        Dom.el("span", { className: "meter-label" }, [
-                                            Sprites.icon("heart", 14, "#ef4444"),
-                                            Dom.el("span", {}, "Darah (HP)"),
-                                        ]),
-                                        Dom.el("strong", { className: "meter-value" }, `${Math.round(player.hp || 100)} / ${player.maxHp || 100}`),
-                                    ]),
-                                    Dom.el("div", { className: "meter-bar-track" }, [
-                                        Dom.el("div", {
-                                            className: "meter-bar-fill fill-hp",
-                                            style: `transform: scaleX(${hpRatio.toFixed(4)})`,
-                                        }),
-                                    ]),
+                    Dom.el("div", { className: "status-bars-group" }, [
+                        Dom.el("div", { className: "status-meter-block meter-hp", dataset: { statusBar: "hp" } }, [
+                            Dom.el("div", { className: "meter-label-row" }, [
+                                Dom.el("span", { className: "meter-label" }, [
+                                    Sprites.icon("heart", 13, "#ef4444"),
+                                    Dom.el("span", {}, "HP"),
                                 ]),
-                                Dom.el(
-                                    "div",
-                                    {
-                                        className: "status-meter-block meter-barrier",
-                                        dataset: { statusBar: "barrier" },
-                                        style: `display: ${hasActiveBarrier ? "flex" : "none"};`,
-                                    },
-                                    [
-                                        Dom.el("div", { className: "meter-label-row" }, [
-                                            Dom.el("span", { className: "meter-label" }, [
-                                                Sprites.icon("shield", 14, "#0284c7"),
-                                                Dom.el("span", {}, "Perisai Bastion"),
-                                            ]),
-                                            Dom.el(
-                                                "strong",
-                                                { className: "meter-value" },
-                                                hasActiveBarrier
-                                                    ? `${Math.round(player.barrierHp)} Perisai (${Math.max(1, Math.ceil((player.barrierUntil - now) / 1000))}d)`
-                                                    : "0",
-                                            ),
-                                        ]),
-                                        Dom.el("div", { className: "meter-bar-track" }, [
-                                            Dom.el("div", {
-                                                className: "meter-bar-fill fill-barrier",
-                                                style: `transform: scaleX(${barrierRatio.toFixed(4)})`,
-                                            }),
-                                        ]),
-                                    ],
-                                ),
-                                Dom.el("div", { className: "status-meter-block meter-energy", dataset: { statusBar: "energy" } }, [
-                                    Dom.el("div", { className: "meter-label-row" }, [
-                                        Dom.el("span", { className: "meter-label" }, [
-                                            Sprites.icon("bolt", 14, "#f59e0b"),
-                                            Dom.el("span", {}, "Energi Ksatria"),
-                                        ]),
-                                        Dom.el("strong", { className: "meter-value" }, `${Math.round(player.energy || 0)} / ${player.maxEnergy || 100}`),
-                                    ]),
-                                    Dom.el("div", { className: "meter-bar-track" }, [
-                                        Dom.el("div", {
-                                            className: "meter-bar-fill fill-energy",
-                                            style: `transform: scaleX(${energyRatio.toFixed(4)})`,
-                                        }),
-                                    ]),
-                                ]),
-                                Dom.el("div", { className: "status-meter-block meter-exp", dataset: { statusBar: "exp" } }, [
-                                    Dom.el("div", { className: "meter-label-row" }, [
-                                        Dom.el("span", { className: "meter-label" }, [
-                                            Sprites.icon("flag", 14, "#3b82f6"),
-                                            Dom.el("span", {}, `Level ${player.charLevel || 1}`),
-                                        ]),
-                                        Dom.el("strong", { className: "meter-value" }, `${player.exp || 0} / ${maxExp} EXP`),
-                                    ]),
-                                    Dom.el("div", { className: "meter-bar-track" }, [
-                                        Dom.el("div", {
-                                            className: "meter-bar-fill fill-exp",
-                                            style: `transform: scaleX(${expRatio.toFixed(4)})`,
-                                        }),
-                                    ]),
-                                ]),
+                                Dom.el("strong", { className: "meter-value" }, `${Math.round(player.hp || 100)} / ${player.maxHp || 100}`),
                             ]),
-                            Dom.el("div", { className: "status-attributes-grid status-seven-stats" }, [
-                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "hp" } }, [
-                                    Sprites.icon("heart", 16, "#e11d48"),
-                                    Dom.el("div", { className: "status-attr-info" }, [
-                                        Dom.el("small", {}, "HP Maks (Dasar + Bonus Item)"),
-                                        Dom.el("strong", {}, this.formatPlayerStat(player, "hp")),
-                                    ]),
-                                ]),
-                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "energy" } }, [
-                                    Sprites.icon("energy", 16, "#2563eb"),
-                                    Dom.el("div", { className: "status-attr-info" }, [
-                                        Dom.el("small", {}, "Energi Maks (Dasar + Bonus Item)"),
-                                        Dom.el("strong", {}, this.formatPlayerStat(player, "energy")),
-                                    ]),
-                                ]),
-                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "atk" } }, [
-                                    Sprites.icon("sword", 16, "#e11d48"),
-                                    Dom.el("div", { className: "status-attr-info" }, [
-                                        Dom.el("small", {}, "Serangan ATK (Dasar + Bonus Item)"),
-                                        Dom.el("strong", {}, this.formatPlayerStat(player, "atk")),
-                                    ]),
-                                ]),
-                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "def" } }, [
-                                    Sprites.icon("shield", 16, "#2563eb"),
-                                    Dom.el("div", { className: "status-attr-info" }, [
-                                        Dom.el("small", {}, "Pertahanan DEF (Dasar + Bonus Item)"),
-                                        Dom.el("strong", {}, this.formatPlayerStat(player, "def")),
-                                    ]),
-                                ]),
-                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "spd" } }, [
-                                    Sprites.icon("compass", 16, "#0d9488"),
-                                    Dom.el("div", { className: "status-attr-info" }, [
-                                        Dom.el("small", {}, "Kec. Gerak (Dasar + Bonus Item)"),
-                                        Dom.el("strong", {}, this.formatPlayerStat(player, "speed")),
-                                    ]),
-                                ]),
-                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "atkSpeed" } }, [
-                                    Sprites.icon("bolt", 16, "#d97706"),
-                                    Dom.el("div", { className: "status-attr-info" }, [
-                                        Dom.el("small", {}, "Kec. Serang (Dasar + Bonus Item)"),
-                                        Dom.el("strong", {}, this.formatPlayerStat(player, "atkSpeed")),
-                                    ]),
-                                ]),
-                                Dom.el("div", { className: "status-attr-card status-attr-card--wide", dataset: { stat: "skillHaste" } }, [
-                                    Sprites.icon("sparkle", 16, "#7c3aed"),
-                                    Dom.el("div", { className: "status-attr-info" }, [
-                                        Dom.el("small", {}, "Haste Skill (Dasar + Bonus Item)"),
-                                        Dom.el("strong", {}, this.formatPlayerStat(player, "skillHaste")),
-                                    ]),
-                                ]),
+                            Dom.el("div", { className: "meter-bar-track" }, [
+                                Dom.el("div", {
+                                    className: "meter-bar-fill fill-hp",
+                                    style: `transform: scaleX(${hpRatio.toFixed(4)})`,
+                                }),
                             ]),
                         ]),
-                        Dom.el("div", { className: "status-bento-col-detail" }, [
-                            Dom.el("div", { className: "status-endless-intel status-combat-card" }, [
-                                Dom.el("div", { className: "status-section-title" }, "Profil Tempur & Pasif Kelas"),
-                                Dom.el("div", { className: "status-combat-meta-row" }, [
-                                    Dom.el("span", { className: "status-meta-pill" }, `Jarak: ${weaponRangeLabel}`),
-                                    Dom.el("span", { className: "status-meta-pill" }, `Jeda Serang: ${effectiveAttackCdMs}ms`),
-                                ]),
-                                Dom.el(
-                                    "div",
-                                    { className: "status-passive-chips" },
-                                    passiveBadges.map(lbl => Dom.el("span", { className: "status-passive-pill" }, lbl)),
-                                ),
-                                Dom.el("div", { className: "status-intel-row" }, [
-                                    Dom.el("strong", {}, `Peran ${roleLabel}`),
+                        Dom.el(
+                            "div",
+                            {
+                                className: "status-meter-block meter-barrier",
+                                dataset: { statusBar: "barrier" },
+                                style: `display: ${hasActiveBarrier ? "flex" : "none"};`,
+                            },
+                            [
+                                Dom.el("div", { className: "meter-label-row" }, [
+                                    Dom.el("span", { className: "meter-label" }, [
+                                        Sprites.icon("shield", 13, "#0284c7"),
+                                        Dom.el("span", {}, "Perisai"),
+                                    ]),
                                     Dom.el(
-                                        "span",
-                                        {},
-                                        (evoSpec && evoSpec.counterHint) || "Seimbang menghadapi semua musuh rimba",
+                                        "strong",
+                                        { className: "meter-value" },
+                                        hasActiveBarrier
+                                            ? `${Math.round(player.barrierHp)} (${Math.max(1, Math.ceil((player.barrierUntil - now) / 1000))}d)`
+                                            : "0",
                                     ),
                                 ]),
+                                Dom.el("div", { className: "meter-bar-track" }, [
+                                    Dom.el("div", {
+                                        className: "meter-bar-fill fill-barrier",
+                                        style: `transform: scaleX(${barrierRatio.toFixed(4)})`,
+                                    }),
+                                ]),
+                            ],
+                        ),
+                        Dom.el("div", { className: "status-meter-block meter-energy", dataset: { statusBar: "energy" } }, [
+                            Dom.el("div", { className: "meter-label-row" }, [
+                                Dom.el("span", { className: "meter-label" }, [
+                                    Sprites.icon("bolt", 13, "#f59e0b"),
+                                    Dom.el("span", {}, "Energi"),
+                                ]),
+                                Dom.el("strong", { className: "meter-value" }, `${Math.round(player.energy || 0)} / ${player.maxEnergy || 100}`),
                             ]),
-                            Dom.el("div", { className: "status-endless-intel status-skills-card" }, [
-                                Dom.el("div", { className: "status-section-title" }, "Skill Evolusi"),
-                                skill1Spec
-                                    ? Dom.el("div", { className: "status-intel-row" }, [
-                                          Dom.el(
-                                              "strong",
-                                              {},
-                                              `Skill 1 • ${skill1Spec.name} (${renderSkillStatusText(skill1Spec, player.skillReadyAt, false)})`,
-                                          ),
-                                          Dom.el("span", {}, skill1Spec.desc),
-                                      ])
-                                    : Dom.el("div", { className: "status-intel-row" }, [
-                                          Dom.el("strong", {}, "Skill 1 (Terkunci)"),
-                                          Dom.el("span", {}, "Capai Level 15 di Mode Endless untuk membuka evolusi senjata."),
-                                      ]),
-                                skill2Spec
-                                    ? Dom.el("div", { className: "status-intel-row" }, [
-                                          Dom.el(
-                                              "strong",
-                                              {},
-                                              `Skill 2 • ${skill2Spec.name} (${renderSkillStatusText(skill2Spec, player.skill2ReadyAt, !skill2Unlocked)})`,
-                                          ),
-                                          Dom.el("span", {}, skill2Spec.desc),
-                                      ])
-                                    : null,
-                            ].filter(Boolean)),
-                            Dom.el("div", { className: "status-supplies-grid" }, [
-                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "apple" } }, [
-                                    Sprites.icon("apple", 16, "#16a34a"),
-                                    Dom.el("div", { className: "status-attr-info" }, [
-                                        Dom.el("small", {}, "Apel"),
-                                        Dom.el(
-                                            "strong",
-                                            {},
-                                            bagAppleCount > 0
-                                                ? `${player.fruit || 0}/${player.maxFruit || 3} (+${bagAppleCount} tas)`
-                                                : `${player.fruit || 0}/${player.maxFruit || 3}`,
-                                        ),
-                                    ]),
+                            Dom.el("div", { className: "meter-bar-track" }, [
+                                Dom.el("div", {
+                                    className: "meter-bar-fill fill-energy",
+                                    style: `transform: scaleX(${energyRatio.toFixed(4)})`,
+                                }),
+                            ]),
+                        ]),
+                        Dom.el("div", { className: "status-meter-block meter-exp", dataset: { statusBar: "exp" } }, [
+                            Dom.el("div", { className: "meter-label-row" }, [
+                                Dom.el("span", { className: "meter-label" }, [
+                                    Sprites.icon("flag", 13, "#3b82f6"),
+                                    Dom.el("span", {}, `Level ${player.charLevel || 1}`),
                                 ]),
-                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "coin" } }, [
-                                    Sprites.icon("coin", 16, "#f59e0b"),
-                                    Dom.el("div", { className: "status-attr-info" }, [
-                                        Dom.el("small", {}, isCoop ? "Koin (Mu / Tim)" : "Koin Pintu"),
-                                        Dom.el(
-                                            "strong",
-                                            {},
-                                            isCoop
-                                                ? `${player.coins} • Tim ${this.getStageCoinsCollected(player)}/${player.maze ? player.maze.coinsRequired : 5}`
-                                                : `${player.coins}/${player.maze ? player.maze.coinsRequired : 5}`,
-                                        ),
-                                    ]),
-                                ]),
-                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "bag" } }, [
-                                    Sprites.icon("backpack", 16, "#b45309"),
-                                    Dom.el("div", { className: "status-attr-info" }, [
-                                        Dom.el("small", {}, this.isSplitCoopEndless() ? "Tas (Tim+Pribadi)" : isCoop ? "Tas Tim" : "Isi Tas"),
-                                        Dom.el("strong", {}, `${totalBagItems}/${bagCap} slot`),
-                                    ]),
-                                ]),
-                                Dom.el("div", { className: "status-attr-card", dataset: { stat: "kills" } }, [
-                                    Sprites.icon("star", 16, "#d97706"),
-                                    Dom.el("div", { className: "status-attr-info" }, [
-                                        Dom.el("small", {}, "Musuh Dikalahkan"),
-                                        Dom.el("strong", {}, `${player.enemiesDefeatedCount || 0}`),
-                                    ]),
-                                ]),
+                                Dom.el("strong", { className: "meter-value" }, `${player.exp || 0} / ${maxExp} EXP`),
+                            ]),
+                            Dom.el("div", { className: "meter-bar-track" }, [
+                                Dom.el("div", {
+                                    className: "meter-bar-fill fill-exp",
+                                    style: `transform: scaleX(${expRatio.toFixed(4)})`,
+                                }),
                             ]),
                         ]),
                     ]),
-                    Dom.el("div", { className: "status-condition-banner" }, [
-                        Sprites.icon("sparkle", 15, "#15803d"),
-                        Dom.el("span", {}, this.getPlayerConditionDesc(player)),
+                    Dom.el("div", { className: "status-attributes-grid status-seven-stats status-compact-stats-grid" }, statCards),
+                ]),
+                Dom.el("div", { className: "status-bento-col-detail" }, [
+                    Dom.el("div", { className: "status-endless-intel status-combat-card" }, [
+                        Dom.el("div", { className: "status-section-title" }, `Tempur • ${roleLabel}`),
+                        Dom.el("div", { className: "status-combat-meta-row" }, [
+                            Dom.el("span", { className: "status-meta-pill" }, weaponRangeLabel),
+                            Dom.el("span", { className: "status-meta-pill" }, `${effectiveAttackCdMs}ms`),
+                        ]),
+                        passiveBadges.length
+                            ? Dom.el(
+                                  "div",
+                                  { className: "status-passive-chips" },
+                                  passiveBadges.map(lbl => Dom.el("span", { className: "status-passive-pill" }, lbl)),
+                              )
+                            : null,
+                    ].filter(Boolean)),
+                    Dom.el("div", { className: "status-endless-intel status-skills-card" }, [
+                        Dom.el("div", { className: "status-section-title" }, "Skill Evolusi"),
+                        player.evolved && skill1Spec
+                            ? Dom.el("div", { className: "status-intel-row status-skill-unlocked-row" }, [
+                                  Dom.el(
+                                      "strong",
+                                      {},
+                                      `Skill 1 • ${skill1Spec.name} (${renderSkillStatusText(skill1Spec, player.skillReadyAt)})`,
+                                  ),
+                                  Dom.el("span", {}, skill1Spec.desc),
+                              ])
+                            : renderLockedSkillMysteryCard(1, 15),
+                        skill2Unlocked && skill2Spec
+                            ? Dom.el("div", { className: "status-intel-row status-skill-unlocked-row" }, [
+                                  Dom.el(
+                                      "strong",
+                                      {},
+                                      `Skill 2 • ${skill2Spec.name} (${renderSkillStatusText(skill2Spec, player.skill2ReadyAt)})`,
+                                  ),
+                                  Dom.el("span", {}, skill2Spec.desc),
+                              ])
+                            : renderLockedSkillMysteryCard(2, 30),
                     ]),
-                ]);
+                    Dom.el("div", { className: "status-supplies-grid status-compact-supplies-strip" }, [
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "apple" } }, [
+                            Sprites.icon("apple", 14, "#16a34a"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, "Apel"),
+                                Dom.el(
+                                    "strong",
+                                    {},
+                                    bagAppleCount > 0
+                                        ? `${player.fruit || 0}/${player.maxFruit || 3} (+${bagAppleCount})`
+                                        : `${player.fruit || 0}/${player.maxFruit || 3}`,
+                                ),
+                            ]),
+                        ]),
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "coin" } }, [
+                            Sprites.icon("coin", 14, "#f59e0b"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, isCoop ? "Koin Tim" : "Koin"),
+                                Dom.el(
+                                    "strong",
+                                    {},
+                                    isCoop
+                                        ? `${player.coins}•${this.getStageCoinsCollected(player)}/${player.maze ? player.maze.coinsRequired : 5}`
+                                        : `${player.coins}/${player.maze ? player.maze.coinsRequired : 5}`,
+                                ),
+                            ]),
+                        ]),
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "bag" } }, [
+                            Sprites.icon("backpack", 14, "#b45309"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, "Tas"),
+                                Dom.el("strong", {}, `${totalBagItems}/${bagCap}`),
+                            ]),
+                        ]),
+                        Dom.el("div", { className: "status-attr-card", dataset: { stat: "kills" } }, [
+                            Sprites.icon("star", 14, "#d97706"),
+                            Dom.el("div", { className: "status-attr-info" }, [
+                                Dom.el("small", {}, "KO"),
+                                Dom.el("strong", {}, `${player.enemiesDefeatedCount || 0}`),
+                            ]),
+                        ]),
+                    ]),
+                ]),
+            ]),
+        ]);
 
         const statusPanel = Dom.el(
             "div",
@@ -9333,6 +10009,67 @@ const Game = {
         return true;
     },
 
+    getEntityEffectiveDodge(entity, now = performance.now()) {
+        if (!entity) return 0;
+        if (
+            (entity.sleepUntil && entity.sleepUntil > now) ||
+            (entity.rootUntil && entity.rootUntil > now) ||
+            (entity.paralyzeUntil && entity.paralyzeUntil > now) ||
+            (entity.stunUntil && entity.stunUntil > now)
+        ) {
+            return 0;
+        }
+        const isPlayer = entity.id === "P1" || entity.id === "P2";
+        if (isPlayer) {
+            const base = entity.dodgeChance !== undefined ? entity.dodgeChance : 0.12;
+            const spdBuff = Math.max(0, (this.getActiveBuffMultiplier(entity, "speed", now) || 1) - 1) * 0.25;
+            const skillSpd = entity.skillSpeedBoostUntil && entity.skillSpeedBoostUntil > now ? 0.1 : 0;
+            return Math.max(0, Math.min(0.55, base + spdBuff + skillSpd));
+        }
+        const baseEnemyDodge = entity.dodge !== undefined ? entity.dodge : 0.1;
+        const slowPenalty = entity.slowUntil && entity.slowUntil > now ? 0.5 : 1;
+        return Math.max(0, Math.min(0.55, baseEnemyDodge * slowPenalty));
+    },
+
+    computeProjectileDodgeChance(proj, defender, now = performance.now()) {
+        const defDodge = this.getEntityEffectiveDodge(defender, now);
+        if (defDodge <= 0) return 0;
+        const atkAcc = proj && proj.accuracy != null ? proj.accuracy : 0.85;
+        return Math.max(0.05, Math.min(0.55, defDodge - (atkAcc - 0.85) * 0.85));
+    },
+
+    triggerEntityDodgeVfx(defender, proj, now = performance.now()) {
+        if (!defender) return;
+        defender.dodgeFlashUntil = now + 280;
+        const dx = proj ? proj.dirX || 0 : 0;
+        const dy = proj ? proj.dirY || 1 : 1;
+        const sideSign = Math.random() < 0.5 ? -1 : 1;
+        const stepX = -dy * sideSign * 6;
+        const stepY = dx * sideSign * 6;
+        const isPlayer = defender.id === "P1" || defender.id === "P2";
+        const maze = defender.maze || (proj && proj.maze);
+        if (maze) {
+            if (isPlayer && this.canOccupy(maze, defender.x + stepX, defender.y + stepY, defender.x, defender.y)) {
+                defender.x += stepX;
+                defender.y += stepY;
+            } else if (!isPlayer && this.canEnemyOccupy(maze, defender.x + stepX, defender.y + stepY, defender, defender.x, defender.y)) {
+                defender.x += stepX;
+                defender.y += stepY;
+            }
+        }
+        this.addCombatPopup(
+            defender.x,
+            defender.y,
+            "dodge",
+            1,
+            defender.id || (proj && proj.owner && proj.owner.id) || null,
+            "strong",
+        );
+        if (typeof AudioManager !== "undefined" && typeof AudioManager.playPop === "function") {
+            AudioManager.playPop();
+        }
+    },
+
     spawnProjectile(spec) {
         if (!spec) return null;
         const rawLen = Math.hypot(spec.dirX || 0, spec.dirY || 0);
@@ -9375,6 +10112,16 @@ const Game = {
             spec.isFlying || (spec.owner && spec.owner.flying) || (spec.sourceEnemy && spec.sourceEnemy.flying),
         );
         const groundHugging = Boolean(spec.groundHugging || spec.kind === "root-net");
+        const resolvedAccuracy =
+            spec.accuracy != null
+                ? Number(spec.accuracy)
+                : spec.faction === "enemy" && spec.sourceEnemy && spec.sourceEnemy.accuracy != null
+                  ? Number(spec.sourceEnemy.accuracy)
+                  : spec.faction !== "enemy" && spec.owner && spec.owner.accuracy != null
+                    ? Number(spec.owner.accuracy)
+                    : spec.faction === "enemy"
+                      ? 0.80
+                      : 0.88;
         const list = this.getProjectiles(targetOwner);
         const projectile = {
             id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -9403,12 +10150,14 @@ const Game = {
             wallRadius,
             size,
             atk: spec.atk || 14,
+            accuracy: resolvedAccuracy,
             pierce: Boolean(spec.pierce),
             maxHits: spec.maxHits || 0,
             slowMs: spec.slowMs || 0,
             aoeRadius: spec.aoeRadius || 0,
             aoeAtkMult: spec.aoeAtkMult || 0,
             hitIds: spec.pierce ? new Set() : null,
+            dodgedIds: new Set(),
             aggroOnHit: Boolean(spec.aggroOnHit),
             traveled: 0,
             spinAngle: 0,
@@ -9502,9 +10251,11 @@ const Game = {
                     if (proj.faction === "player") {
                         const hitEnemies = [];
                         if (enemies && enemies.length) {
+                            const nowDodgeCheck = performance.now();
                             for (let eIdx = 0; eIdx < enemies.length; eIdx += 1) {
                                 const enemy = enemies[eIdx];
                                 if (!enemy || enemy.hp <= 0) continue;
+                                if (proj.dodgedIds && proj.dodgedIds.has(enemy.id)) continue;
                                 if (proj.pierce && proj.hitIds && proj.hitIds.has(enemy.id)) continue;
                                 const dx = enemy.x - proj.x;
                                 const dy = enemy.y - proj.y;
@@ -9525,6 +10276,12 @@ const Game = {
                                         },
                                     ).canHit
                                 ) {
+                                    const dodgeChance = this.computeProjectileDodgeChance(proj, enemy, nowDodgeCheck);
+                                    if (dodgeChance > 0 && Math.random() < dodgeChance) {
+                                        if (proj.dodgedIds) proj.dodgedIds.add(enemy.id);
+                                        this.triggerEntityDodgeVfx(enemy, proj, nowDodgeCheck);
+                                        continue;
+                                    }
                                     hitEnemies.push(enemy);
                                     if (!proj.pierce) break;
                                 }
@@ -9625,9 +10382,11 @@ const Game = {
                     } else if (proj.faction === "enemy") {
                         let hitPlayer = null;
                         if (players && players.length) {
+                            const nowPlayerDodgeCheck = performance.now();
                             for (let pIdx = 0; pIdx < players.length; pIdx += 1) {
                                 const p = players[pIdx];
                                 if (!p || p.depleted || p.isDowned || p.transitioning || p.enteredPortal) continue;
+                                if (proj.dodgedIds && proj.dodgedIds.has(p.id)) continue;
                                 const dx = p.x - proj.x;
                                 const dy = p.y - proj.y;
                                 if (
@@ -9647,6 +10406,12 @@ const Game = {
                                         },
                                     ).canHit
                                 ) {
+                                    const pDodgeChance = this.computeProjectileDodgeChance(proj, p, nowPlayerDodgeCheck);
+                                    if (pDodgeChance > 0 && Math.random() < pDodgeChance) {
+                                        if (proj.dodgedIds) proj.dodgedIds.add(p.id);
+                                        this.triggerEntityDodgeVfx(p, proj, nowPlayerDodgeCheck);
+                                        continue;
+                                    }
                                     hitPlayer = p;
                                     break;
                                 }
@@ -12059,6 +12824,16 @@ const Game = {
 
             const sz = 42 * scale;
             const spriteImg = this.getEnemySpriteImage(enemy.type, enemy.state || "idle", enemy.facing || "down", enemy.evoStage || 0);
+            if (enemy.dodgeFlashUntil && enemy.dodgeFlashUntil > now) {
+                context.save();
+                context.globalAlpha = 0.42;
+                context.translate(-7, -2);
+                if (spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0) {
+                    const tintedCanvas = this.getTintedEnemySpriteCanvas(enemy, spriteImg, sz);
+                    context.drawImage(tintedCanvas || spriteImg, -sz / 2, -sz / 2, sz, sz);
+                }
+                context.restore();
+            }
             if (spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0) {
                 const tintedCanvas = this.getTintedEnemySpriteCanvas(enemy, spriteImg, sz);
                 context.drawImage(tintedCanvas || spriteImg, -sz / 2, -sz / 2, sz, sz);
@@ -12290,7 +13065,8 @@ const Game = {
             player.partnerMarker.style.display = "none";
             return;
         }
-        this.updatePlayerBuffVfx(other, player.partnerMarker);
+        const now = performance.now();
+        this.updatePlayerBuffVfx(other, player.partnerMarker, now);
         this.syncEvolutionReady(other, player.partnerMarker);
         if (this.endlessSoloPartner) {
             player.partnerMarker.style.pointerEvents = "auto";
@@ -12312,33 +13088,42 @@ const Game = {
 
         const otherMoving = Boolean(other.isMoving || other.lastMovedState);
         player.partnerMarker.classList.toggle("is-moving", otherMoving);
+        player.partnerMarker.classList.toggle("is-downed", Boolean(other.isDowned));
         const otherState = other.isAttacking ? "attack" : otherMoving ? "walk" : "idle";
         const otherBackpack = this.getBackpackTier();
-        const otherFrame = other.isAttacking ? (other.lastRenderedAttackFrame || 0) : (other.lastRenderedFrame || 0);
-        const facing = other.isAttacking ? (other.attackFacing || other.facing) : other.facing;
+        const otherFrame = other.isAttacking ? other.lastRenderedAttackFrame || 0 : other.lastRenderedFrame || 0;
+        const facing = other.isAttacking ? other.attackFacing || other.facing : other.facing;
         const otherEvoTier = other.evolved ? Math.max(1, other.evoTier || 1) : 0;
 
         if (!player.partnerMarker.dataset.visualKey) {
             player.partnerMarker.dataset.spriteVisualKey = "";
+            player.partnerMarker.dataset.vfxVisualKey = "";
             player.partnerMarker.dataset.hpVisualKey = "";
             player.partnerMarker.dataset.badgeVisualKey = "";
         }
 
-        const spriteKey = `${other.id}_${other.color}_${otherState}_${facing}_${otherBackpack}_${otherFrame}_${other.weaponClass}_${otherEvoTier}_${Boolean(other.isAttacking)}_${Boolean(other.attackBlocked)}_${other.attackStrikeDist || 42}`;
+        const spriteKey = `${other.id}_${other.color}_${otherState}_${facing}_${otherBackpack}_${otherFrame}_${other.weaponClass || "base"}_${otherEvoTier}`;
+        const vfxKey =
+            other.isAttacking && !other.attackBlocked
+                ? `${other.id}_${other.weaponClass || "base"}_${facing}_${other.attackStrikeDist || 42}`
+                : "";
         const refs = player.partnerMarkerRefs;
         if (refs) {
-            if (player.partnerMarker.dataset.spriteVisualKey !== spriteKey) {
+            if (player.partnerMarker.dataset.spriteVisualKey !== spriteKey || !refs.spriteSlot.firstElementChild) {
                 player.partnerMarker.dataset.spriteVisualKey = spriteKey;
                 player.partnerMarker.dataset.visualKey = spriteKey;
-                Dom.clear(refs.spriteSlot);
-                refs.spriteSlot.appendChild(
-                    Sprites.catKnight(other.color, otherState, 38, facing, otherBackpack, otherFrame, other.weaponClass, otherEvoTier || 1),
+                refs.spriteSlot.replaceChildren(
+                    Sprites.catKnight(other.color, otherState, 38, facing, otherBackpack, otherFrame, other.weaponClass, otherEvoTier),
                 );
-                Dom.clear(refs.vfxSlot);
-                if (other.isAttacking && !other.attackBlocked) {
-                    refs.vfxSlot.appendChild(
+            }
+            if (player.partnerMarker.dataset.vfxVisualKey !== vfxKey) {
+                player.partnerMarker.dataset.vfxVisualKey = vfxKey;
+                if (vfxKey) {
+                    refs.vfxSlot.replaceChildren(
                         Sprites.weaponAttackVfx(other.weaponClass, facing, 38, other.attackStrikeDist || 42),
                     );
+                } else {
+                    refs.vfxSlot.replaceChildren();
                 }
             }
             if (refs.downedBadge) {
@@ -12796,7 +13581,17 @@ const Game = {
                   includeFruits: !cpuEnemies.length || cpuObjective === "fokus",
               })
             : null;
-        const fokusPortalRush = cpuObjective === "fokus" && allowPortal && !lootTargetTile;
+        const unreservedSellables = lootingActive ? this.getUnreservedSellableEntries(player, !this.isSplitCoopEndless()) : [];
+        const hasMerchantInStage = Boolean(player.maze && player.maze.merchant && this.gameMode === "endless");
+        const shouldAutoSellAtMerchant = Boolean(
+            lootingActive &&
+            hasMerchantInStage &&
+            !player.isCpu &&
+            unreservedSellables.length > 0 &&
+            (this.getTotalBagItems(player) >= Math.max(2, Math.floor(this.getBagCapacity(player) * 0.8)) ||
+                (!lootTargetTile && objectiveMet)),
+        );
+        const fokusPortalRush = cpuObjective === "fokus" && allowPortal && !lootTargetTile && !shouldAutoSellAtMerchant;
 
         // 1. Unified Health & Energy Auto Management (eat apples + schedule fetching apples only while fruit < maxFruit)
         const energyRes = this.manageBotEnergyAndApples(player, worldItems, cpuEnemies, nowCpu, {
@@ -13291,6 +14086,17 @@ const Game = {
         return next ? next.dir : null;
     },
 
+    findCpuBfsPathCached(player, maze, startX, startY, goalX, goalY, now = performance.now()) {
+        if (!player || !maze) return this.findCpuBfsPath(maze, startX, startY, goalX, goalY);
+        const key = `${maze.seed || 0}_${startX}_${startY}_${goalX}_${goalY}`;
+        if (player._botBfsCache && player._botBfsCache.key === key && now - player._botBfsCache.at < 320) {
+            return player._botBfsCache.res;
+        }
+        const res = this.findCpuBfsPath(maze, startX, startY, goalX, goalY);
+        player._botBfsCache = { key, at: now, res };
+        return res;
+    },
+
     steerBotTowardTile(player, maze, targetTile, delta, allowUnstick = true, options = {}) {
         if (!player || !maze || !targetTile) return false;
         const now = performance.now();
@@ -13299,6 +14105,25 @@ const Game = {
         const goalCenterX = (targetTile.x + 0.5) * 42;
         const goalCenterY = (targetTile.y + 0.5) * 42;
         const distToGoal = Math.hypot(goalCenterX - player.x, goalCenterY - player.y);
+
+        if (
+            !player._botPosHistory ||
+            distToGoal <= 14 ||
+            !player._botLastSteerTile ||
+            Math.hypot(targetTile.x - player._botLastSteerTile.x, targetTile.y - player._botLastSteerTile.y) > 2
+        ) {
+            player._botPosHistory = [{ x: player.x, y: player.y, t: now }];
+        } else {
+            const hist = player._botPosHistory;
+            const lastSample = hist[hist.length - 1];
+            if (!lastSample || now - lastSample.t >= 120) {
+                hist.push({ x: player.x, y: player.y, t: now });
+                while (hist.length > 1 && now - hist[0].t > 1800) {
+                    hist.shift();
+                }
+            }
+        }
+        player._botLastSteerTile = { x: targetTile.x, y: targetTile.y };
 
         if (player._botStuckLastX == null || distToGoal <= 12) {
             player._botStuckLastX = player.x;
@@ -13316,7 +14141,7 @@ const Game = {
                 player._botStuckLastX = player.x;
                 player._botStuckLastY = player.y;
             }
-            if (player._botMacroAnchorX == null || Math.hypot(player.x - player._botMacroAnchorX, player.y - player._botMacroAnchorY) >= 22) {
+            if (player._botMacroAnchorX == null || Math.hypot(player.x - player._botMacroAnchorX, player.y - player._botMacroAnchorY) >= 24) {
                 player._botMacroAnchorX = player.x;
                 player._botMacroAnchorY = player.y;
                 player._botMacroStallTime = 0;
@@ -13325,24 +14150,52 @@ const Game = {
             }
         }
 
+        let spinDetected = false;
+        const hist = player._botPosHistory || [];
+        if (allowUnstick && hist.length >= 9 && now - hist[0].t >= 1150 && distToGoal > 22) {
+            let pathDist = 0;
+            let minHx = Infinity;
+            let maxHx = -Infinity;
+            let minHy = Infinity;
+            let maxHy = -Infinity;
+            for (let i = 0; i < hist.length; i += 1) {
+                const p = hist[i];
+                if (p.x < minHx) minHx = p.x;
+                if (p.x > maxHx) maxHx = p.x;
+                if (p.y < minHy) minHy = p.y;
+                if (p.y > maxHy) maxHy = p.y;
+                if (i > 0) {
+                    pathDist += Math.hypot(p.x - hist[i - 1].x, p.y - hist[i - 1].y);
+                }
+            }
+            const netDisp = Math.hypot(hist[hist.length - 1].x - hist[0].x, hist[hist.length - 1].y - hist[0].y);
+            const maxSpread = Math.max(maxHx - minHx, maxHy - minHy);
+            if ((pathDist >= 32 && netDisp / pathDist < 0.28) || maxSpread < 26) {
+                spinDetected = true;
+            }
+        }
+
         let isUnsticking = false;
         const microStuck = player._botStuckTime >= 0.38;
         const macroOscillating = (player._botMacroStallTime || 0) >= 1.45;
-        if (allowUnstick && (microStuck || macroOscillating)) {
+        if (allowUnstick && (microStuck || macroOscillating || spinDetected)) {
             player._botStuckTime = 0;
             player._botMacroStallTime = 0;
             player._botMacroAnchorX = player.x;
             player._botMacroAnchorY = player.y;
-            player._botUnstickStrikes = (player._botUnstickStrikes || 0) + 1;
+            player._botPosHistory = [{ x: player.x, y: player.y, t: now }];
+            player._botUnstickStrikes = (player._botUnstickStrikes || 0) + (spinDetected ? 2 : 1);
             player.autoDecisionTimer = 0.25;
             player.cpuDecisionTimer = 0.25;
 
             if (player._botUnstickStrikes >= 3) {
-                this.blacklistBotTarget(player, targetTile.x, targetTile.y, 4200, now);
+                this.blacklistBotTarget(player, targetTile.x, targetTile.y, 5500, now);
                 player._botTargetTile = null;
                 player.cpuCurrentTarget = null;
+                player._botTargetLockedUntil = 0;
                 player._botUnstickTarget = null;
                 player._botUnstickStrikes = 0;
+                player._botBfsCache = null;
                 player.keys.clear();
                 player.input = { x: 0, y: 0 };
                 player._botSteerActive = false;
@@ -13350,6 +14203,7 @@ const Game = {
             }
 
             player.cpuCurrentTarget = null;
+            player._botTargetLockedUntil = 0;
             const curCenterX = (cx + 0.5) * 42;
             const curCenterY = (cy + 0.5) * 42;
             if (
@@ -13373,7 +14227,7 @@ const Game = {
                     if (!this.isTilePassableForBot(maze, nx, ny) || !this.canStepBetweenTiles(maze, cx, cy, nx, ny)) {
                         continue;
                     }
-                    const penalty = player._botLastUnstickDir === d.name ? 10 : 0;
+                    const penalty = player._botLastUnstickDir === d.name ? 12 : 0;
                     const score = Math.hypot(targetTile.x - nx, targetTile.y - ny) + penalty;
                     if (score < bestScore) {
                         bestScore = score;
@@ -13382,7 +14236,7 @@ const Game = {
                 }
                 if (bestAdj) {
                     player._botLastUnstickDir = bestAdj.dir;
-                    player._botUnstickTarget = { x: bestAdj.x, y: bestAdj.y, until: now + 340 };
+                    player._botUnstickTarget = { x: bestAdj.x, y: bestAdj.y, until: now + 360 };
                 }
             }
         }
@@ -13392,17 +14246,24 @@ const Game = {
         const nearElevTile = this.isTileNearElevationEdge(maze, cx, cy);
         const isNarrowNow = this.isNarrowCorridorOrBridgeTile(maze, cx, cy);
         let isNarrowNext = false;
+        let pathTurnAhead = false;
+        let requireCenterAlign = false;
         if (player._botUnstickTarget && now < player._botUnstickTarget.until) {
             isUnsticking = true;
             wpX = (player._botUnstickTarget.x + 0.5) * 42;
             wpY = (player._botUnstickTarget.y + 0.5) * 42;
         } else if (cx !== targetTile.x || cy !== targetTile.y) {
-            const pathRes = this.findCpuBfsPath(maze, cx, cy, targetTile.x, targetTile.y);
+            const pathRes = this.findCpuBfsPathCached(player, maze, cx, cy, targetTile.x, targetTile.y, now);
             const waypoints = pathRes.waypoints;
-            if (!waypoints || !waypoints.length) {
-                this.blacklistBotTarget(player, targetTile.x, targetTile.y, 4200, now);
+            const lastWp = waypoints && waypoints.length ? waypoints[waypoints.length - 1] : null;
+            const arrivedAtUnreachableEdge = Boolean(
+                !pathRes.reachable && (!lastWp || Math.hypot(lastWp.x - cx, lastWp.y - cy) <= 1),
+            );
+            if (!waypoints || !waypoints.length || arrivedAtUnreachableEdge) {
+                this.blacklistBotTarget(player, targetTile.x, targetTile.y, 5500, now);
                 player._botTargetTile = null;
                 player.cpuCurrentTarget = null;
+                player._botTargetLockedUntil = 0;
                 player.keys.clear();
                 player.input = { x: 0, y: 0 };
                 player._botSteerActive = false;
@@ -13415,7 +14276,7 @@ const Game = {
             const dir1y = nextStep.y - cy;
             const dir2x = secondStep ? secondStep.x - nextStep.x : dir1x;
             const dir2y = secondStep ? secondStep.y - nextStep.y : dir1y;
-            const pathTurnAhead = Boolean(secondStep && (dir1x !== dir2x || dir1y !== dir2y));
+            pathTurnAhead = Boolean(secondStep && (dir1x !== dir2x || dir1y !== dir2y));
             const nearElevStep =
                 nearElevTile || (nextStep && this.isTileNearElevationEdge(maze, nextStep.x, nextStep.y));
             // String-pulling LOS diagonal lookahead: only shortcut when walkable LOS is clear and not crossing elevation, bridge, or 1-tile corridor turns
@@ -13461,7 +14322,7 @@ const Game = {
                 const cornerAheadBlocked =
                     llen > 1 &&
                     !this.canOccupy(maze, player.x + (ldx / llen) * 12, player.y + (ldy / llen) * 12, player.x, player.y);
-                const requireCenterAlign = nearElevStep || isNarrowNow || isNarrowNext || pathTurnAhead || cornerAheadBlocked;
+                requireCenterAlign = nearElevStep || isNarrowNow || isNarrowNext || pathTurnAhead || cornerAheadBlocked;
                 const needAxisAlign =
                     requireCenterAlign &&
                     ((nextStep.x !== cx && Math.abs(player.y - curCenterY) > 2.8) ||
@@ -13485,12 +14346,15 @@ const Game = {
             let vx = dx / dist;
             let vy = dy / dist;
 
-            // Dynamic combat footwork / organic curved strafe when closing on nearby threats (disabled near cliff/ramp/bridge/narrow edges)
+            // Dynamic combat footwork / organic curved strafe when closing on nearby threats (disabled near turns/cliff/ramp/bridge/close-to-goal)
             if (
                 !isUnsticking &&
                 !nearElevTile &&
                 !isNarrowNow &&
                 !isNarrowNext &&
+                !pathTurnAhead &&
+                !requireCenterAlign &&
+                distToGoal >= 60 &&
                 options.combatWeave &&
                 Array.isArray(options.enemies) &&
                 options.enemies.length &&
@@ -13514,9 +14378,9 @@ const Game = {
                 }
             }
 
-            // Smooth turn interpolation (disabled near cliff/ramp edges, bridges & 1-tile narrow corridors for crisp turns)
+            // Smooth turn interpolation (disabled near cliff/ramp edges, turns, close-to-goal, bridges & 1-tile narrow corridors)
             const prevLen = Math.hypot(player.input?.x || 0, player.input?.y || 0);
-            if (!isUnsticking && !nearElevTile && !isNarrowNow && !isNarrowNext && prevLen > 0.25) {
+            if (!isUnsticking && !nearElevTile && !isNarrowNow && !isNarrowNext && !pathTurnAhead && distToGoal >= 56 && prevLen > 0.25) {
                 const blend = Math.min(1, Math.max(0.32, (delta || 0.016) * 16));
                 const bx = player.input.x + (vx - player.input.x) * blend;
                 const by = player.input.y + (vy - player.input.y) * blend;
@@ -13741,13 +14605,15 @@ const Game = {
             (this.endlessSoloPartner && inStrategicMode
                 ? (humanAnchor && humanAnchor.strategicItemPrefs) || player.strategicItemPrefs
                 : player.strategicItemPrefs) || { enabled: true, heal: true, buff: true, debuff: true, permanent: true };
+        const reserve = this.getPlayerItemReserve(humanAnchor || player);
+        const priorityOrder = this.getPlayerItemPriority(humanAnchor || player);
         if (inStrategicMode && prefs.enabled === false) return false;
 
         const catalog = GameData.ITEM_CATALOG;
         const entries = Object.entries(bag).filter(([, count]) => count > 0);
         if (!entries.length) return false;
 
-        // 1. Revive downed coop partner when nearby
+        // 1. Always revive downed coop partner first when nearby
         if (this.coopMode && (bag["bunga-kebangkitan"] || 0) > 0) {
             const other = this.Players[player.id === "P1" ? "P2" : "P1"];
             if (other && other.isDowned && Math.hypot(other.x - player.x, other.y - player.y) <= 72) {
@@ -13758,132 +14624,136 @@ const Game = {
             }
         }
 
-        // 2. Permanent stat/bag/speed upgrades: HUMAN ONLY (Partner AI never consumes permanent items)
-        if (!player.isCpu && (!inStrategicMode || prefs.permanent !== false)) {
-            for (const [itemId] of entries) {
-                if (catalog[itemId]?.type === "permanent") {
-                    if (this.useBagItem(player, itemId)) {
-                        player.lastAutoItemAt = now;
-                        return true;
-                    }
-                }
-            }
-        }
-
         const maxHp = Math.max(1, player.maxHp || 100);
         const hpRatio = (player.hp || 0) / maxHp;
         const missingHp = Math.max(0, maxHp - (player.hp || 0));
         const energyRatio = (player.energy || 0) / Math.max(1, player.maxEnergy || 100);
         const isRegenActive = Boolean(player.activeBuffs && player.activeBuffs.regenUntil > now);
 
-        // 3. Smart Heal without wasting Full/Large potions on small wounds or stacking over Embun Regenerasi
-        if (!inStrategicMode || prefs.heal !== false) {
-            if (hpRatio <= 0.52 && (!isRegenActive || hpRatio <= 0.35)) {
-                const candidates = [];
-                if (hpRatio <= 0.28 && missingHp >= 90) candidates.push("ramuan-pulih-penuh");
-                if (missingHp >= 85 || hpRatio <= 0.34) candidates.push("ramuan-pulih-besar");
-                if (missingHp >= 45 || hpRatio <= 0.48) candidates.push("ramuan-pulih-sedang");
-                if (missingHp >= 20) candidates.push("ramuan-pulih-kecil");
-                for (const healId of candidates) {
-                    if ((bag[healId] || 0) > 0 && this.useBagItem(player, healId)) {
+        const isProjectileClass = player.weaponClass === "archer" || player.weaponClass === "mage-staff";
+        const allowRangedLos = isProjectileClass || player.weaponClass === "spear-sword";
+        const engageMaxDist = allowRangedLos ? 280 : 145;
+        let cachedVisibleCombatEnemies = null;
+        const getVisibleCombatEnemies = () => {
+            if (cachedVisibleCombatEnemies) return cachedVisibleCombatEnemies;
+            cachedVisibleCombatEnemies = (enemies || []).filter(
+                e =>
+                    e &&
+                    e.hp > 0 &&
+                    Math.hypot(e.x - player.x, e.y - player.y) <= engageMaxDist &&
+                    (!player.maze ||
+                        (isProjectileClass
+                            ? this.evaluateProjectileCliffShot(player.maze, player.x, player.y, e.x, e.y, engageMaxDist, {
+                                  isFlying: Boolean(e.flying),
+                                  clearanceRadius: 6,
+                              }).canHit
+                            : this.canMeleeAcrossElevation(player.maze, player, e) &&
+                              this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, allowRangedLos, allowRangedLos ? 7 : 0))),
+            );
+            return cachedVisibleCombatEnemies;
+        };
+
+        // 2..5 Evaluate item categories strictly in configured Priority Order (#1..#4) & respect Reservation
+        for (const catKey of priorityOrder) {
+            if (inStrategicMode && prefs[catKey] === false) continue;
+            if (reserve[catKey] === false) continue;
+
+            if (catKey === "permanent") {
+                if (player.isCpu) continue;
+                for (const [itemId] of entries) {
+                    if (catalog[itemId]?.type === "permanent") {
+                        if (this.useBagItem(player, itemId)) {
+                            player.lastAutoItemAt = now;
+                            return true;
+                        }
+                    }
+                }
+            } else if (catKey === "heal") {
+                if (hpRatio <= 0.52 && (!isRegenActive || hpRatio <= 0.35)) {
+                    const candidates = [];
+                    if (hpRatio <= 0.28 && missingHp >= 90) candidates.push("ramuan-pulih-penuh");
+                    if (missingHp >= 85 || hpRatio <= 0.34) candidates.push("ramuan-pulih-besar");
+                    if (missingHp >= 45 || hpRatio <= 0.48) candidates.push("ramuan-pulih-sedang");
+                    if (missingHp >= 20) candidates.push("ramuan-pulih-kecil");
+                    for (const healId of candidates) {
+                        if ((bag[healId] || 0) > 0 && this.useBagItem(player, healId)) {
+                            player.lastAutoItemAt = now;
+                            return true;
+                        }
+                    }
+                }
+                if (!isRegenActive && hpRatio <= 0.75 && (bag["embun-regenerasi"] || 0) > 0) {
+                    if (this.useBagItem(player, "embun-regenerasi")) {
                         player.lastAutoItemAt = now;
                         return true;
                     }
                 }
-            }
-            if (!isRegenActive && hpRatio <= 0.75 && (bag["embun-regenerasi"] || 0) > 0) {
-                if (this.useBagItem(player, "embun-regenerasi")) {
-                    player.lastAutoItemAt = now;
-                    return true;
+                if ((energyRatio <= 0.28 || (hpRatio <= 0.42 && energyRatio <= 0.55)) && (bag["madu-emas"] || 0) > 0) {
+                    if (this.useBagItem(player, "madu-emas")) {
+                        player.lastAutoItemAt = now;
+                        return true;
+                    }
                 }
-            }
-            if ((energyRatio <= 0.28 || (hpRatio <= 0.42 && energyRatio <= 0.55)) && (bag["madu-emas"] || 0) > 0) {
-                if (this.useBagItem(player, "madu-emas")) {
-                    player.lastAutoItemAt = now;
-                    return true;
+            } else if (catKey === "debuff") {
+                const visibleCombatEnemies = getVisibleCombatEnemies();
+                if (!visibleCombatEnemies.length) continue;
+                if (this.coopMode && this._lastTeamAutoItemAt && now - this._lastTeamAutoItemAt < 2200) continue;
+                if (this._lastTeamDebuffAt && now - this._lastTeamDebuffAt < 3600) continue;
+
+                for (const [itemId] of entries) {
+                    const spec = catalog[itemId];
+                    if (!spec || spec.type !== "debuff") continue;
+                    const radiusPx = Math.min(148, Math.round((spec.radius || 3.5) * 40));
+                    const inRadiusVisible = visibleCombatEnemies.filter(
+                        e => Math.hypot(e.x - player.x, e.y - player.y) <= radiusPx,
+                    );
+                    if (!inRadiusVisible.length) continue;
+
+                    const validTargets = inRadiusVisible.filter(e => {
+                        const notOneHitFodder = e.isBoss || e.hp > (player.atk || 14) * 1.1 || inRadiusVisible.length >= 2;
+                        if (!notOneHitFodder) return false;
+                        if (spec.debuffType === "sleep") return !(e.sleepUntil > now);
+                        if (spec.debuffType === "root") return !(e.rootUntil > now);
+                        if (spec.debuffType === "deoriented") return !(e.deorientedUntil > now);
+                        if (spec.debuffType === "poison") return !(e.poisonTicks > 0);
+                        if (spec.debuffType === "hypnotize") return !e.isBoss && !(e.hypnotizedUntil > now);
+                        return true;
+                    });
+                    if (validTargets.length > 0 && this.useBagItem(player, itemId)) {
+                        player.lastAutoItemAt = now;
+                        this._lastTeamAutoItemAt = now;
+                        this._lastTeamDebuffAt = now;
+                        return true;
+                    }
                 }
-            }
-        }
-
-        // Strict Line-of-Sight + Combat Engagement Verification (Anti-Waste Rule)
-        const isProjectileClass = player.weaponClass === "archer" || player.weaponClass === "mage-staff";
-        const allowRangedLos = isProjectileClass || player.weaponClass === "spear-sword";
-        const engageMaxDist = allowRangedLos ? 280 : 145;
-        const visibleCombatEnemies = (enemies || []).filter(
-            e =>
-                e &&
-                e.hp > 0 &&
-                Math.hypot(e.x - player.x, e.y - player.y) <= engageMaxDist &&
-                (!player.maze ||
-                    (isProjectileClass
-                        ? this.evaluateProjectileCliffShot(player.maze, player.x, player.y, e.x, e.y, engageMaxDist, {
-                              isFlying: Boolean(e.flying),
-                              clearanceRadius: 6,
-                          }).canHit
-                        : this.canMeleeAcrossElevation(player.maze, player, e) &&
-                          this.hasLineOfSight(player.maze, player.x, player.y, e.x, e.y, allowRangedLos, allowRangedLos ? 7 : 0))),
-        );
-        if (!visibleCombatEnemies.length) return false;
-
-        // Global team spacing in Co-op (prevents P1 and P2 burning team consumables back-to-back in the same second)
-        if (this.coopMode && this._lastTeamAutoItemAt && now - this._lastTeamAutoItemAt < 2200) return false;
-
-        const hasMeaningfulThreat =
-            visibleCombatEnemies.length >= 2 ||
-            visibleCombatEnemies.some(
-                e => e.isBoss || (e.maxHp || 0) >= (player.atk || 14) * 2.5 || (e.hp || 0) > (player.atk || 14) * 1.8,
-            );
-
-        // 4. Smart Debuffs strictly on visible enemies INSIDE actual debuff radius
-        if ((!inStrategicMode || prefs.debuff !== false) && (!this._lastTeamDebuffAt || now - this._lastTeamDebuffAt >= 3600)) {
-            for (const [itemId] of entries) {
-                const spec = catalog[itemId];
-                if (!spec || spec.type !== "debuff") continue;
-                const radiusPx = Math.min(148, Math.round((spec.radius || 3.5) * 40));
-                const inRadiusVisible = visibleCombatEnemies.filter(
-                    e => Math.hypot(e.x - player.x, e.y - player.y) <= radiusPx,
-                );
-                if (!inRadiusVisible.length) continue;
-
-                const validTargets = inRadiusVisible.filter(e => {
-                    const notOneHitFodder = e.isBoss || e.hp > (player.atk || 14) * 1.1 || inRadiusVisible.length >= 2;
-                    if (!notOneHitFodder) return false;
-                    if (spec.debuffType === "sleep") return !(e.sleepUntil > now);
-                    if (spec.debuffType === "root") return !(e.rootUntil > now);
-                    if (spec.debuffType === "deoriented") return !(e.deorientedUntil > now);
-                    if (spec.debuffType === "poison") return !(e.poisonTicks > 0);
-                    if (spec.debuffType === "hypnotize") return !e.isBoss && !(e.hypnotizedUntil > now);
-                    return true;
-                });
-                if (validTargets.length > 0 && this.useBagItem(player, itemId)) {
-                    player.lastAutoItemAt = now;
-                    this._lastTeamAutoItemAt = now;
-                    this._lastTeamDebuffAt = now;
-                    return true;
+            } else if (catKey === "buff") {
+                const visibleCombatEnemies = getVisibleCombatEnemies();
+                if (!visibleCombatEnemies.length) continue;
+                if (this.coopMode && this._lastTeamAutoItemAt && now - this._lastTeamAutoItemAt < 2200) continue;
+                const hasMeaningfulThreat =
+                    visibleCombatEnemies.length >= 2 ||
+                    visibleCombatEnemies.some(
+                        e => e.isBoss || (e.maxHp || 0) >= (player.atk || 14) * 2.5 || (e.hp || 0) > (player.atk || 14) * 1.8,
+                    );
+                if (!hasMeaningfulThreat) continue;
+                const buffs = player.activeBuffs || {};
+                for (const [itemId] of entries) {
+                    const spec = catalog[itemId];
+                    if (!spec || spec.type !== "buff") continue;
+                    const untilKey = `${spec.buffType}Until`;
+                    if (buffs[untilKey] && buffs[untilKey] > now) continue;
+                    if (spec.buffType === "neutralizeCounter") {
+                        const hasDisadvantage = visibleCombatEnemies.some(
+                            e => this.getCombatMatchup(player, e, false).multiplier < 1 || Boolean(e.isBoss),
+                        );
+                        if (!hasDisadvantage) continue;
+                    }
+                    if (this.useBagItem(player, itemId)) {
+                        player.lastAutoItemAt = now;
+                        this._lastTeamAutoItemAt = now;
+                        return true;
+                    }
                 }
-            }
-        }
-
-        // 5. Smart non-redundant Buffs ONLY against meaningful visible threats
-        if (inStrategicMode && prefs.buff === false) return false;
-        if (!hasMeaningfulThreat) return false;
-        const buffs = player.activeBuffs || {};
-        for (const [itemId] of entries) {
-            const spec = catalog[itemId];
-            if (!spec || spec.type !== "buff") continue;
-            const untilKey = `${spec.buffType}Until`;
-            if (buffs[untilKey] && buffs[untilKey] > now) continue;
-            if (spec.buffType === "regen" && hpRatio > 0.78) continue;
-            if (spec.buffType === "neutralizeCounter") {
-                const hasDisadvantage = visibleCombatEnemies.some(
-                    e => this.getCombatMatchup(player, e, false).multiplier < 1 || Boolean(e.isBoss),
-                );
-                if (!hasDisadvantage) continue;
-            }
-            if (this.useBagItem(player, itemId)) {
-                player.lastAutoItemAt = now;
-                this._lastTeamAutoItemAt = now;
-                return true;
             }
         }
         return false;
@@ -14013,8 +14883,34 @@ const Game = {
                   includeFruits: !enemies.length || objective === "fokus",
               })
             : null;
-        const fokusPortalRush = objective === "fokus" && allowPortal && !needCoins && bossCleared && !lootTargetTile;
-        const sapuPortalRush = objective === "sapu_bersih" && allowPortal && !needCoins && bossCleared && enemiesCleared && !lootTargetTile;
+        const unreservedSellables = lootingActive ? this.getUnreservedSellableEntries(player, !this.isSplitCoopEndless()) : [];
+        const hasMerchantInStage = Boolean(maze.merchant && this.gameMode === "endless");
+        const bagSellThreshold = Math.max(2, Math.floor(this.getBagCapacity(player) * 0.8));
+        const unreservedBagFull = unreservedSellables.length > 0 && this.getTotalBagItems(player) >= bagSellThreshold;
+        const prePortalMerchantTrip = Boolean(
+            lootingActive &&
+            hasMerchantInStage &&
+            unreservedSellables.length > 0 &&
+            !lootTargetTile &&
+            !needCoins &&
+            bossCleared &&
+            (objective !== "sapu_bersih" || enemiesCleared),
+        );
+        const needMerchantAutoSell = Boolean(
+            lootingActive &&
+            hasMerchantInStage &&
+            !this.isBotTargetBlacklisted(player, maze.merchant.x, maze.merchant.y, now) &&
+            (unreservedBagFull || prePortalMerchantTrip),
+        );
+        if (needMerchantAutoSell) {
+            const mPx = (maze.merchant.x + 0.5) * 42;
+            const mPy = (maze.merchant.y + 0.5) * 42;
+            if (Math.hypot(player.x - mPx, player.y - mPy) <= 84) {
+                this.sellAllUnreservedItemsToMerchant(player, { autoSold: true });
+            }
+        }
+        const fokusPortalRush = objective === "fokus" && allowPortal && !needCoins && bossCleared && !lootTargetTile && !needMerchantAutoSell;
+        const sapuPortalRush = objective === "sapu_bersih" && allowPortal && !needCoins && bossCleared && enemiesCleared && !lootTargetTile && !needMerchantAutoSell;
 
         // 1. Unified energy/HP apple & arena apple-fetch check across all Auto modes
         const energyRes = this.manageBotEnergyAndApples(player, worldItems, enemies, now, {
@@ -14022,11 +14918,17 @@ const Game = {
             urgentOnly: fokusPortalRush || sapuPortalRush,
         });
 
-        // 2. Strategic smart bag item consumption (integrated across all tactics & objectives)
+        // 2. Strategic smart bag item consumption (integrated across all tactics, priorities & reservations)
         this.tryAutoStrategicBagItems(player, enemies, now);
 
-        // 3. Tactical Retreat & Kiting Hysteresis
-        if (teamTactic === "hit_and_run") {
+        // 3. Tactical Retreat, Kiting Hysteresis & Archer Deadzone Backoff
+        const archerDeadzoneClose =
+            player.weaponClass === "archer" &&
+            !fokusPortalRush &&
+            enemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) < 92);
+        if (archerDeadzoneClose) {
+            player._autoRetreating = true;
+        } else if (teamTactic === "hit_and_run") {
             const kiteCooldown = now < (player.attackUntil || 0) + 210 && !player.isAttacking;
             const threatClose = enemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) <= (player.weaponClass === "archer" ? 132 : 76));
             if (hpRatio <= 0.45 || (kiteCooldown && threatClose)) {
@@ -14113,14 +15015,30 @@ const Game = {
             }
         }
 
-        // 5. Strategy Target Decision (every 0.22s, or immediately on Portal Rush transition)
+        // 5. Strategy Target Decision (every 0.24s, with target commitment hysteresis to stop rapid target flipping & spinning)
         player.autoDecisionTimer = (player.autoDecisionTimer || 0) + delta;
         const portalRushNow = fokusPortalRush || sapuPortalRush;
+        const curTargetCenterX = player._botTargetTile ? (player._botTargetTile.x + 0.5) * 42 : null;
+        const curTargetCenterY = player._botTargetTile ? (player._botTargetTile.y + 0.5) * 42 : null;
+        const curTargetReached =
+            player._botTargetTile &&
+            Math.hypot(curTargetCenterX - player.x, curTargetCenterY - player.y) <= 18;
+        const curTargetBlacklisted =
+            player._botTargetTile &&
+            this.isBotTargetBlacklisted(player, player._botTargetTile.x, player._botTargetTile.y, now);
+        const lockedActive =
+            Boolean(player._botTargetTile) &&
+            !curTargetReached &&
+            !curTargetBlacklisted &&
+            !portalRushNow &&
+            !needMerchantAutoSell &&
+            !player._autoRetreating &&
+            now < (player._botTargetLockedUntil || 0);
         const needsInstantPortalUpdate =
             portalRushNow &&
             (!player._botTargetTile ||
                 (maze.goal && (player._botTargetTile.x !== maze.goal.x || player._botTargetTile.y !== maze.goal.y) && !energyRes.appleTile));
-        if (player.autoDecisionTimer >= 0.22 || !player._botTargetTile || needsInstantPortalUpdate) {
+        if (!lockedActive && (player.autoDecisionTimer >= 0.24 || !player._botTargetTile || curTargetReached || curTargetBlacklisted || needsInstantPortalUpdate || needMerchantAutoSell)) {
             player.autoDecisionTimer = 0;
 
             const cx = Math.floor(player.x / 42);
@@ -14167,8 +15085,12 @@ const Game = {
                 return best;
             };
 
-            if (player._autoRetreating && enemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) <= 220)) {
-                if (energyRes.appleTile && teamTactic !== "hit_and_run") {
+            if (needMerchantAutoSell && maze.merchant) {
+                targetTile = { x: maze.merchant.x, y: maze.merchant.y };
+            }
+
+            if (!targetTile && player._autoRetreating && enemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) <= 220)) {
+                if (energyRes.appleTile && teamTactic !== "hit_and_run" && player.weaponClass !== "archer") {
                     targetTile = energyRes.appleTile;
                 } else {
                     const retreatDir = this.findAutoRetreatStep(maze, cx, cy, enemies);
@@ -14264,13 +15186,14 @@ const Game = {
             }
 
             player._botTargetTile = targetTile;
+            player._botTargetLockedUntil = targetTile ? now + 620 : 0;
         }
 
-        // 6. Continuous 60fps Tile-Center Steering (Dynamic LOS + Combat Weave + Anti-Stuck)
+        // 6. Continuous 60fps Tile-Center Steering (Dynamic LOS + Combat Weave + Anti-Stuck/Anti-Spin)
         if (player._botTargetTile) {
             this.steerBotTowardTile(player, maze, player._botTargetTile, delta, true, {
                 enemies,
-                combatWeave: !portalRushNow && teamTactic !== "brute_force",
+                combatWeave: !portalRushNow && !needMerchantAutoSell && teamTactic !== "brute_force",
             });
         }
     },
@@ -14503,6 +15426,7 @@ const Game = {
             const shopTabs = Dom.el("div", { className: "endless-shop-tabs ui-scroll-hidden ui-scroll-x" }, [
                 makeShopTabBtn("upgrades", "Upgrade Status", "star"),
                 makeShopTabBtn("items", "Bekal & Jimat", "backpack"),
+                makeShopTabBtn("sell", "Jual Item", "coin"),
             ]);
             this.bindIndependentScroll(shopTabs, {
                 axis: "x",
@@ -14510,9 +15434,145 @@ const Game = {
                 fadeHost: shopTabs,
             });
 
-            const cards =
-                activeShopTab === "items"
-                    ? (GameData.ENDLESS_ITEM_SHOP_CATALOG || [])
+            let sellSummaryBanner = null;
+            let cards = [];
+            if (activeShopTab === "sell") {
+                const bagsForSell = [];
+                if (buyer.bag) bagsForSell.push({ bag: buyer.bag, scope: "personal" });
+                if (this.coopMode && this.sharedBag && !isSplitCoop && this.sharedBag !== buyer.bag) {
+                    bagsForSell.push({ bag: this.sharedBag, scope: "team" });
+                }
+                const unreservedList = this.getUnreservedSellableEntries(buyer, !isSplitCoop);
+                const unreservedTotalQty = unreservedList.reduce((sum, e) => sum + e.qty, 0);
+                const unreservedTotalCoins = unreservedList.reduce((sum, e) => sum + e.totalPrice, 0);
+                const sellAllUnreservedBtn = Dom.el(
+                    "button",
+                    {
+                        type: "button",
+                        className: `btn ${unreservedTotalQty > 0 ? "btn-primary" : "btn-outline"}`,
+                        disabled: unreservedTotalQty <= 0,
+                        style: "min-height: 44px; flex-shrink: 0;",
+                    },
+                    [
+                        Sprites.icon("coin", 14, "#fde047"),
+                        Dom.el(
+                            "span",
+                            {},
+                            unreservedTotalQty > 0
+                                ? `Jual Non-Reservasi (+${unreservedTotalCoins} Koin)`
+                                : "Semua Item Direservasi",
+                        ),
+                    ],
+                );
+                if (unreservedTotalQty > 0) {
+                    this.bindFastTap(
+                        sellAllUnreservedBtn,
+                        () => {
+                            this.sellAllUnreservedItemsToMerchant(buyer, { silent: false });
+                            rebuildShopBody(true);
+                        },
+                        { allowScroll: true, dedupeMs: 260 },
+                    );
+                }
+                sellSummaryBanner = Dom.el("div", { className: "shop-sell-summary-bar" }, [
+                    Dom.el("div", { className: "shop-sell-summary-text" }, [
+                        Dom.el("strong", {}, "Jual Bekal & Drop Tas (60% Harga)"),
+                        Dom.el(
+                            "small",
+                            {},
+                            unreservedTotalQty > 0
+                                ? `${unreservedTotalQty} item Non-Reservasi siap dijual sekaligus.`
+                                : "Atur Reservasi di Roda Strategi > Item untuk auto-jual saat Looting.",
+                        ),
+                    ]),
+                    sellAllUnreservedBtn,
+                ]);
+
+                const ownedEntries = [];
+                for (const { bag, scope } of bagsForSell) {
+                    Object.entries(bag).forEach(([itemId, qty]) => {
+                        const count = Math.max(0, Number(qty) || 0);
+                        if (count <= 0) return;
+                        const spec = GameData.ITEM_CATALOG && GameData.ITEM_CATALOG[itemId];
+                        if (!spec) return;
+                        const unitPrice = typeof GameData.getItemSellPrice === "function" ? GameData.getItemSellPrice(itemId) : 2;
+                        const reserved = this.isItemReservedForPlayer(buyer, itemId);
+                        ownedEntries.push({ itemId, spec, qty: count, unitPrice, reserved, bagRef: bag, scope });
+                    });
+                }
+
+                cards = ownedEntries.length
+                    ? ownedEntries.map(entry => {
+                          const totalSellCoins = entry.unitPrice * entry.qty;
+                          const sellOneBtn = Dom.el(
+                              "button",
+                              {
+                                  type: "button",
+                                  className: "btn btn-outline",
+                                  style: "flex: 1; min-height: 44px;",
+                              },
+                              [Sprites.icon("coin", 13, "#fde047"), Dom.el("span", {}, `Jual x1 (+${entry.unitPrice})`)],
+                          );
+                          this.bindFastTap(
+                              sellOneBtn,
+                              () => {
+                                  this.sellBagItemToMerchant(buyer, entry.itemId, 1, { bagRef: entry.bagRef });
+                                  rebuildShopBody(true);
+                              },
+                              { allowScroll: true, dedupeMs: 220 },
+                          );
+
+                          const sellAllBtn = Dom.el(
+                              "button",
+                              {
+                                  type: "button",
+                                  className: "btn btn-primary",
+                                  style: "flex: 1; min-height: 44px;",
+                              },
+                              [Sprites.icon("coin", 13, "#fde047"), Dom.el("span", {}, `Semua (+${totalSellCoins})`)],
+                          );
+                          this.bindFastTap(
+                              sellAllBtn,
+                              () => {
+                                  this.sellBagItemToMerchant(buyer, entry.itemId, entry.qty, { bagRef: entry.bagRef });
+                                  rebuildShopBody(true);
+                              },
+                              { allowScroll: true, dedupeMs: 220 },
+                          );
+
+                          const metaBadges = [
+                              Dom.el("span", { className: "shop-lvl-badge" }, `Di Tas: x${entry.qty}`),
+                              Dom.el(
+                                  "span",
+                                  { className: `reserve-state-pill ${entry.reserved ? "is-reserved" : "is-auto-sell"}` },
+                                  entry.reserved ? "Reservasi" : "Auto-Jual",
+                              ),
+                          ];
+                          return Dom.el("div", { className: "endless-shop-card shop-sell-card" }, [
+                              Dom.el("div", { className: "endless-shop-card-header" }, [
+                                  Sprites.itemIcon(entry.itemId, 24),
+                                  Dom.el("div", { style: "flex: 1; min-width: 0;" }, [
+                                      Dom.el("strong", { className: "endless-shop-card-title" }, entry.spec.name),
+                                      Dom.el("div", { className: "shop-meta-badges-row" }, metaBadges),
+                                  ]),
+                              ]),
+                              Dom.el(
+                                  "p",
+                                  { className: "endless-shop-card-desc" },
+                                  `Harga jual: ${entry.unitPrice} Koin/buah • Total: ${totalSellCoins} Koin`,
+                              ),
+                              Dom.el("div", { className: "endless-shop-card-action shop-sell-actions-row" }, [sellOneBtn, sellAllBtn]),
+                          ]);
+                      })
+                    : [
+                          Dom.el(
+                              "p",
+                              { className: "endless-shop-history-empty", style: "grid-column: 1 / -1; text-align: center; padding: 14px;" },
+                              "Tas sedang kosong. Kumpulkan drop item di arena untuk dijual ke Mercenary!",
+                          ),
+                      ];
+            } else if (activeShopTab === "items") {
+                cards = (GameData.ENDLESS_ITEM_SHOP_CATALOG || [])
                           .filter(entry => !entry.coopOnly || this.coopMode)
                           .map(entry => {
                               const spec = GameData.ITEM_CATALOG[entry.itemId];
@@ -14607,8 +15667,15 @@ const Game = {
                                   Dom.el("div", { className: "endless-shop-card-action" }, [buyItemBtn]),
                               ]);
                           })
-                          .filter(Boolean)
-                    : GameData.ENDLESS_SHOP_CATALOG.map(item => {
+                          .filter(Boolean);
+            } else {
+                const isProjBuyer = Boolean(
+                    buyer.evolved &&
+                    typeof GameData !== "undefined" &&
+                    typeof GameData.isProjectileClass === "function" &&
+                    GameData.isProjectileClass(buyer.weaponClass),
+                );
+                cards = GameData.ENDLESS_SHOP_CATALOG.filter(item => !item.projectileOnly || isProjBuyer).map(item => {
                 const currentLvl = (buyer.shopUpgrades && buyer.shopUpgrades[item.id]) || 0;
                 const isMax = currentLvl >= item.maxLevel;
                 const cost = isMax ? 0 : item.calcCost(currentLvl);
@@ -14717,10 +15784,11 @@ const Game = {
                     Dom.el("div", { className: "endless-shop-card-action" }, [actionNode]),
                 ]);
             });
+            }
 
             const historySection = Dom.el("div", { className: "endless-shop-history" }, [
                 Dom.el("div", { className: "endless-shop-history-header" }, [
-                    Dom.el("span", {}, `Riwayat Upgrade ${buyerLabel}`),
+                    Dom.el("span", {}, `Riwayat Transaksi ${buyerLabel}`),
                     Dom.el("small", {}, `${historyList.length} transaksi`),
                 ]),
                 historyList.length === 0
@@ -14738,7 +15806,7 @@ const Game = {
                                   Dom.el(
                                       "span",
                                       { className: "endless-shop-history-meta" },
-                                      `Stage ${entry.stage} | -${entry.cost} Koin | ${entry.atLabel}`,
+                                      `Stage ${entry.stage} | ${entry.cost < 0 ? `+${Math.abs(entry.cost)}` : `-${entry.cost}`} Koin | ${entry.atLabel}`,
                                   ),
                               ]),
                           ),
@@ -14746,9 +15814,9 @@ const Game = {
             ]);
 
             if (buyerSwitcher) scrollBody.append(buyerSwitcher);
+            scrollBody.append(walletBar, shopTabs);
+            if (sellSummaryBanner) scrollBody.append(sellSummaryBanner);
             scrollBody.append(
-                walletBar,
-                shopTabs,
                 Dom.el("div", { className: "endless-shop-grid" }, cards),
                 historySection,
             );

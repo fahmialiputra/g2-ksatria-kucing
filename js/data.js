@@ -2080,6 +2080,41 @@ const GameData = {
         return { multiplier: 1, relation: "neutral", label: "Normal" };
     },
 
+    isProjectileClass(weaponClass) {
+        return weaponClass === "archer" || weaponClass === "mage-staff";
+    },
+
+    isProjectileEnemy(enemyType) {
+        return enemyType === "goblin-pencuri" || enemyType === "elang-rimba";
+    },
+
+    getItemSellPrice(itemId) {
+        if (!itemId) return 1;
+        if (itemId === "buah-apel") return 1;
+        const shopEntry = (this.ENDLESS_ITEM_SHOP_CATALOG || []).find(entry => entry.itemId === itemId);
+        if (shopEntry && shopEntry.cost > 0) {
+            return Math.max(1, Math.round(shopEntry.cost * 0.6));
+        }
+        const permanentSellValues = {
+            "elixir-ksatria-abadi": 6,
+            "jimat-kecepatan-abadi": 6,
+            "elixir-vitalitas": 5,
+            "elixir-energi": 5,
+            "elixir-amarah": 5,
+            "elixir-benteng": 5,
+            "jantung-rimba": 4,
+            "inti-aether": 4,
+            "kantong-rimba": 4,
+            "kristal-angin": 4,
+            "batu-asah": 4,
+            "pelat-zirah": 4,
+        };
+        if (permanentSellValues[itemId]) return permanentSellValues[itemId];
+        const spec = this.ITEM_CATALOG && this.ITEM_CATALOG[itemId];
+        if (spec && spec.type === "permanent") return 4;
+        return 2;
+    },
+
     ENEMY_CATALOG: {
         "slime-rimba": {
             type: "slime-rimba",
@@ -2089,6 +2124,7 @@ const GameData = {
             baseHp: 58,
             baseAtk: 9,
             baseDef: 4,
+            baseDodge: 0.08,
             baseExp: 36,
             speed: 0.78,
             color: "#52c41a",
@@ -2101,6 +2137,8 @@ const GameData = {
             baseHp: 52,
             baseAtk: 12,
             baseDef: 2,
+            baseDodge: 0.18,
+            baseAccuracy: 0.78,
             baseExp: 44,
             speed: 0.95,
             color: "#faad14",
@@ -2113,6 +2151,7 @@ const GameData = {
             baseHp: 84,
             baseAtk: 10,
             baseDef: 7,
+            baseDodge: 0.05,
             baseExp: 62,
             speed: 0.50,
             color: "#8c8c8c",
@@ -2125,6 +2164,7 @@ const GameData = {
             baseHp: 54,
             baseAtk: 13,
             baseDef: 2,
+            baseDodge: 0.20,
             baseExp: 50,
             speed: 1.04,
             color: "#64748b",
@@ -2137,6 +2177,7 @@ const GameData = {
             baseHp: 56,
             baseAtk: 10,
             baseDef: 3,
+            baseDodge: 0.22,
             baseExp: 44,
             speed: 0.96,
             color: "#d97706",
@@ -2150,6 +2191,8 @@ const GameData = {
             baseHp: 46,
             baseAtk: 12,
             baseDef: 2,
+            baseDodge: 0.24,
+            baseAccuracy: 0.82,
             baseExp: 48,
             speed: 1.04,
             color: "#0284c7",
@@ -2165,6 +2208,7 @@ const GameData = {
             baseHp: 78,
             baseAtk: 10,
             baseDef: 6,
+            baseDodge: 0.07,
             baseExp: 58,
             speed: 0.74,
             color: "#15803d",
@@ -2186,6 +2230,7 @@ const GameData = {
             attackCooldown: 270,
             attackRange: 1,
             attackArea: "single_front",
+            baseDodge: 0.22,
             bonusAtk: 14,
             bonusDef: 2,
             bonusHp: 22,
@@ -2234,6 +2279,7 @@ const GameData = {
             attackCooldown: 355,
             attackRange: 1,
             attackArea: "single_front",
+            baseDodge: 0.08,
             bonusAtk: 7,
             bonusDef: 12,
             bonusHp: 72,
@@ -2285,6 +2331,7 @@ const GameData = {
             attackCooldown: 390,
             attackRange: 1,
             attackArea: "sweep_3_lateral",
+            baseDodge: 0.10,
             bonusAtk: 26,
             bonusDef: 4,
             bonusHp: 32,
@@ -2333,6 +2380,7 @@ const GameData = {
             attackCooldown: 350,
             attackRange: 3,
             attackArea: "line_3_forward",
+            baseDodge: 0.15,
             bonusAtk: 15,
             bonusDef: 7,
             bonusHp: 48,
@@ -2382,6 +2430,9 @@ const GameData = {
             attackRange: 10,
             minRange: 3,
             attackArea: "projectile_arrow",
+            baseDodge: 0.20,
+            baseAccuracy: 0.88,
+            accuracyPerTier: 0.03,
             bonusAtk: 16,
             bonusDef: 2,
             bonusHp: 18,
@@ -2432,6 +2483,9 @@ const GameData = {
             attackRange: 6,
             minRange: 2,
             attackArea: "projectile_magic_aoe",
+            baseDodge: 0.14,
+            baseAccuracy: 0.90,
+            accuracyPerTier: 0.03,
             bonusAtk: 20,
             bonusDef: 2,
             bonusHp: 20,
@@ -2481,6 +2535,7 @@ const GameData = {
             attackCooldown: 365,
             attackRange: 2,
             attackArea: "arc_wide_lifesteal",
+            baseDodge: 0.16,
             lifestealRatio: 0.09,
             bonusAtk: 13,
             bonusDef: 6,
@@ -2530,6 +2585,7 @@ const GameData = {
             attackCooldown: 410,
             attackRange: 1,
             attackArea: "smash_stun",
+            baseDodge: 0.07,
             parryChance: 0.16,
             stunChance: 0.2,
             bonusAtk: 9,
@@ -2689,7 +2745,7 @@ const GameData = {
         },
     ],
 
-    APP_VERSION: "2.35.0",
+    APP_VERSION: "2.36.0",
     SAVE_SCHEMA_VERSION: 4,
     PLAYER_EXP_BASE: 90,
     PLAYER_EXP_GROWTH: 1.29,
@@ -3099,6 +3155,10 @@ const GameData = {
         const specialAbility = this.buildEnemySpecialAbility(enemyType, evoStage, false);
         const ultimateSkill = this.buildEnemyUltimateSkill(enemyType, evoStage, false);
         const renderScale = cycleTier === 5 ? Math.max(evoVisual.renderScale, 1.18) : evoVisual.renderScale;
+        const enemyDodge = Math.min(0.38, Number(((base.baseDodge || 0.1) + evoStage * 0.025).toFixed(4)));
+        const enemyAccuracy = this.isProjectileEnemy(enemyType)
+            ? Math.min(0.98, Number(((base.baseAccuracy || 0.8) + evoStage * 0.04).toFixed(4)))
+            : null;
         const result = {
             type: enemyType,
             name: base.name,
@@ -3117,6 +3177,8 @@ const GameData = {
             bonusHp: maxHp - evolutionBase.hp,
             bonusAtk: atk - evolutionBase.atk,
             bonusDef: def - evolutionBase.def,
+            dodge: enemyDodge,
+            accuracy: enemyAccuracy,
             renderScale,
             tintVariant: cycleTier === 5,
             maxHp,
@@ -3174,6 +3236,8 @@ const GameData = {
             hp: bossHp,
             atk: bossAtk,
             def: bossDef,
+            dodge: Math.min(0.32, Number(((scaled.dodge || 0.1) * 0.9).toFixed(4))),
+            accuracy: scaled.accuracy != null ? Math.min(0.99, Number((scaled.accuracy + 0.04).toFixed(4))) : null,
             exp: Math.round(scaled.exp * 3.8),
             speed: scaled.speed * 1.06,
             attackCooldownMult: Math.min(0.9, scaled.attackCooldownMult || 1),
@@ -3304,6 +3368,18 @@ const GameData = {
             calcCost: currentLevel => Math.round(5 + currentLevel * 4 + Math.pow(currentLevel, 1.45) * 3),
             bonusPerLevel: 0.05,
             getDesc: lvl => `Pengurangan jeda skill dasar: +${(lvl + 1) * 5}% Haste.`,
+        },
+        {
+            id: "statAccuracy",
+            name: "Upgrade Akurasi Bidikan",
+            category: "status",
+            icon: "compass",
+            projectileOnly: true,
+            maxLevel: 5,
+            baseCost: 5,
+            calcCost: currentLevel => Math.round(5 + currentLevel * 4 + Math.pow(currentLevel, 1.45) * 3),
+            bonusPerLevel: 0.03,
+            getDesc: lvl => `Akurasi proyektil (Panah/Sihir): +${(lvl + 1) * 3}% Akurasi.`,
         },
     ],
 
@@ -3513,6 +3589,18 @@ const GameData = {
                 strategicTactic: pState.strategicTactic || "hit_and_run",
                 partnerManualStrategy: validPartnerStrat,
                 partnerManualTactic: pState.partnerManualTactic || "guard_escort",
+                strategicItemPriority: Array.isArray(pState.strategicItemPriority)
+                    ? pState.strategicItemPriority
+                    : ["heal", "permanent", "debuff", "buff"],
+                strategicItemReserve:
+                    pState.strategicItemReserve && typeof pState.strategicItemReserve === "object"
+                        ? {
+                              heal: pState.strategicItemReserve.heal !== false,
+                              buff: pState.strategicItemReserve.buff !== false,
+                              debuff: pState.strategicItemReserve.debuff !== false,
+                              permanent: pState.strategicItemReserve.permanent !== false,
+                          }
+                        : { heal: true, buff: true, debuff: true, permanent: true },
                 shopUpgrades: {
                     appleBasket: 0,
                     bagCapacity: 0,
@@ -3522,9 +3610,11 @@ const GameData = {
                     statDef: 0,
                     statAtkSpeed: 0,
                     statSkillHaste: 0,
+                    statAccuracy: 0,
                     ...rawShopUpgrades,
                     statAtkSpeed: Math.max(0, Number(rawShopUpgrades.statAtkSpeed) || 0),
                     statSkillHaste: Math.max(0, Number(rawShopUpgrades.statSkillHaste) || 0),
+                    statAccuracy: Math.max(0, Number(rawShopUpgrades.statAccuracy) || 0),
                 },
                 itemUpgrades: {
                     speed: Math.max(0, Number(rawItemUpgrades.speed) || 0),
