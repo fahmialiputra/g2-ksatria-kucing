@@ -41,6 +41,11 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%231a4231' d='M8 8h48v28L32 60 8 36z'/%3E%3Cpath fill='%23fbbf24' d='M17 25 21 12l11 8 11-8 4 13v13a15 15 0 0 1-30 0z'/%3E%3Cpath fill='%23fff7df' d='M21 29 24 19l8 6 8-6 3 10v9a11 11 0 0 1-22 0z'/%3E%3Ccircle cx='27' cy='34' r='2' fill='%230b2017'/%3E%3Ccircle cx='37' cy='34' r='2' fill='%230b2017'/%3E%3Cpath d='m30 40 2-2 2 2-2 2z' fill='%23ef4444'/%3E%3C/svg%3E">
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/modules/css-arena-controls.css">
+  <link rel="stylesheet" href="css/modules/css-hud-status.css">
+  <link rel="stylesheet" href="css/modules/css-overlays-shop.css">
+  <link rel="stylesheet" href="css/modules/css-strategy-wheel.css">
+  <link rel="stylesheet" href="css/modules/css-education-responsive.css">
   <script>
     window.addEventListener('beforeinstallprompt', function(e) {
       e.preventDefault();
@@ -179,11 +184,22 @@
   <script src="js/dom-utils.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/sprites.js"></script>
+  <script src="js/sprites/sprites-scenes-ui.js"></script>
+  <script src="js/sprites/sprites-education.js"></script>
   <script src="js/data.js"></script>
+  <script src="js/data/data-rpg-catalog.js"></script>
+  <script src="js/data/data-maze-terrain.js"></script>
   <script src="js/presentation.js"></script>
   <script src="js/quiz.js"></script>
   <script src="js/worksheet.js"></script>
   <script src="js/game.js"></script>
+  <script src="js/game/game-hud-controls.js"></script>
+  <script src="js/game/game-world-terrain.js"></script>
+  <script src="js/game/game-combat-skills.js"></script>
+  <script src="js/game/game-progression-items.js"></script>
+  <script src="js/game/game-enemies.js"></script>
+  <script src="js/game/game-ai-autoplay.js"></script>
+  <script src="js/game/game-npc-shop-modals.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

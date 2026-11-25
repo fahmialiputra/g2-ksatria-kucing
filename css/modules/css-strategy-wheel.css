@@ -1,0 +1,2011 @@
+.merchant-interact-btn {
+  position: absolute;
+  z-index: 7;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  border: 2px solid #fef08a;
+  background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+  color: #091912;
+  font-weight: 800;
+  font-size: 0.84rem;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  touch-action: manipulation;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.merchant-interact-btn:hover {
+  filter: brightness(1.06);
+}
+
+.merchant-interact-btn:active {
+  transform: translateX(-50%) scale(0.96);
+}
+
+.layout-2p-stacked-mirror .merchant-interact-btn {
+  top: 44px;
+}
+
+.save-portal-interact-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  border: 2px solid #e0f2fe;
+  background: linear-gradient(180deg, #7dd3fc 0%, #38bdf8 100%);
+  color: #082f49;
+  font-weight: 800;
+  font-size: 0.84rem;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  touch-action: manipulation;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.save-portal-interact-btn:hover {
+  filter: brightness(1.06);
+}
+
+.viewport-interact-stack > .merchant-interact-btn,
+.viewport-interact-stack > .save-portal-interact-btn {
+  position: static;
+  transform: none;
+  pointer-events: auto;
+}
+
+.viewport-interact-stack > .merchant-interact-btn:active,
+.viewport-interact-stack > .save-portal-interact-btn:active {
+  transform: scale(0.96);
+}
+
+.endless-shop-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.endless-shop-merchant-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(9, 26, 18, 0.94);
+  border: 1.5px solid rgba(245, 158, 11, 0.55);
+}
+
+.endless-shop-merchant-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.endless-shop-merchant-text strong {
+  color: #fef08a;
+  font-size: 0.9rem;
+}
+
+.endless-shop-merchant-text small {
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.endless-shop-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 12px;
+  background: rgba(9, 26, 18, 0.96);
+  border-bottom: 1.5px solid rgba(52, 211, 153, 0.28);
+  flex-shrink: 0;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 0;
+}
+
+.endless-shop-tabs .toggle-pill-btn,
+.endless-shop-tabs .shop-tab-pill {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: clamp(0.68rem, 2vw, 0.76rem);
+  font-weight: 800;
+  border-radius: 10px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.endless-shop-tabs .shop-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #0f172a;
+  font-size: 0.65rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.bag-merchant-quick-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+.bag-merchant-quick-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #a7f3d0;
+}
+
+.bag-merchant-quick-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.bag-merchant-quick-btn {
+  flex: 1;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.endless-shop-wallet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  background: rgba(14, 38, 26, 0.85);
+  border: 1.5px solid #f59e0b;
+  border-radius: var(--radius-pill);
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.endless-shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+}
+
+.endless-shop-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(12, 34, 23, 0.9);
+  border: 1.5px solid rgba(52, 211, 153, 0.3);
+  transition: all 0.15s ease;
+}
+
+.endless-shop-card:hover {
+  border-color: #facc15;
+  transform: translateY(-2px);
+  background: rgba(18, 50, 34, 0.96);
+}
+
+.endless-shop-card.maxed,
+.endless-shop-card.is-max {
+  opacity: 0.86;
+  border-color: #10b981;
+}
+
+.endless-shop-card-head,
+.endless-shop-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.endless-shop-card-title {
+  display: block;
+  font-size: 0.88rem;
+  color: #fef08a;
+}
+
+.shop-lvl-badge {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fef3c7;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.endless-shop-card-desc {
+  font-size: 0.76rem;
+  color: #e2e8f0;
+  line-height: 1.38;
+}
+
+.endless-shop-card-foot,
+.endless-shop-card-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.endless-shop-history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(8, 22, 15, 0.9);
+  border: 1.5px solid rgba(52, 211, 153, 0.28);
+}
+
+.endless-shop-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #a7f3d0;
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.endless-shop-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.endless-shop-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(14, 38, 27, 0.88);
+  border: 1px solid rgba(52, 211, 153, 0.2);
+  font-size: 0.76rem;
+}
+
+.endless-shop-history-item strong {
+  color: #f8fafc;
+}
+
+.endless-shop-history-meta {
+  color: #fde047;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.endless-shop-history-empty {
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  font-style: italic;
+}
+
+/* Per-Player In-Viewport Endless Shop Overlay (Isolates P1 & P2 Gameplay) */
+.endless-shop-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 86;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  background: rgba(7, 20, 14, 0.78);
+  backdrop-filter: blur(4px);
+  touch-action: none;
+  animation: bagBackdropFadeIn 0.2s ease-out;
+}
+
+.endless-shop-modal {
+  position: relative;
+  width: 100%;
+  max-width: min(640px, 98%);
+  max-height: 96%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 18px;
+  color: #ecfdf5;
+  background: radial-gradient(ellipse at 50% 0, #234937, #091a12 78%);
+  border: 2px solid #f59e0b;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.8);
+  touch-action: auto;
+  animation: dualOverlayScaleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.endless-shop-modal.shop-theme-red {
+  border-color: #f87171;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.82), 0 0 0 1px rgba(248, 113, 113, 0.35);
+}
+
+.endless-shop-modal.shop-theme-blue {
+  border-color: #38bdf8;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.82), 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+
+.endless-shop-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(9, 26, 18, 0.96);
+  border-bottom: 1.5px solid rgba(245, 158, 11, 0.4);
+}
+
+.shop-theme-red .endless-shop-header {
+  border-bottom-color: rgba(248, 113, 113, 0.45);
+}
+
+.shop-theme-blue .endless-shop-header {
+  border-bottom-color: rgba(56, 189, 248, 0.45);
+}
+
+.endless-shop-header-titles {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.endless-shop-header-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.endless-shop-header-name {
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: #fef08a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.endless-shop-header-sub {
+  font-size: 0.72rem;
+  color: #d1fae5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.endless-shop-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.shop-theme-red .endless-shop-header-right .player-badge-pill {
+  background: rgba(220, 38, 38, 0.25);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+}
+
+.shop-theme-blue .endless-shop-header-right .player-badge-pill {
+  background: rgba(37, 99, 235, 0.25);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+}
+
+.endless-shop-close-x {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(254, 240, 138, 0.48);
+  background: rgba(15, 23, 42, 0.72);
+  color: #fef08a;
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  flex-shrink: 0;
+}
+
+.endless-shop-close-x:hover {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: #fde047;
+}
+
+.endless-shop-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.endless-shop-card .btn:disabled {
+  opacity: 0.75;
+  color: #e2e8f0;
+  background: rgba(15, 38, 28, 0.88);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.endless-shop-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 10px 14px;
+  background: rgba(7, 20, 14, 0.94);
+  border-top: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.endless-shop-close-btn {
+  min-height: 44px;
+  padding: 8px 20px;
+}
+
+.layout-2p-stacked-mirror .endless-shop-backdrop {
+  padding: 44px 8px 8px;
+}
+
+.layout-2p-stacked-mirror .endless-shop-modal {
+  max-height: 98%;
+}
+
+.layout-2p-stacked-mirror .endless-shop-header {
+  padding: 7px 10px;
+}
+
+.layout-2p-stacked-mirror .endless-shop-scroll-body {
+  padding: 9px 10px;
+  gap: 8px;
+}
+
+.layout-2p-stacked-mirror .endless-shop-footer {
+  padding: 7px 10px;
+}
+
+@media (max-width: 640px), (max-height: 480px) {
+  .endless-shop-header-sub {
+    display: none;
+  }
+  .endless-shop-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+    gap: 8px;
+  }
+  .endless-shop-card {
+    padding: 10px 11px;
+  }
+  .endless-shop-close-btn {
+    width: 100%;
+  }
+}
+
+/* 8. Save Progress Slot Modal UI (Point 7) */
+.modal-box--saveslot {
+  max-width: min(780px, 95vw);
+  max-height: min(94dvh, 620px);
+  padding: 0;
+  gap: 0;
+  color: #ecfdf5;
+  background: radial-gradient(ellipse at 50% 0, #1c4233, #0a1c13 75%);
+  border: 2px solid #38bdf8;
+  border-radius: 18px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-box--saveslot .modal-header {
+  padding: 8px 14px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.3);
+  flex-shrink: 0;
+}
+
+.modal-box--saveslot .modal-title {
+  color: #e0f2fe;
+  font-size: 1.08rem;
+}
+
+.modal-box--saveslot #modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.modal-box--saveslot #modal-footer {
+  padding: 6px 14px 8px;
+  border-top: 1px solid rgba(56, 189, 248, 0.28);
+  flex-shrink: 0;
+}
+
+.modal-box--saveslot #modal-footer .btn {
+  min-height: 44px;
+}
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .modal-box--saveslot {
+    max-height: calc(100dvh - 12px);
+  }
+  .modal-box--saveslot .modal-header {
+    padding: 5px 12px;
+  }
+  .modal-box--saveslot #modal-body {
+    padding: 6px 10px;
+  }
+  .modal-box--saveslot #modal-footer {
+    padding: 5px 12px 6px;
+  }
+  .endless-session-selector {
+    gap: 6px;
+  }
+  .save-slot-card {
+    padding: 7px 9px;
+    gap: 4px;
+  }
+}
+
+/* 9. Co-op Partner Marker on viewport (100% Sprite & HUD parity with .maze-player) */
+.maze-player.maze-player-partner {
+  position: absolute;
+  z-index: 3;
+  width: clamp(36px, 5vw, 48px);
+  height: clamp(36px, 5vw, 48px);
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.46));
+  pointer-events: none;
+  transition: none;
+}
+
+.maze-player-partner > .partner-sprite-slot,
+.maze-player-partner > .partner-vfx-slot {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.maze-player-partner > .partner-vfx-slot {
+  z-index: 4;
+}
+
+.maze-player-partner > .partner-vfx-slot > .sword-slash-svg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 115%;
+  height: 115%;
+  z-index: 4;
+  pointer-events: none;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+}
+
+.partner-downed-badge {
+  position: absolute;
+  top: -24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+  animation: pulseUrgent 0.8s infinite alternate;
+}
+
+.cpu-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid #38bdf8;
+  border-radius: var(--radius-pill);
+  color: #bae6fd;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+/* 10. Stage Boss Viewport HUD Banner */
+.boss-hud-banner {
+  position: absolute;
+  z-index: 6;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100% - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 2px solid #f59e0b;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.layout-2p-stacked-mirror .boss-hud-banner {
+  top: 42px;
+  width: min(320px, calc(100% - 20px));
+  padding: 5px 10px;
+}
+
+.boss-hud-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  line-height: 1.2;
+}
+
+.boss-hud-tag {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #b91c1c;
+  color: #fef2f2;
+  font-size: 0.65rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.boss-hud-name {
+  color: #fef08a;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+
+.boss-hud-hp-text {
+  color: #f8fafc;
+  font-weight: 800;
+  font-size: 0.72rem;
+  flex-shrink: 0;
+}
+
+.boss-hud-bar {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+}
+
+.boss-hud-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #ef4444, #f59e0b);
+  transform-origin: left center;
+  transition: transform 120ms linear;
+}
+
+/* =========================================================================
+   11. GLOSSARIUM CHARS & NEW ENDLESS BUFF EFFECTS
+   ========================================================================= */
+.modal-box--glossary {
+  max-width: min(860px, 95vw);
+  max-height: min(92dvh, 680px);
+  padding: 0;
+  gap: 0;
+  color: #ecfdf5;
+  background: radial-gradient(ellipse at 50% 0, #1f5a42, #0d231a 74%);
+  border: 2px solid #55bd87;
+  border-radius: 18px;
+  box-shadow: 0 22px 64px rgba(1, 15, 9, 0.75);
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-box--glossary .modal-header {
+  padding: 10px 16px;
+  border-bottom: 1px solid rgba(167, 243, 208, 0.24);
+  flex-shrink: 0;
+}
+
+.modal-box--glossary #modal-body {
+  padding: 12px 16px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+.modal-box--glossary .modal-footer {
+  padding: 10px 16px;
+  border-top: 1px solid rgba(167, 243, 208, 0.2);
+}
+
+.glossary-modal-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.glossary-progress-bar-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(8, 24, 17, 0.88);
+  border: 1px solid rgba(85, 189, 135, 0.45);
+}
+
+.glossary-progress-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: #ecfdf5;
+}
+
+.glossary-progress-pct {
+  color: #fde047;
+  font-weight: 900;
+}
+
+.glossary-progress-track {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.glossary-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #10b981, #fde047);
+  transition: width 200ms ease;
+}
+
+.glossary-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.glossary-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  gap: 8px;
+  max-height: 230px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.glossary-entry-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(110, 231, 183, 0.28);
+  background: rgba(11, 32, 22, 0.9);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 140ms ease, background 140ms ease;
+}
+
+.glossary-entry-card:hover {
+  border-color: #fde047;
+  transform: translateY(-1px);
+}
+
+.glossary-entry-card.is-selected {
+  border-color: #fde047;
+  background: rgba(20, 62, 42, 0.96);
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.25);
+}
+
+.glossary-entry-card.is-locked {
+  opacity: 0.78;
+  border-style: dashed;
+}
+
+.glossary-sprite-wrap {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: rgba(6, 18, 13, 0.85);
+  border: 1px solid rgba(110, 231, 183, 0.3);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.glossary-sprite-wrap.is-locked img,
+.glossary-sprite-wrap.is-locked svg {
+  filter: brightness(0) saturate(0) contrast(1.4);
+  opacity: 0.55;
+}
+
+.glossary-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.glossary-card-name {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #fefce8;
+  line-height: 1.25;
+}
+
+.glossary-card-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #a7f3d0;
+}
+
+.glossary-card-badge.is-boss {
+  color: #fbbf24;
+}
+
+.glossary-detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(7, 22, 15, 0.92);
+  border: 1.5px solid rgba(250, 204, 21, 0.45);
+}
+
+.glossary-detail-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.glossary-detail-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.glossary-detail-titles strong {
+  font-size: 1rem;
+  color: #fef08a;
+}
+
+.glossary-detail-titles small {
+  font-size: 0.78rem;
+  color: #a7f3d0;
+}
+
+.glossary-detail-desc {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: #ecfdf5;
+}
+
+.glossary-detail-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.g-stat-chip {
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #ecfdf5;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.glossary-detail-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: #e2e8f0;
+}
+
+.g-detail-row strong {
+  color: #fde047;
+}
+
+.g-detail-counter strong {
+  color: #38bdf8;
+}
+
+.endless-shop-tabs {
+  flex-wrap: wrap;
+}
+
+.endless-shop-tabs .toggle-pill-btn {
+  min-height: 44px;
+}
+
+.maze-player.buff-glow-regen::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid #22c55e;
+  box-shadow: 0 0 10px rgba(34, 197, 94, 0.7);
+  pointer-events: none;
+}
+
+.maze-player.buff-glow-haste::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px dashed #38bdf8;
+  pointer-events: none;
+}
+
+.maze-player.buff-glow-neutral {
+  filter: drop-shadow(0 0 7px rgba(250, 204, 21, 0.85));
+}
+
+/* =========================================================
+ * v2.14.0 Separated Character Status, Minimalist Bag Pop-Up,
+ * & Transparent Bottom-Center Active Item Timer Dock
+ * ========================================================= */
+
+/* 1. Separated Character Status Standalone Modal */
+.status-overlay-backdrop {
+  padding: 12px;
+}
+
+.player-status-standalone {
+  flex: 0 1 auto;
+  width: min(390px, 95%);
+  max-height: min(92%, 470px);
+  box-shadow: 0 18px 46px rgba(15, 23, 42, 0.62), 0 0 0 1px rgba(148, 163, 184, 0.4);
+}
+
+.player-status-standalone .player-status-body {
+  padding: 10px 12px;
+}
+
+.status-modal-footer {
+  background: #f1f5f9;
+  border-top: 1.5px solid #cbd5e1;
+}
+
+.status-modal-close-x {
+  background: #fff;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+/* 2. Minimalist Child-Friendly Bag Pop-Up */
+.bag-popup-backdrop {
+  padding: 12px;
+}
+
+.bag-popup-modal {
+  flex: 0 1 auto;
+  width: min(360px, 94%);
+  max-height: min(88%, 440px);
+  border-radius: 18px;
+}
+
+.bag-popup-body {
+  padding: 10px 12px;
+}
+
+.bag-popup-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.bag-popup-item-card {
+  min-height: 54px;
+  padding: 8px 10px;
+  gap: 10px;
+  border-radius: 12px;
+  background: #fffbeb;
+  border: 1.5px solid #e7d7b5;
+  text-align: left;
+  transition: transform 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.bag-popup-item-card.usable:hover,
+.bag-popup-item-card.usable:active {
+  background: #fef3c7;
+  border-color: #d97706;
+  transform: translateY(-1px);
+}
+
+.bag-item-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bag-item-type-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  border: 1px solid transparent;
+}
+
+.bag-item-type-pill.type-heal {
+  background: #dcfce7;
+  color: #14532d;
+  border-color: #86efac;
+}
+
+.bag-item-type-pill.type-buff {
+  background: #dbeafe;
+  color: #1e3a8a;
+  border-color: #93c5fd;
+}
+
+.bag-item-type-pill.type-debuff {
+  background: #f3e8ff;
+  color: #581c87;
+  border-color: #d8b4fe;
+}
+
+.bag-item-type-pill.type-permanent {
+  background: #fef3c7;
+  color: #78350f;
+  border-color: #fcd34d;
+}
+
+.bag-item-type-pill.type-revive {
+  background: #ffe4e6;
+  color: #881337;
+  border-color: #fda4af;
+}
+
+.bag-popup-item-card .bag-item-desc {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: #582f0e;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+/* 3. Transparent Bottom-Center Active Item Timer Dock */
+.active-items-timer-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 76px;
+  transform: translateX(-50%);
+  z-index: 27;
+  display: none;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: min(92%, 440px);
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.player-viewport.dock-gamepad-mode .active-items-timer-dock {
+  bottom: 96px;
+}
+
+.player-viewport.dock-touch-mode .active-items-timer-dock {
+  bottom: 72px;
+}
+
+.active-timer-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.active-timer-ring-wrap {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
+
+.active-timer-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 42px;
+  height: 42px;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55));
+}
+
+.active-timer-ring-wrap > svg:not(.active-timer-ring-svg) {
+  position: relative;
+  z-index: 1;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.75));
+}
+
+.active-timer-sec {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(6, 18, 12, 0.85);
+  color: #f8fafc;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+@media (max-width: 600px), (max-height: 460px) {
+  .player-status-standalone,
+  .bag-popup-modal {
+    max-height: 92%;
+  }
+
+  .active-items-timer-dock {
+    bottom: 64px;
+    gap: 6px;
+  }
+
+  .player-viewport.dock-gamepad-mode .active-items-timer-dock {
+    bottom: 84px;
+  }
+}
+
+.game-stage-area.layout-2p-stacked-mirror .active-items-timer-dock {
+  bottom: 62px;
+}
+
+.game-stage-area.layout-2p-stacked-mirror .player-viewport.dock-gamepad-mode .active-items-timer-dock {
+  bottom: 78px;
+}
+
+.active-items-marker-dock {
+  position: static;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  z-index: 7;
+  gap: 2px;
+  max-width: min(68vw, 180px);
+  justify-content: center;
+  pointer-events: none;
+}
+
+.player-overhead-stack > .active-items-marker-dock {
+  order: 3;
+}
+
+.active-items-marker-dock .active-timer-ring-wrap,
+.active-items-marker-dock .active-timer-ring-svg {
+  width: 30px;
+  height: 30px;
+}
+
+.active-items-marker-dock .active-timer-ring-wrap > svg:not(.active-timer-ring-svg) {
+  width: 16px;
+  height: 16px;
+}
+
+.active-items-marker-dock .active-timer-sec {
+  padding: 0 4px;
+  font-size: 0.6rem;
+}
+
+/* =========================================================================
+   v2.19.0: ACTION D-PAD, FLOATING APPLE, MERCHANT BUBBLE, AUTO STRATEGY & EVO CINEMATICS
+   ========================================================================= */
+
+.control-dock,
+.control-dock.dock-touch-mode,
+.control-dock.dock-gamepad-mode {
+  overflow: visible !important;
+}
+
+/* Floating Eat Apple Button positioned directly above the Action D-Pad */
+.dock-actions-group.dock-actions-dpad-cluster {
+  position: relative;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  overflow: visible !important;
+  padding: 8px 10px !important;
+  border-radius: 22px;
+}
+
+.action-eat-btn.action-eat-floating-btn {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 4px;
+  z-index: 9;
+  min-width: 74px !important;
+  min-height: 44px !important;
+  width: auto !important;
+  padding: 6px 11px !important;
+  border-radius: 999px !important;
+  border: 2px solid #fca5a5;
+  background: linear-gradient(145deg, rgba(220, 38, 38, 0.96), rgba(153, 27, 27, 0.98));
+  color: #fff1f2;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(8, 22, 15, 0.72);
+  pointer-events: auto;
+}
+
+.action-eat-btn.action-eat-floating-btn span {
+  display: inline !important;
+  font-size: 0.78rem;
+}
+
+/* Ergonomic Cross/Diamond Action D-Pad Housing */
+.action-dpad-pad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(44px, auto));
+  grid-template-rows: repeat(2, auto);
+  grid-template-areas:
+    ". up ."
+    "left hub attack";
+  align-items: center;
+  justify-items: center;
+  gap: 5px;
+  padding: 2px;
+}
+
+.action-dpad-pad:not(.dpad-has-bag):not(.dpad-has-skill) {
+  grid-template-columns: auto;
+  grid-template-rows: auto;
+  grid-template-areas: "attack";
+}
+
+.action-dpad-pad:not(.dpad-has-bag):not(.dpad-has-skill) .action-dpad-hub {
+  display: none;
+}
+
+.action-dpad-pad.dpad-has-bag:not(.dpad-has-skill) {
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    "up up"
+    "hub attack";
+}
+
+.action-dpad-hub {
+  grid-area: hub;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #34d399, #064e3b);
+  border: 2px solid rgba(254, 240, 138, 0.55);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.action-dpad-pad .dpad-slot-up {
+  grid-area: up;
+  min-width: 64px !important;
+  min-height: 44px !important;
+  padding: 4px 10px !important;
+  border-radius: 14px !important;
+}
+
+.action-dpad-pad .dpad-slot-left {
+  grid-area: left;
+  min-width: 64px !important;
+  min-height: 46px !important;
+  padding: 4px 10px !important;
+  border-radius: 14px !important;
+}
+
+.action-dpad-pad .dpad-slot-attack {
+  grid-area: attack;
+  min-width: 74px !important;
+  min-height: 52px !important;
+  padding: 6px 14px !important;
+  border-radius: 16px !important;
+  box-shadow: 0 5px 14px rgba(245, 158, 11, 0.42);
+}
+
+@media (max-width: 600px), (max-height: 460px) {
+  .action-dpad-pad {
+    gap: 4px;
+  }
+
+  .action-dpad-pad .dpad-slot-up,
+  .action-dpad-pad .dpad-slot-left {
+    min-width: 48px !important;
+    min-height: 44px !important;
+    padding: 4px 7px !important;
+  }
+
+  .action-dpad-pad .dpad-slot-attack {
+    min-width: 60px !important;
+    min-height: 46px !important;
+    padding: 5px 10px !important;
+  }
+
+  .action-eat-btn.action-eat-floating-btn {
+    bottom: calc(100% + 6px);
+    min-width: 64px !important;
+    min-height: 44px !important;
+    padding: 4px 9px !important;
+  }
+}
+
+/* Merchant Bubble Chat Button above Pedagang NPC */
+.merchant-interact-btn.merchant-bubble-chat {
+  position: absolute;
+  z-index: 16;
+  top: 0;
+  left: 0;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 13px;
+  border-radius: 16px;
+  border: 2.5px solid #92400e;
+  background: linear-gradient(180deg, #fffbeb 0%, #fef08a 100%);
+  color: #451a03;
+  font-weight: 900;
+  font-size: 0.82rem;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+  animation: merchant-bubble-bob 1.5s ease-in-out infinite alternate;
+}
+
+.merchant-interact-btn.merchant-bubble-chat:active {
+  transform: translate(-50%, -100%) scale(0.95);
+}
+
+.merchant-bubble-tail {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-top: 9px solid #92400e;
+  pointer-events: none;
+}
+
+.merchant-bubble-tail::after {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: -10px;
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 7px solid #fef08a;
+}
+
+.layout-2p-stacked-mirror .merchant-interact-btn.merchant-bubble-chat {
+  top: 0;
+}
+
+@keyframes merchant-bubble-bob {
+  from { margin-top: 0; }
+  to { margin-top: -4px; }
+}
+
+/* Endless Auto Strategy Control Bar (unlocked via CTRL+ALT+G) */
+.auto-strategy-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 18px;
+  background: rgba(8, 22, 15, 0.94);
+  border: 1.5px solid rgba(251, 191, 36, 0.52);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.auto-strategy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(52, 211, 153, 0.4);
+  background: rgba(15, 45, 32, 0.92);
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.auto-strategy-btn.active {
+  background: linear-gradient(145deg, #f59e0b, #d97706);
+  border-color: #fef08a;
+  color: #091912;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.45);
+}
+
+.auto-strategy-btn[data-strategy="manual"].active {
+  background: linear-gradient(145deg, #10b981, #059669);
+  border-color: #a7f3d0;
+  color: #062118;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
+}
+
+.control-dock.auto-mode-active {
+  justify-content: center !important;
+  gap: 8px !important;
+}
+
+.control-dock.auto-mode-active .analog-stick,
+.control-dock.auto-mode-active .dock-player-label,
+.control-dock.auto-mode-active .dock-actions-group {
+  display: none !important;
+}
+
+/* Level 15 & Evolution Transformation Motion Graphics */
+.evo-cinematic-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1150;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at center, rgba(16, 60, 38, 0.92), rgba(3, 12, 8, 0.96));
+  backdrop-filter: blur(8px);
+  padding: 20px;
+  animation: evo-fade-in 0.25s ease-out;
+}
+
+.evo-light-beams {
+  position: absolute;
+  width: 140vmax;
+  height: 140vmax;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(253, 224, 71, 0.14) 0deg 12deg,
+    transparent 12deg 30deg
+  );
+  animation: evo-spin 9s linear infinite;
+  pointer-events: none;
+}
+
+.evo-morph-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, #fef08a 0%, rgba(250, 204, 21, 0.72) 32%, transparent 72%);
+  opacity: 0;
+  pointer-events: none;
+  animation: evo-flash-burst 1.5s ease-in-out forwards;
+}
+
+.evo-cinematic-stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  text-align: center;
+  max-width: 480px;
+}
+
+.evo-rune-mandala {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 180px;
+  height: 180px;
+  animation: evo-spin 6s linear infinite;
+  pointer-events: none;
+}
+
+.evo-sprite-ascend {
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 0 22px rgba(253, 224, 71, 0.85));
+  animation: evo-ascend 1.2s ease-out forwards;
+}
+
+.evo-morph-stack {
+  position: relative;
+  width: 150px;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.evo-morph-base,
+.evo-morph-emblem,
+.evo-morph-evolved {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.evo-morph-base {
+  animation: evo-morph-charge 0.85s ease-in forwards;
+}
+
+.evo-morph-emblem {
+  opacity: 0;
+  animation: evo-emblem-pop 0.9s ease-in-out forwards;
+}
+
+.evo-morph-evolved {
+  opacity: 0;
+  filter: drop-shadow(0 0 24px rgba(52, 211, 153, 0.88));
+  animation: evo-morph-reveal 0.85s cubic-bezier(0.2, 0.9, 0.3, 1.2) 0.65s forwards;
+}
+
+.evo-cinematic-banner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 20px;
+  border-radius: 18px;
+  background: rgba(8, 24, 17, 0.9);
+  border: 2px solid #fbbf24;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+
+.evo-cinematic-kicker {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #34d399;
+}
+
+.evo-cinematic-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 3.6vw, 2rem);
+  font-weight: 900;
+  color: #fef08a;
+  text-shadow: 0 2px 10px rgba(245, 158, 11, 0.55);
+}
+
+.evo-cinematic-sub {
+  margin: 0;
+  font-size: 0.92rem;
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.evo-transform-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.evo-transform-chips span {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.22);
+  border: 1.5px solid #34d399;
+  color: #fef08a;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+@keyframes evo-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes evo-spin {
+  to { transform: translateX(-50%) rotate(360deg); }
+}
+
+.evo-light-beams {
+  animation-name: evo-beam-spin;
+}
+
+@keyframes evo-beam-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes evo-ascend {
+  0% { transform: scale(0.72) translateY(16px); opacity: 0.35; }
+  65% { transform: scale(1.16) translateY(-8px); opacity: 1; }
+  100% { transform: scale(1.06) translateY(-4px); opacity: 1; }
+}
+
+@keyframes evo-morph-charge {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.12); opacity: 0.95; filter: brightness(1.8); }
+  100% { transform: scale(0.5); opacity: 0; filter: brightness(2.5); }
+}
+
+@keyframes evo-emblem-pop {
+  0% { opacity: 0; transform: scale(0.4); }
+  45% { opacity: 1; transform: scale(1.3); }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+
+@keyframes evo-flash-burst {
+  0% { opacity: 0; }
+  42% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+
+@keyframes evo-morph-reveal {
+  0% { opacity: 0; transform: scale(0.45); }
+  75% { opacity: 1; transform: scale(1.14); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .evo-light-beams,
+  .evo-rune-mandala,
+  .evo-sprite-ascend,
+  .evo-morph-base,
+  .evo-morph-emblem,
+  .evo-morph-flash,
+  .evo-morph-evolved,
+  .merchant-interact-btn.merchant-bubble-chat {
+    animation: none !important;
+  }
+
+  .evo-morph-evolved {
+    opacity: 1;
+  }
+}
+
+/* =========================================================================
+   v2.21.0: NON-OVERLAPPING HP/ENERGY STACK & FLOATING BAG + APPLE CLUSTER
+   ========================================================================= */
+
+.player-overhead-stack {
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 86px;
+  pointer-events: none;
+}
+
+.player-overhead-stack > .evo-ready-call-pill,
+.player-overhead-stack > .partner-downed-badge {
+  position: static;
+  top: auto;
+  left: auto;
+  transform: none;
+  order: 0;
+}
+
+.player-overhead-stack > .evo-ready-call-pill {
+  pointer-events: auto;
+}
+
+.player-overhead-stack > .player-hp-bar-holder {
+  position: static;
+  top: auto;
+  left: auto;
+  transform: none;
+  order: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+}
+
+.player-overhead-stack > .player-hp-bar-holder:empty {
+  display: none;
+}
+
+.player-overhead-stack > .player-hp-bar-holder .entity-hp-bar {
+  width: 82px;
+  height: 7px;
+}
+
+.player-overhead-stack > .player-energy-hud {
+  position: static;
+  top: auto;
+  left: auto;
+  transform: none;
+  order: 2;
+  width: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.player-overhead-stack > .player-energy-hud .energy-bar {
+  order: 1;
+  width: 100%;
+  height: 6px;
+}
+
+.player-overhead-stack > .player-energy-hud .energy-value {
+  order: 2;
+  font-size: 0.6rem;
+  line-height: 1.05;
+}
+
+.player-overhead-stack > .player-energy-hud .energy-warning {
+  order: 3;
+}
+
+/* Separated Floating Quick Cluster (Bag + Apple buttons outside control dock) */
+.dock-floating-quick-cluster {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 4px;
+  z-index: 9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  pointer-events: auto;
+}
+
+.dock-floating-quick-cluster .action-eat-btn.action-eat-floating-btn,
+.dock-floating-quick-cluster .action-bag-btn.action-bag-floating-btn {
+  position: static !important;
+  bottom: auto !important;
+  right: auto !important;
+  min-width: 66px !important;
+  min-height: 44px !important;
+  width: auto !important;
+  padding: 6px 11px !important;
+  border-radius: 999px !important;
+  pointer-events: auto;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(8, 22, 15, 0.72);
+}
+
+.dock-floating-quick-cluster .action-bag-btn.action-bag-floating-btn {
+  border: 2px solid #6ee7b7;
+  background: linear-gradient(145deg, rgba(6, 95, 70, 0.96), rgba(4, 47, 46, 0.98));
+  color: #ecfdf5;
+}
+
+.dock-floating-quick-cluster .action-bag-btn.action-bag-floating-btn span,
+.dock-floating-quick-cluster .action-eat-btn.action-eat-floating-btn span {
+  display: inline !important;
+  font-size: 0.78rem;
+}
+
+.control-dock.auto-mode-active .dock-floating-quick-cluster {
+  display: inline-flex !important;
+  right: 4px;
+}
+
+/* Simplified Action D-Pad without embedded Bag slot */
+.action-dpad-pad:not(.dpad-has-skill) {
+  grid-template-columns: auto;
+  grid-template-rows: auto;
+  grid-template-areas: "attack";
+}
+
+.action-dpad-pad:not(.dpad-has-skill) .action-dpad-hub {
+  display: none;
+}
+
+.action-dpad-pad.dpad-has-skill {
+  grid-template-columns: auto auto auto;
+  grid-template-rows: auto;
+  grid-template-areas: "left hub attack";
+}
+
+@media (max-width: 600px), (max-height: 460px) {
+  .dock-floating-quick-cluster {
+    bottom: calc(100% + 6px);
+    gap: 5px;
+  }
+
+  .dock-floating-quick-cluster .action-eat-btn.action-eat-floating-btn,
+  .dock-floating-quick-cluster .action-bag-btn.action-bag-floating-btn {
+    min-width: 56px !important;
+    min-height: 44px !important;
+    padding: 5px 9px !important;
+  }
+}
+
+/* =========================================================
+ * v2.22.0 Portal Vanish, Evolved Weapon VFX & Shield Aura
+ * ========================================================= */
+
+.maze-player.is-in-portal {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: opacity 0.18s ease;
+}
+
+.maze-player > .sword-slash-svg.slash-wide,
+.maze-player > .marker-vfx-slot > .sword-slash-svg.slash-wide,
+.maze-player > .partner-vfx-slot > .sword-slash-svg.slash-wide {
+  width: 128px;
+  height: 62px;
+  filter: drop-shadow(0 0 8px rgba(249, 115, 22, 0.72));
+}
+
+.maze-player > .sword-slash-svg.slash-long,
+.maze-player > .marker-vfx-slot > .sword-slash-svg.slash-long,
+.maze-player > .partner-vfx-slot > .sword-slash-svg.slash-long {
+  width: 126px;
+  height: 34px;
+  filter: drop-shadow(0 0 7px rgba(52, 211, 153, 0.78));
+}
+
+.maze-player > .sword-slash-svg.slash-dual-sword,
+.maze-player > .marker-vfx-slot > .sword-slash-svg.slash-dual-sword,
+.maze-player > .partner-vfx-slot > .sword-slash-svg.slash-dual-sword {
+  width: 56px;
+  height: 56px;
+  filter: drop-shadow(0 0 6px rgba(45, 212, 191, 0.75));
+}
+
+.maze-player > .sword-slash-svg.slash-shield-sword,
+.maze-player > .marker-vfx-slot > .sword-slash-svg.slash-shield-sword,
+.maze-player > .partner-vfx-slot > .sword-slash-svg.slash-shield-sword {
+  width: 56px;
+  height: 56px;
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.78));
+}
+
+.maze-player > .sword-slash-svg.slash-archer,
+.maze-player > .marker-vfx-slot > .sword-slash-svg.slash-archer,
+.maze-player > .partner-vfx-slot > .sword-slash-svg.slash-archer {
+  width: 50px;
+  height: 50px;
+  filter: drop-shadow(0 0 6px rgba(74, 222, 128, 0.75));
+}
+
+.maze-player.skill-reflect-active::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 3px solid #facc15;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.85), inset 0 0 10px rgba(250, 204, 21, 0.35);
+  pointer-events: none;
+  animation: evolution-aura-pulse 0.8s ease-in-out infinite alternate;
+}
+
+/* =========================================================
+ * v2.23.0 Partner AI Shop Switcher & Floating Strategic Tactics
+ * ========================================================= */
+
+.endless-shop-buyer-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #0f172a;
+  border: 1.5px solid #334155;
+}
+
+.shop-buyer-pill {
+  flex: 1 1 130px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  background: #1e293b;
+  border: 1.5px solid #475569;
+  color: #e2e8f0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}

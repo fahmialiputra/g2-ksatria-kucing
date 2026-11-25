@@ -1,0 +1,2102 @@
+.dpad-btn {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  border-radius: 9px;
+  background: #143525;
+  color: #a7f3d0;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+
+.dpad-btn:hover {
+  background: #1d4d36;
+  border-color: #34d399;
+  color: #ffffff;
+}
+
+.dpad-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.command-queue-panel {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.queue-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0 2px 3px;
+  color: #a7f3d0;
+  font-size: 0.72rem;
+}
+
+.queue-title-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #6ee7b7;
+}
+
+.queue-count {
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: #d1fae5;
+  background: rgba(16, 185, 129, 0.18);
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(52, 211, 153, 0.25);
+}
+
+.command-queue-track {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-height: 38px;
+  max-height: 44px;
+  padding: 3px 6px;
+  border: 1px solid rgba(52, 211, 153, 0.22);
+  border-radius: 10px;
+  background: rgba(6, 18, 12, 0.75);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  /* HIDE DEFAULT SCROLLBAR COMPLETELY */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.command-queue-track::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.queue-empty-placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  color: rgba(167, 243, 208, 0.55);
+  font-size: 0.72rem;
+  font-style: italic;
+  white-space: nowrap;
+}
+
+.cmd-block {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 7px;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  border-radius: 7px;
+  background: linear-gradient(180deg, #183e2c 0%, #102d20 100%);
+  color: #ecfdf5;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  animation: cmdPop 180ms cubic-bezier(0.18, 0.89, 0.32, 1.28);
+}
+
+@keyframes cmdPop {
+  from { transform: scale(0.7); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+.cmd-block svg {
+  flex: 0 0 auto;
+  color: #34d399;
+}
+
+.cmd-block-loop {
+  padding-right: 22px;
+  border-color: #f59e0b;
+  background: linear-gradient(180deg, #264332 0%, #1a3225 100%);
+}
+
+.cmd-loop-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  min-width: 18px;
+  height: 16px;
+  place-items: center;
+  padding: 0 3px;
+  border: 1px solid #fef08a;
+  border-radius: 8px;
+  background: #b45309;
+  color: #fffbeb;
+  font-size: 0.62rem;
+  font-weight: 900;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.virtual-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 3px 6px;
+  overflow: hidden;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  background: #143525;
+  color: #ecfdf5;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+
+.action-btn:hover {
+  filter: brightness(1.2);
+}
+
+.action-btn:active {
+  transform: translateY(1px);
+}
+
+.action-btn svg {
+  flex: 0 0 auto;
+}
+
+.action-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn-loop.is-selected {
+  border-color: #fef08a;
+  background: #78350f;
+  color: #fef08a;
+  box-shadow: inset 0 0 0 1px #f59e0b;
+}
+
+.btn-run-code {
+  grid-column: 1 / -1;
+  min-height: 34px;
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  border-color: #6ee7b7;
+  color: #022c22;
+  font-weight: 800;
+  box-shadow: 0 2px 0 #065f46;
+}
+
+.modal-box {
+  border-width: 1px;
+  background: linear-gradient(150deg, #1a4231, #102b1e);
+}
+
+@media (max-width: 900px) {
+  .control-dock {
+    grid-template-columns: 24px 108px minmax(90px, 1fr) 124px;
+  }
+}
+
+@media (max-width: 620px) {
+  .menu-action {
+    min-height: 100px;
+    gap: 8px;
+  }
+
+  .app-header:not(.header-layout-stacked-mirror) {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 40px;
+    max-height: 44px;
+    padding: 3px 6px;
+  }
+
+  .app-header:not(.header-layout-stacked-mirror):not(.header-layout-side-by-side) .header-section-general {
+    flex: 0 0 auto;
+    gap: 6px;
+  }
+
+  .app-header:not(.header-layout-stacked-mirror):not(.header-layout-side-by-side) .header-section-individual,
+  .app-header:not(.header-layout-stacked-mirror):not(.header-layout-side-by-side) .game-header-stats {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    align-items: center;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 4px;
+  }
+
+  .control-dock {
+    right: 6px;
+    left: 6px;
+    grid-template-columns: 24px 84px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: 4px;
+    padding: 5px;
+  }
+
+  .control-dock.dock-moved {
+    width: max-content;
+    max-width: calc(100% - 16px);
+  }
+
+  .dock-handle {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    min-width: 24px;
+  }
+
+  .virtual-dpad-cross {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    grid-template-columns: repeat(3, 27px);
+    grid-template-rows: repeat(2, 30px);
+    gap: 2px;
+  }
+
+  .dpad-btn {
+    min-width: 32px;
+    min-height: 32px;
+    justify-self: center;
+    align-self: center;
+  }
+
+  .command-queue-panel {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .command-queue-track {
+    min-height: 34px;
+    max-height: 40px;
+    flex-wrap: nowrap;
+    align-content: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .command-queue-track::-webkit-scrollbar {
+    display: none;
+  }
+
+  .cmd-block {
+    min-height: 24px;
+    white-space: nowrap;
+    padding: 2px 5px;
+    font-size: 0.68rem;
+  }
+
+  .virtual-actions-grid {
+    grid-column: 3;
+    grid-row: 2;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 3px;
+  }
+
+  .action-btn {
+    min-height: 34px;
+    padding: 3px;
+  }
+
+  .action-btn span {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+    white-space: nowrap;
+    font-size: 0.68rem;
+  }
+
+  .btn-run-code {
+    grid-column: auto;
+  }
+
+  .shop-content-wrapper {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Analog movement, per-player energy feedback, and independent fullscreen. */
+.global-fullscreen-button {
+  position: fixed;
+  z-index: 1200;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(167, 243, 208, 0.42);
+  border-radius: 12px;
+  background: rgba(8, 24, 17, 0.92);
+  color: #ecfdf5;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+}
+
+.global-fullscreen-button:hover {
+  border-color: var(--warning);
+  background: var(--bg-card);
+}
+
+.app-header:not(.header-layout-stacked-mirror) {
+  padding-right: 64px;
+}
+
+.shop-header,
+.worksheet-overlay-header {
+  padding-right: 64px;
+}
+
+.modal-overlay.active {
+  padding-top: clamp(10px, 4dvh, 68px);
+}
+
+@media (orientation: landscape), (max-height: 600px) {
+  .modal-overlay.active {
+    padding: 10px;
+  }
+}
+
+.game-content-area {
+  padding: 0;
+}
+
+.player-viewport {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: #10251c;
+}
+
+.maze-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.maze-player {
+  left: 50%;
+  top: 50%;
+}
+
+.maze-player.is-moving {
+  /* Natural frame stepping without screen bouncing */
+}
+
+.player-energy-hud {
+  position: absolute;
+  z-index: 4;
+  top: calc(50% - 34px);
+  left: 50%;
+  width: 96px;
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  text-shadow: 0 1px 3px #07140e;
+}
+
+.energy-value {
+  color: #f0fdf4;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.energy-bar {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-radius: 99px;
+  background: rgba(5, 15, 10, 0.88);
+}
+
+.energy-bar-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #f87171, #facc15 48%, #4ade80);
+  transform-origin: left center;
+  transition: transform 120ms linear;
+}
+
+.energy-bar.energy-low .energy-bar-fill {
+  background: #facc15;
+}
+
+.energy-bar.energy-critical .energy-bar-fill {
+  background: #fb7185;
+}
+
+.energy-warning {
+  color: #fff1a8;
+  font-size: 0.62rem;
+  font-weight: 800;
+}
+
+.energy-warning:empty,
+.player-feedback:empty {
+  display: none;
+}
+
+.player-feedback {
+  position: absolute;
+  z-index: 4;
+  top: calc(50% + 48px);
+  left: 50%;
+  max-width: min(80%, 300px);
+  padding: 5px 10px;
+  border-radius: 99px;
+  background: rgba(8, 24, 17, 0.86);
+  color: #fff4bc;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.player-meta-badge-holder {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.player-meta-pill {
+  padding: 0 4px;
+  border-radius: 6px;
+  background: rgba(6, 18, 12, 0.28);
+  border: 0;
+  color: #f8fafc;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96), 0 0 3px rgba(0, 0, 0, 0.85);
+}
+
+.control-dock {
+  left: 50%;
+  right: auto;
+  bottom: 10px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 6px;
+  border-radius: 15px;
+  transform: translateX(-50%);
+  touch-action: manipulation;
+}
+
+.control-dock.dock-moved {
+  left: 8px;
+  right: auto;
+  bottom: auto;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  margin: 0;
+  transform: none;
+}
+
+.dock-handle {
+  min-width: 36px;
+  min-height: 42px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(167, 243, 208, 0.12);
+  color: #d1fae5;
+  cursor: grab;
+  touch-action: none;
+}
+
+.dock-handle:active {
+  cursor: grabbing;
+}
+
+.dock-player-label {
+  color: #d1fae5;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.analog-stick {
+  position: relative;
+  width: 66px;
+  height: 66px;
+  flex: 0 0 66px;
+  border: 1px solid rgba(167, 243, 208, 0.5);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(167, 243, 208, 0.16) 0 25%, transparent 27%),
+    rgba(167, 243, 208, 0.08);
+  touch-action: none;
+  cursor: pointer;
+}
+
+.analog-stick-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #d1fae5;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #6ee7b7, #059669);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.eat-fruit-button {
+  min-width: 82px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  border-radius: 12px;
+  background: rgba(127, 29, 29, 0.5);
+  color: #fff1f2;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.eat-fruit-button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.player-retry-overlay {
+  position: absolute;
+  z-index: 84;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  background: rgba(7, 18, 12, 0.84);
+  color: #fff1f2;
+  text-align: center;
+  touch-action: manipulation;
+}
+
+.layout-2p-stacked-mirror .player-retry-overlay {
+  padding-top: 46px;
+}
+
+.retry-overlay-sub {
+  margin: 0;
+  max-width: 280px;
+  color: #e2e8f0;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.retry-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.retry-actions-row .btn {
+  min-height: 44px;
+  padding: 8px 16px;
+}
+
+.player-viewport.level-transition > .maze-stage {
+  animation: level-enter 360ms ease both;
+}
+
+@keyframes level-enter {
+  50% { opacity: 0.45; transform: scale(0.985); }
+}
+
+#quiz-content-area {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.quiz-workspace {
+  min-height: 0;
+}
+
+.learning-worksheet {
+  min-height: 10in;
+  gap: 12px;
+}
+
+.worksheet-title,
+.worksheet-brand,
+.worksheet-activity h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.worksheet-title {
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #0f291e;
+}
+
+.worksheet-brand h2 {
+  color: #0f291e;
+  font-size: 1.15rem;
+}
+
+.worksheet-brand p,
+.worksheet-student-line,
+.worksheet-activity p,
+.worksheet-activity li,
+.worksheet-footer {
+  color: #1f2937;
+  font-size: 0.82rem;
+}
+
+.worksheet-activity {
+  padding: 9px 12px;
+  border: 1px solid #94a3b8;
+  border-radius: 8px;
+}
+
+.worksheet-activity h3 {
+  margin-bottom: 3px;
+  color: #0f291e;
+  font-size: 1rem;
+}
+
+.worksheet-activity ol {
+  padding-left: 22px;
+}
+
+.worksheet-activity li {
+  padding: 3px 0;
+}
+
+.worksheet-footer {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid #94a3b8;
+}
+
+@media (max-width: 620px) {
+  .app-header:not(.header-layout-stacked-mirror) {
+    padding-right: 58px;
+  }
+
+  .control-dock {
+    gap: 4px;
+    padding: 4px;
+  }
+
+  .analog-stick {
+    width: 58px;
+    height: 58px;
+    flex-basis: 58px;
+  }
+
+  .dock-player-label {
+    display: none;
+  }
+
+  .global-fullscreen-button:not(.is-header-docked) {
+    top: max(6px, env(safe-area-inset-top));
+    right: max(6px, env(safe-area-inset-right));
+    width: 42px;
+    height: 42px;
+  }
+}
+
+/* =========================================================================
+   STAGE HINTS & DIRECTIONAL INDICATORS (Point 2)
+   ========================================================================= */
+.player-hint-bubble {
+  position: absolute;
+  z-index: 6;
+  top: calc(50% - 70px);
+  left: 50%;
+  transform: translate(-50%, -100%);
+  background: rgba(15, 35, 26, 0.96);
+  color: #fef08a;
+  border: 2px solid #facc15;
+  border-radius: 14px;
+  padding: 6px 14px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  max-width: 240px;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  animation: popHintBubble 0.28s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+}
+
+.player-hint-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 7px solid #facc15;
+}
+
+@keyframes popHintBubble {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -85%) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -100%) scale(1);
+  }
+}
+
+.player-exit-arrow-indicator {
+  position: absolute;
+  z-index: 5;
+  top: calc(50% - 56px);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.55));
+  animation: floatExitArrow 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes floatExitArrow {
+  0% {
+    transform: translate(-50%, -50%) translateY(0);
+  }
+  100% {
+    transform: translate(-50%, -50%) translateY(-7px);
+  }
+}
+
+/* =========================================================================
+   RPG HP BARS & HIT EFFECTS (Point 4)
+   ========================================================================= */
+.player-hp-bar-holder {
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+.entity-hp-bar {
+  position: relative;
+  width: 48px;
+  height: 6px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 99px;
+  overflow: hidden;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.entity-hp-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ef4444, #eab308, #22c55e);
+  border-radius: 99px;
+  transition: width 0.22s ease-out;
+}
+
+.entity-hp-badge {
+  margin-top: 2px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: #f8fafc;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+  letter-spacing: 0.02em;
+}
+
+.player-viewport.hit-shake > .maze-stage {
+  animation: viewportHitShake 0.28s ease-in-out;
+}
+
+@keyframes viewportHitShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px) rotate(-0.5deg); }
+  40% { transform: translateX(6px) rotate(0.5deg); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); }
+}
+
+/* =========================================================================
+   DOCK CONTROLS: ATTACK & BAG BUTTONS (Point 4)
+   ========================================================================= */
+.action-attack-btn {
+  min-width: 74px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(180, 83, 9, 0.85), rgba(120, 53, 15, 0.95));
+  color: #fef3c7;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease, filter 0.12s ease;
+  touch-action: manipulation;
+}
+
+.action-attack-btn:active {
+  transform: scale(0.94);
+  filter: brightness(1.2);
+}
+
+.action-skill-btn {
+  min-width: 74px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid rgba(56, 189, 248, 0.72);
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(14, 116, 144, 0.92), rgba(15, 23, 42, 0.95));
+  color: #f0f9ff;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35), 0 0 10px rgba(56, 189, 248, 0.25);
+  transition: transform 0.12s ease, filter 0.12s ease, opacity 0.15s ease;
+  touch-action: manipulation;
+}
+
+.action-skill-btn:active {
+  transform: scale(0.94);
+  filter: brightness(1.18);
+}
+
+.action-skill-btn .skill-cd-pill {
+  font-size: 0.68rem;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  line-height: 1.15;
+}
+
+.action-skill-btn.on-cooldown {
+  opacity: 0.62;
+  filter: grayscale(0.45);
+  border-color: rgba(148, 163, 184, 0.55);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.action-skill-btn.on-cooldown .skill-cd-pill {
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.action-skill-btn.skill-low-energy {
+  opacity: 0.72;
+  border-color: rgba(248, 113, 113, 0.7);
+}
+
+.action-skill-btn.skill-low-energy .skill-cd-pill {
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+.action-eat-btn {
+  min-width: 82px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid rgba(239, 68, 68, 0.65);
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(185, 28, 28, 0.88), rgba(127, 29, 29, 0.95));
+  color: #fff1f2;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease, filter 0.12s ease;
+  touch-action: manipulation;
+}
+
+.action-eat-btn:active {
+  transform: scale(0.94);
+  filter: brightness(1.2);
+}
+
+.action-eat-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: grayscale(0.4);
+}
+
+.action-bag-btn {
+  min-width: 78px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(6, 78, 59, 0.88), rgba(4, 47, 46, 0.95));
+  color: #ecfdf5;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s ease, filter 0.12s ease;
+  touch-action: manipulation;
+}
+
+.action-bag-btn:active {
+  transform: scale(0.94);
+  filter: brightness(1.2);
+}
+
+.control-dock.dock-touch-mode {
+  padding: 6px 12px;
+  gap: 8px;
+}
+
+.control-dock.dock-touch-mode .analog-stick,
+.control-dock.dock-touch-mode .dock-player-label {
+  display: none !important;
+}
+
+@media (max-width: 480px) {
+  .control-dock {
+    gap: 4px;
+    padding: 4px 5px;
+  }
+
+  .dock-handle {
+    min-width: 30px;
+    min-height: 44px;
+  }
+
+  .analog-stick {
+    width: 50px;
+    height: 50px;
+    flex-basis: 50px;
+  }
+
+  .analog-stick-knob {
+    width: 22px;
+    height: 22px;
+  }
+
+  .action-attack-btn,
+  .action-skill-btn,
+  .action-eat-btn,
+  .action-bag-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 4px 7px;
+    gap: 3px;
+    font-size: 0.72rem;
+  }
+
+  .action-attack-btn svg,
+  .action-skill-btn svg,
+  .action-eat-btn svg,
+  .action-bag-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+@media (max-width: 420px) {
+  .action-skill-btn span,
+  .action-eat-btn span,
+  .action-bag-btn span {
+    display: none;
+  }
+}
+
+/* =========================================================================
+   ERGONOMIC VIRTUAL GAMEPAD DOCK REDESIGN (CORNER-SPLIT RAIL)
+   ========================================================================= */
+.dock-move-cluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  touch-action: none;
+}
+
+.dock-actions-group {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1.8vw, 14px);
+  flex-shrink: 0;
+  touch-action: none;
+}
+
+.control-dock.dock-touch-mode .dock-actions-group {
+  gap: 8px;
+}
+
+/* Corner-split layout: analog stick bottom-left, action cluster bottom-right (preserved even when dragged) */
+.control-dock.dock-gamepad-mode,
+.control-dock.dock-gamepad-mode:not(.dock-moved),
+.control-dock.dock-gamepad-mode.dock-moved {
+  left: 8px;
+  right: 8px;
+  bottom: 10px;
+  width: calc(100% - 16px);
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  transform: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: clamp(48px, 14vw, 180px);
+  pointer-events: none;
+  touch-action: none;
+}
+
+.control-dock.dock-gamepad-mode.dock-moved {
+  right: auto;
+  bottom: auto;
+}
+
+.control-dock.dock-gamepad-mode .dock-move-cluster,
+.control-dock.dock-gamepad-mode .dock-actions-group {
+  pointer-events: auto;
+  padding: 8px 10px;
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  border-radius: 22px;
+  background: rgba(8, 22, 15, 0.9);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+}
+
+.control-dock.dock-gamepad-mode.is-dragging .dock-move-cluster,
+.control-dock.dock-gamepad-mode.is-dragging .dock-actions-group {
+  border-color: rgba(110, 231, 183, 0.72);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6);
+}
+
+.control-dock.dock-gamepad-mode .dock-handle {
+  min-width: 34px;
+  min-height: 48px;
+}
+
+.control-dock.dock-gamepad-mode .analog-stick {
+  width: clamp(78px, 12vw, 94px);
+  height: clamp(78px, 12vw, 94px);
+  flex: 0 0 clamp(78px, 12vw, 94px);
+  border-width: 2px;
+}
+
+.control-dock.dock-gamepad-mode .analog-stick-knob {
+  width: clamp(34px, 5vw, 42px);
+  height: clamp(34px, 5vw, 42px);
+}
+
+.control-dock.dock-gamepad-mode .action-attack-btn,
+.control-dock.dock-gamepad-mode .action-skill-btn,
+.control-dock.dock-gamepad-mode .action-eat-btn,
+.control-dock.dock-gamepad-mode .action-bag-btn {
+  min-width: clamp(64px, 9vw, 96px);
+  min-height: 50px;
+  padding: 8px 13px;
+  border-radius: 14px;
+  font-size: clamp(0.8rem, 1.4vw, 0.92rem);
+  gap: 6px;
+  touch-action: none;
+}
+
+.control-dock.dock-gamepad-mode .action-attack-btn svg,
+.control-dock.dock-gamepad-mode .action-skill-btn svg,
+.control-dock.dock-gamepad-mode .action-eat-btn svg,
+.control-dock.dock-gamepad-mode .action-bag-btn svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+/* Stacked-mirror (P1 180deg top, P2 0deg bottom): generous side separation */
+.layout-2p-stacked-mirror .control-dock.dock-gamepad-mode,
+.layout-2p-stacked-mirror .control-dock.dock-gamepad-mode:not(.dock-moved),
+.layout-2p-stacked-mirror .control-dock.dock-gamepad-mode.dock-moved {
+  left: 8px;
+  bottom: 8px;
+  width: calc(100% - 16px);
+}
+
+.layout-2p-stacked-mirror .control-dock.dock-gamepad-mode:not(.dock-moved) {
+  right: 8px;
+}
+
+.layout-2p-stacked-mirror .control-dock.dock-gamepad-mode.dock-moved {
+  right: auto;
+  bottom: auto;
+}
+
+.layout-2p-stacked-mirror .control-dock.dock-gamepad-mode .analog-stick {
+  width: clamp(74px, 16vw, 88px);
+  height: clamp(74px, 16vw, 88px);
+  flex-basis: clamp(74px, 16vw, 88px);
+}
+
+/* 2P Side-by-side split viewports */
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode,
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode:not(.dock-moved),
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode.dock-moved {
+  left: 8px;
+  bottom: 8px;
+  width: calc(100% - 16px);
+  gap: clamp(24px, 4vw, 72px);
+}
+
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode:not(.dock-moved) {
+  right: 8px;
+}
+
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode.dock-moved {
+  right: auto;
+  bottom: auto;
+}
+
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode .dock-move-cluster {
+  gap: 6px;
+}
+
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode .dock-actions-group {
+  gap: 7px;
+}
+
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode .analog-stick {
+  width: clamp(72px, 7.5vw, 86px);
+  height: clamp(72px, 7.5vw, 86px);
+  flex-basis: clamp(72px, 7.5vw, 86px);
+}
+
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode .analog-stick-knob {
+  width: clamp(30px, 3.4vw, 38px);
+  height: clamp(30px, 3.4vw, 38px);
+}
+
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-attack-btn,
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-skill-btn,
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-eat-btn,
+.layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-bag-btn {
+  min-width: clamp(56px, 6.4vw, 86px);
+  min-height: 48px;
+  padding: 6px 10px;
+  font-size: clamp(0.76rem, 1.05vw, 0.86rem);
+  gap: 4px;
+}
+
+/* Narrow side-by-side viewports (tablets / small laptops): compact 2-row action grid keeps center open */
+@media (max-width: 1120px) {
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode .dock-player-label {
+    display: none;
+  }
+
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode .dock-move-cluster {
+    padding: 6px 8px;
+    border-radius: 20px;
+  }
+
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode .dock-actions-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(56px, auto));
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 20px;
+  }
+
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-attack-btn,
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-eat-btn:last-child {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode .dock-actions-group:has(.action-skill-btn[style*="inline-flex"]) .action-attack-btn {
+    grid-column: auto;
+    width: auto;
+  }
+
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-skill-btn span,
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-eat-btn span,
+  .layout-2p-side-by-side .control-dock.dock-gamepad-mode .action-bag-btn span {
+    display: none;
+  }
+}
+
+/* Smartphones & compact portrait splits: pyramid 2-row action pod + larger left stick with wide gap */
+@media (max-width: 600px) {
+  .control-dock.dock-gamepad-mode,
+  .control-dock.dock-gamepad-mode:not(.dock-moved),
+  .control-dock.dock-gamepad-mode.dock-moved,
+  .layout-2p-stacked-mirror .control-dock.dock-gamepad-mode,
+  .layout-2p-stacked-mirror .control-dock.dock-gamepad-mode:not(.dock-moved),
+  .layout-2p-stacked-mirror .control-dock.dock-gamepad-mode.dock-moved {
+    left: 6px;
+    width: calc(100% - 12px);
+    gap: clamp(32px, 12vw, 96px);
+  }
+
+  .control-dock.dock-gamepad-mode:not(.dock-moved),
+  .layout-2p-stacked-mirror .control-dock.dock-gamepad-mode:not(.dock-moved) {
+    right: 6px;
+    bottom: 6px;
+  }
+
+  .control-dock.dock-gamepad-mode.dock-moved,
+  .layout-2p-stacked-mirror .control-dock.dock-gamepad-mode.dock-moved {
+    right: auto;
+    bottom: auto;
+  }
+
+  .control-dock.dock-gamepad-mode .dock-move-cluster,
+  .control-dock.dock-gamepad-mode .dock-actions-group {
+    padding: 6px 8px;
+    border-radius: 18px;
+  }
+
+  .control-dock.dock-gamepad-mode .dock-move-cluster {
+    gap: 5px;
+  }
+
+  .control-dock.dock-gamepad-mode .dock-player-label {
+    display: none;
+  }
+
+  .control-dock.dock-gamepad-mode .dock-handle {
+    min-width: 28px;
+    min-height: 46px;
+  }
+
+  .control-dock.dock-gamepad-mode .analog-stick,
+  .layout-2p-stacked-mirror .control-dock.dock-gamepad-mode .analog-stick {
+    width: clamp(72px, 19.5vw, 84px);
+    height: clamp(72px, 19.5vw, 84px);
+    flex-basis: clamp(72px, 19.5vw, 84px);
+  }
+
+  .control-dock.dock-gamepad-mode .analog-stick-knob {
+    width: 34px;
+    height: 34px;
+  }
+
+  .control-dock.dock-gamepad-mode .dock-actions-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(54px, auto));
+    gap: 6px;
+  }
+
+  .control-dock.dock-gamepad-mode .action-attack-btn,
+  .control-dock.dock-gamepad-mode .action-eat-btn:last-child {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 112px;
+  }
+
+  .control-dock.dock-gamepad-mode .dock-actions-group:has(.action-skill-btn[style*="inline-flex"]) .action-attack-btn {
+    grid-column: auto;
+    width: auto;
+    min-width: 54px;
+  }
+
+  .control-dock.dock-gamepad-mode .action-attack-btn,
+  .control-dock.dock-gamepad-mode .action-skill-btn,
+  .control-dock.dock-gamepad-mode .action-eat-btn,
+  .control-dock.dock-gamepad-mode .action-bag-btn {
+    min-width: 54px;
+    min-height: 46px;
+    padding: 5px 8px;
+    font-size: 0.78rem;
+  }
+
+  .control-dock.dock-gamepad-mode .action-skill-btn span,
+  .control-dock.dock-gamepad-mode .action-eat-btn span,
+  .control-dock.dock-gamepad-mode .action-bag-btn span {
+    display: none;
+  }
+
+  .control-dock.dock-gamepad-mode .action-attack-btn svg,
+  .control-dock.dock-gamepad-mode .action-skill-btn svg,
+  .control-dock.dock-gamepad-mode .action-eat-btn svg,
+  .control-dock.dock-gamepad-mode .action-bag-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* Landscape mobile phones (short viewport height) */
+@media (max-height: 460px) {
+  .control-dock.dock-gamepad-mode,
+  .control-dock.dock-gamepad-mode:not(.dock-moved),
+  .control-dock.dock-gamepad-mode.dock-moved {
+    left: 10px;
+    width: calc(100% - 20px);
+  }
+
+  .control-dock.dock-gamepad-mode:not(.dock-moved) {
+    right: 10px;
+    bottom: 6px;
+  }
+
+  .control-dock.dock-gamepad-mode.dock-moved {
+    right: auto;
+    bottom: auto;
+  }
+
+  .control-dock.dock-gamepad-mode .dock-move-cluster,
+  .control-dock.dock-gamepad-mode .dock-actions-group {
+    padding: 6px 8px;
+  }
+
+  .control-dock.dock-gamepad-mode .analog-stick {
+    width: 72px;
+    height: 72px;
+    flex-basis: 72px;
+  }
+
+  .control-dock.dock-gamepad-mode .analog-stick-knob {
+    width: 32px;
+    height: 32px;
+  }
+
+  .control-dock.dock-gamepad-mode .action-attack-btn,
+  .control-dock.dock-gamepad-mode .action-skill-btn,
+  .control-dock.dock-gamepad-mode .action-eat-btn,
+  .control-dock.dock-gamepad-mode .action-bag-btn {
+    min-height: 46px;
+    padding: 5px 10px;
+  }
+}
+
+/* =========================================================================
+   ADVENTURER BAG OVERLAY & CUSTOM MODAL
+   ========================================================================= */
+.bag-overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 85;
+  background: rgba(10, 25, 18, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  touch-action: none;
+  animation: bagBackdropFadeIn 0.2s ease-out;
+}
+
+@keyframes bagBackdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.player-dual-overlay-container {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  max-width: min(780px, 96%);
+  max-height: min(92%, 530px);
+  touch-action: auto;
+  animation: dualOverlayScaleIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes dualOverlayScaleIn {
+  from { opacity: 0; transform: scale(0.94); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* Panel 1: Status & Level Ksatria */
+.player-status-panel {
+  flex: 1 1 50%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fffdf0;
+  border: 2.5px solid #8c4927;
+  border-radius: 16px;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.65), 0 0 0 1px #572914;
+  overflow: hidden;
+}
+
+.player-status-panel.status-theme-blue {
+  border-color: #0284c7;
+  box-shadow: 0 16px 42px rgba(2, 132, 199, 0.35), 0 0 0 1px #0369a1;
+}
+
+.player-status-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: #faedcd;
+  border-bottom: 2px solid #d4a373;
+  gap: 8px;
+}
+
+.status-theme-blue .player-status-header {
+  background: #e0f2fe;
+  border-bottom-color: #7dd3fc;
+}
+
+.status-header-titles {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.status-header-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.status-header-name {
+  font-size: 0.95rem;
+  font-weight: 900;
+  color: #582f0e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-theme-blue .status-header-name {
+  color: #075985;
+}
+
+.status-header-stage {
+  font-size: 0.72rem;
+  color: #936639;
+  font-weight: 700;
+}
+
+.status-theme-blue .status-header-stage {
+  color: #0284c7;
+}
+
+.status-badge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+  flex-shrink: 0;
+}
+
+.player-status-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Status Meters */
+.status-meter-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #fefae0;
+  border: 1px solid #e9d8a6;
+}
+
+.meter-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+}
+
+.meter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.meter-value {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #1e293b;
+}
+
+.meter-bar-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: #cbd5e1;
+  overflow: hidden;
+}
+
+.meter-bar-fill {
+  height: 100%;
+  transform-origin: left;
+  transition: transform 0.2s ease;
+  border-radius: 3px;
+}
+
+.meter-bar-fill.fill-hp {
+  background: linear-gradient(90deg, #ef4444, #f87171);
+}
+
+.meter-bar-fill.fill-energy {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+
+.meter-bar-fill.fill-exp {
+  background: linear-gradient(90deg, #3b82f6, #60a5fa);
+}
+
+/* Attributes Grid */
+.status-attributes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.status-attr-card {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+}
+
+.status-attr-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.status-attr-info small {
+  font-size: 0.65rem;
+  color: #64748b;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.status-attr-info strong {
+  font-size: 0.78rem;
+  color: #0f172a;
+  font-weight: 800;
+}
+
+.status-condition-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+/* Panel 2: Tas Petualang / Inventori */
+.bag-custom-modal {
+  position: relative;
+  flex: 1 1 50%;
+  min-width: 0;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #fffdf0;
+  border: 2.5px solid #8c4927;
+  border-radius: 16px;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.65), 0 0 0 1px #572914;
+  overflow: hidden;
+  touch-action: auto;
+}
+
+.bag-custom-modal.coop-shared-bag {
+  border-color: #0284c7;
+  box-shadow: 0 16px 42px rgba(2, 132, 199, 0.35), 0 0 0 1px #0369a1;
+}
+
+/* Responsive adaptation for legacy dual-panel viewports (< 580px) */
+@media (max-width: 580px) {
+  .player-dual-overlay-container {
+    flex-direction: column;
+    max-height: min(94%, 530px);
+    overflow-y: auto;
+    gap: 8px;
+  }
+
+  .player-dual-overlay-container .player-status-panel,
+  .player-dual-overlay-container .bag-custom-modal {
+    flex: 0 0 auto;
+    max-height: 250px;
+  }
+}
+
+.bag-modal-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: #faedcd;
+  border-bottom: 2px solid #d4a373;
+  gap: 8px;
+}
+
+.bag-modal-titles {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bag-modal-titles-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bag-modal-title {
+  font-size: 0.95rem;
+  font-weight: 900;
+  color: #582f0e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bag-modal-sub {
+  font-size: 0.72rem;
+  color: #936639;
+  font-weight: 700;
+}
+
+.bag-modal-status-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bag-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: #fefae0;
+  border: 1px solid #d4a373;
+}
+
+.bag-status-chip.chip-hp {
+  color: #b91c1c;
+  border-color: #fca5a5;
+}
+
+.bag-status-chip.chip-energy {
+  color: #b45309;
+  border-color: #fcd34d;
+}
+
+.bag-modal-close-x {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+  background: #fefae0;
+  border: 1.5px solid #d4a373;
+  color: #78350f;
+  font-size: 1.25rem;
+  line-height: 1;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.bag-modal-close-x:hover,
+.bag-modal-close-x:focus-visible {
+  background: #b45309;
+  color: #fffdf0;
+  border-color: #78350f;
+}
+
+.bag-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bag-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px 12px;
+  gap: 8px;
+  color: #78350f;
+}
+
+.bag-empty-icon-wrap {
+  opacity: 0.8;
+  animation: emptyFloat 2.5s ease-in-out infinite alternate;
+}
+
+@keyframes emptyFloat {
+  from { transform: translateY(0); }
+  to { transform: translateY(-6px); }
+}
+
+.bag-empty-title {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #582f0e;
+}
+
+.bag-empty-desc {
+  font-size: 0.82rem;
+  color: #936639;
+  max-width: 260px;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.bag-items-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.bag-item-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1.5px solid #d4a373;
+  border-radius: 12px;
+  background: #faedcd;
+  color: #431f0f;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.bag-item-card.usable:hover,
+.bag-item-card.usable:focus-visible {
+  background: #fef08a;
+  border-color: #b45309;
+  transform: translateY(-1px);
+}
+
+.bag-item-card.empty {
+  opacity: 0.45;
+  cursor: not-allowed;
+  background: #e5e7eb;
+  border-color: #d1d5db;
+  color: #6b7280;
+}
+
+.bag-item-icon-wrap {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  background: #fffdf0;
+  border: 1px solid #d4a373;
+  border-radius: 10px;
+}
+
+.bag-item-text-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bag-item-name {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #582f0e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bag-item-desc {
+  font-size: 0.70rem;
+  color: #78350f;
+  line-height: 1.25;
+}
+
+.bag-item-count-badge {
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: #b45309;
+  color: #fffdf0;
+}
+
+.bag-modal-footer {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 14px;
+  background: #faedcd;
+  border-top: 1px dashed #d4a373;
+}
+
+.btn-bag-close {
+  padding: 6px 18px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  border-radius: 10px;
+  background: #b45309;
+  color: #fffdf0;
+  border: 1px solid #78350f;
+}
+
+.btn-bag-close:hover,
+.btn-bag-close:focus-visible {
+  background: #78350f;
+}
+
+/* Fallback legacy bag popover */
+.bag-popover {
+  position: absolute;
+  z-index: 10;
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100% - 110px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: linear-gradient(155deg, #1b3d2b, #0f271a);
+  border: 2px solid #34d399;
+  border-radius: 18px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(14px);
+  overflow: hidden;
+}
+
+/* =========================================================================
+   GAME MODE SELECTION & CO-OP OVERLAY (Point 3 & 5)
+   ========================================================================= */
+.gamemode-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.gamemode-cards-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.mode-selection-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 2px solid rgba(52, 211, 153, 0.28);
+  border-radius: 14px;
+  background: rgba(7, 24, 16, 0.78);
+  color: #f1f5f9;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.mode-selection-card:hover,
+.mode-selection-card:focus-visible {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.18);
+  transform: translateY(-2px);
+}
+
+.mode-selection-card.selected {
+  border-color: #facc15;
+  background: linear-gradient(145deg, rgba(20, 83, 45, 0.9), rgba(15, 60, 35, 0.9));
+  box-shadow: 0 4px 14px rgba(250, 204, 21, 0.22);
+}
+
+.mode-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mode-card-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #fef08a;
+}
+
+.mode-card-desc {
+  font-size: 0.76rem;
+  color: #cbd5e1;
+  line-height: 1.35;
+  margin: 0;
+}
+
+.coop-selection-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 2px dashed rgba(56, 189, 248, 0.45);
+  border-radius: 14px;
+  background: rgba(8, 30, 42, 0.72);
+  color: #f1f5f9;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.coop-selection-card:not(.disabled):hover,
+.coop-selection-card:not(.disabled):focus-visible {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.18);
+}
+
+.coop-selection-card.selected {
+  border-style: solid;
+  border-color: #facc15;
+  background: linear-gradient(145deg, rgba(12, 74, 96, 0.9), rgba(8, 48, 64, 0.9));
+  box-shadow: 0 4px 14px rgba(56, 189, 248, 0.28);
+}
+
+.coop-selection-card.disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  border-color: rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.4);
+}
+
+.coop-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #bae6fd;
+}
